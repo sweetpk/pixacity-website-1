@@ -2,8 +2,9 @@ import * as THREE from 'three';
 import { SCREEN_CONFIG } from '../../config/hangoutSpaceConfig.js';
 
 export class ScreenDisplayManager {
-  constructor(isLowPower = false) {
+  constructor(isLowPower = false, isMobile = false) {
     this.isLowPower = Boolean(isLowPower);
+    this.isMobile = Boolean(isMobile);
     this.idleWidth = 512;
     this.idleHeight = 288;
     this.width = this.idleWidth;
@@ -64,12 +65,22 @@ export class ScreenDisplayManager {
     }
   }
 
+  _getActiveVideoProfile() {
+    if (this.isMobile) {
+      return this.isLowPower
+        ? { width: 768, height: 432, intervalMs: 50 }
+        : { width: 960, height: 540, intervalMs: 41 };
+    }
+    return this.isLowPower
+      ? { width: 960, height: 540, intervalMs: 41 }
+      : { width: 1280, height: 720, intervalMs: 32 };
+  }
+
   setLowPower(lowPower) {
     this.isLowPower = Boolean(lowPower);
     if (this.activeStream) {
-      const targetW = this.isLowPower ? 960 : 1280;
-      const targetH = this.isLowPower ? 540 : 720;
-      this._resizeCanvas(targetW, targetH);
+      const { width, height } = this._getActiveVideoProfile();
+      this._resizeCanvas(width, height);
     }
   }
 
@@ -109,7 +120,8 @@ export class ScreenDisplayManager {
       return;
     }
 
-    this._resizeCanvas(this.isLowPower ? 960 : 1280, this.isLowPower ? 540 : 720);
+    const { width, height } = this._getActiveVideoProfile();
+    this._resizeCanvas(width, height);
     if (this.ctx) {
       this.ctx.fillStyle = '#0c0a12';
       this.ctx.fillRect(0, 0, this.width, this.height);
@@ -169,8 +181,8 @@ export class ScreenDisplayManager {
 
   update(nowMs) {
     if (this.activeStream && this.videoEl.readyState >= 2 && this.videoEl.videoWidth > 0) {
-      // Cap screen-share canvas upload around 30fps for smooth battery & GPU behavior
-      if (nowMs - this.lastVideoDraw < 32) return;
+      const { intervalMs } = this._getActiveVideoProfile();
+      if (nowMs - this.lastVideoDraw < intervalMs) return;
       this.lastVideoDraw = nowMs;
 
       const ctx = this.ctx;

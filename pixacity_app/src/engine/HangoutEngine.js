@@ -51,7 +51,7 @@ export class HangoutEngine {
     this.seating = new SeatingManager(this.scene, {
       allowPodiumShare: !options.isMobileDevice,
     });
-    this.screenDisplay = new ScreenDisplayManager(this.quality === 'low');
+    this.screenDisplay = new ScreenDisplayManager(this.quality === 'low', isMobilePerf);
 
     this.playerController = new PlayerController(this.renderer.domElement, this.collision, {
       isTouchDevice: options.isTouchDevice,
