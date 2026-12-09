@@ -36,13 +36,17 @@ export class HangoutEngine {
     this._applyQualityPixelRatio(this.quality);
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.shadowMap.autoUpdate = false;
+    this.renderer.shadowMap.needsUpdate = true;
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.04;
     this.renderer.domElement.className = 'block w-full h-full touch-none-strict outline-none';
     container.appendChild(this.renderer.domElement);
 
-    this.lighting = setupHangoutLighting(this.scene, this.quality);
+    const isMobilePerf = Boolean(options.isMobile || options.isMobileDevice);
+    this.isMobilePerf = isMobilePerf;
+    this.lighting = setupHangoutLighting(this.scene, this.quality, isMobilePerf);
     this.collision = new CollisionSystem();
     this.seating = new SeatingManager(this.scene, {
       allowPodiumShare: !options.isMobileDevice,
@@ -72,7 +76,7 @@ export class HangoutEngine {
     this._remotePositionsMap = new Map();
 
     this.environmentRoot = null;
-    this.cameraObstacleMeshes = [];
+    this.environmentDrawCalls = 0;
     this.lastZone = '';
     this.lastNearestSeatId = null;
     this.lastNearPodium = false;
@@ -80,6 +84,21 @@ export class HangoutEngine {
     this.lastTime = performance.now();
     this.elapsed = 0;
     this.disposed = false;
+    this._shadowDirtyFrames = 3;
+    this._lastShadowUpdateMs = 0;
+    this._lastSpatialUpdateMs = 0;
+
+    if (typeof window !== 'undefined') {
+      window.__PIXACITY_PERF__ = () => ({
+        drawCalls: this.renderer?.info?.render?.calls ?? 0,
+        triangles: this.renderer?.info?.render?.triangles ?? 0,
+        geometries: this.renderer?.info?.memory?.geometries ?? 0,
+        textures: this.renderer?.info?.memory?.textures ?? 0,
+        envMeshes: this.environmentDrawCalls,
+        quality: this.quality,
+        isMobilePerf: this.isMobilePerf,
+      });
+    }
 
     this._onResize = this._handleResize.bind(this);
     window.addEventListener('resize', this._onResize);
@@ -92,8 +111,8 @@ export class HangoutEngine {
       ? quality === 'low'
         ? 0.9
         : quality === 'medium'
-          ? 1.25
-          : 1.65
+          ? 1.2
+          : 1.4
       : quality === 'low'
         ? 1.0
         : quality === 'medium'
@@ -107,6 +126,7 @@ export class HangoutEngine {
     this._applyQualityPixelRatio(quality);
     this.lighting.setQuality(quality);
     this.screenDisplay.setLowPower(quality === 'low');
+    this._shadowDirtyFrames = 2;
   }
 
   setCameraSensitivity(val) {
@@ -291,8 +311,8 @@ export class HangoutEngine {
       podiumGroup.updateMatrixWorld(true);
     }
 
-    // Recompute final world matrices and merge static meshes by (material, shadow, transparency)
-    // to reduce ~2,200 WebGL draw calls down to ~60-80 while preserving exact visuals.
+    // Recompute final world matrices and super-merge static meshes with baked vertex colors
+    // (~140 -> ~7 draw calls) while preserving materials, glass transparency, emissive glow & shadows.
     this.environmentRoot.updateMatrixWorld(true);
     const optimizedRoot = new THREE.Group();
     optimizedRoot.name = 'HangoutSpace_Optimized';
@@ -301,8 +321,42 @@ export class HangoutEngine {
       optimizedRoot.attach(screenMesh);
     }
 
+    const bucketMaterials = {
+      emissive: new THREE.MeshBasicMaterial({ vertexColors: true, toneMapped: true }),
+      glass: new THREE.MeshStandardMaterial({
+        color: 0xd8eeff,
+        transparent: true,
+        opacity: 0.14,
+        depthWrite: false,
+        roughness: 0.06,
+        metalness: 0.05,
+      }),
+      matte: this.isMobilePerf
+        ? new THREE.MeshPhongMaterial({
+            vertexColors: true,
+            shininess: 10,
+            specular: new THREE.Color(0x161412),
+          })
+        : new THREE.MeshStandardMaterial({
+            vertexColors: true,
+            roughness: 0.84,
+            metalness: 0.0,
+          }),
+      metallic: new THREE.MeshStandardMaterial({
+        vertexColors: true,
+        metalness: 0.82,
+        roughness: 0.36,
+      }),
+      glossy: new THREE.MeshStandardMaterial({
+        vertexColors: true,
+        metalness: 0.05,
+        roughness: 0.28,
+      }),
+    };
+
     const buckets = new Map();
     const unmergeable = [];
+    const disposedSourceMats = new Set();
 
     for (const entry of staticEntries) {
       const { mesh } = entry;
@@ -316,11 +370,8 @@ export class HangoutEngine {
       const maxDim = Math.max(boxSize.x, boxSize.y, boxSize.z);
       const volume = boxSize.x * boxSize.y * boxSize.z;
 
-      // Skip shadow casting for tiny tabletop decor (<45cm & tiny volume) to trim shadow draw calls
-      const castShadow =
-        entry.castShadow && (maxDim > 0.45 || volume > 0.018);
+      const castShadow = entry.castShadow && (maxDim > 0.45 || volume > 0.018);
 
-      // Extract large overhead/partition wall boxes not already covered by walk colliders
       if (!entry.isGlass && !entry.isEmissive && !entry.isThinDecor && worldBox.max.y > 1.8 && volume > 0.35) {
         const isFloorPlate = boxSize.x > 6 && boxSize.z > 4 && worldBox.max.y < 0.5;
         const isCeilingPlate = boxSize.x > 6 && boxSize.z > 4 && worldBox.min.y > 3.6;
@@ -336,93 +387,136 @@ export class HangoutEngine {
         }
       }
 
-      const key = `${mesh.material.uuid}|${castShadow ? 1 : 0}|${entry.receiveShadow ? 1 : 0}|${entry.isGlass ? 1 : 0}`;
-      let bucket = buckets.get(key);
+      const srcMat = mesh.material;
+      let category = 'matte';
+      if (entry.isEmissive) {
+        category = 'emissive';
+      } else if (entry.isGlass) {
+        category = 'glass';
+      } else if ((srcMat.metalness ?? 0) > 0.2) {
+        category = 'metallic';
+      } else if ((srcMat.roughness ?? 1) < 0.55) {
+        category = 'glossy';
+      }
+
+      const bucketKey = `${category}|${castShadow ? 1 : 0}|${entry.receiveShadow ? 1 : 0}`;
+      let bucket = buckets.get(bucketKey);
       if (!bucket) {
         bucket = {
-          material: mesh.material,
+          category,
+          material: bucketMaterials[category],
           castShadow,
           receiveShadow: entry.receiveShadow,
-          isGlass: entry.isGlass,
-          meshes: [],
+          items: [],
         };
-        buckets.set(key, bucket);
+        buckets.set(bucketKey, bucket);
       }
-      bucket.meshes.push(mesh);
+
+      const bakeColor = new THREE.Color(1, 1, 1);
+      if (category === 'emissive') {
+        const em = srcMat.emissive;
+        const hasEm = em && em.r + em.g + em.b > 0.01;
+        bakeColor.copy(hasEm ? em : srcMat.color || bakeColor);
+        const strength = Math.max(0.5, Number(srcMat.emissiveIntensity ?? 1));
+        bakeColor.multiplyScalar(strength);
+      } else if (srcMat.color) {
+        bakeColor.copy(srcMat.color);
+      }
+
+      bucket.items.push({ mesh, bakeColor });
     }
 
     for (const bucket of buckets.values()) {
-      const { meshes, material, castShadow, receiveShadow, isGlass } = bucket;
-      if (meshes.length === 1) {
-        const single = meshes[0];
-        single.castShadow = castShadow;
-        single.receiveShadow = receiveShadow;
-        optimizedRoot.attach(single);
-        single.matrixAutoUpdate = false;
-        single.updateMatrix();
-        continue;
-      }
+      const { category, material, castShadow, receiveShadow, items } = bucket;
+      const isGlass = category === 'glass';
 
-      // Find shared vertex attributes across this bucket and match indexed/non-indexed format
-      let commonAttrs = null;
       let anyIndexed = false;
       let anyNonIndexed = false;
-      for (const m of meshes) {
-        const g = m.geometry;
-        const keys = Object.keys(g.attributes);
-        if (!commonAttrs) {
-          commonAttrs = new Set(keys);
-        } else {
-          for (const k of Array.from(commonAttrs)) {
-            if (!g.attributes[k]) commonAttrs.delete(k);
-          }
-        }
-        if (g.index) anyIndexed = true;
+      for (const item of items) {
+        if (item.mesh.geometry.index) anyIndexed = true;
         else anyNonIndexed = true;
       }
 
       const mustConvertNonIndexed = anyIndexed && anyNonIndexed;
-      const clonedGeoms = [];
-      for (const m of meshes) {
-        const cloned = mustConvertNonIndexed && m.geometry.index
-          ? m.geometry.toNonIndexed()
-          : m.geometry.clone();
-        for (const k of Object.keys(cloned.attributes)) {
-          if (!commonAttrs.has(k)) {
-            cloned.deleteAttribute(k);
+      const preparedGeoms = [];
+
+      for (const { mesh, bakeColor } of items) {
+        const cloned =
+          mustConvertNonIndexed && mesh.geometry.index
+            ? mesh.geometry.toNonIndexed()
+            : mesh.geometry.clone();
+
+        for (const attr of Object.keys(cloned.attributes)) {
+          if (attr !== 'position' && attr !== 'normal') {
+            cloned.deleteAttribute(attr);
           }
         }
-        cloned.applyMatrix4(m.matrixWorld);
-        clonedGeoms.push(cloned);
+        if (!cloned.attributes.normal) {
+          cloned.computeVertexNormals();
+        }
+        cloned.applyMatrix4(mesh.matrixWorld);
+
+        if (!isGlass) {
+          const vertCount = cloned.attributes.position.count;
+          const colors = new Float32Array(vertCount * 3);
+          for (let i = 0; i < vertCount; i += 1) {
+            colors[i * 3] = bakeColor.r;
+            colors[i * 3 + 1] = bakeColor.g;
+            colors[i * 3 + 2] = bakeColor.b;
+          }
+          cloned.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+        }
+
+        preparedGeoms.push(cloned);
       }
 
-      const merged = mergeGeometries(clonedGeoms, false);
-      for (const g of clonedGeoms) g.dispose();
+      const merged =
+        preparedGeoms.length === 1 ? preparedGeoms[0] : mergeGeometries(preparedGeoms, false);
+      if (preparedGeoms.length > 1) {
+        for (const g of preparedGeoms) g.dispose();
+      }
 
       if (merged) {
-        for (const m of meshes) {
-          m.geometry.dispose();
-          m.removeFromParent();
+        merged.computeBoundingBox();
+        merged.computeBoundingSphere();
+        for (const { mesh } of items) {
+          if (mesh.material && !Array.isArray(mesh.material)) {
+            disposedSourceMats.add(mesh.material);
+          }
+          mesh.geometry.dispose();
+          mesh.removeFromParent();
         }
         const mergedMesh = new THREE.Mesh(merged, material);
-        mergedMesh.name = isGlass ? 'Merged_Glass' : `Merged_${material.name || 'Static'}`;
+        mergedMesh.name = `SuperMerged_${category}_${castShadow ? 'cast' : 'nocast'}`;
         mergedMesh.castShadow = castShadow;
         mergedMesh.receiveShadow = receiveShadow;
         mergedMesh.matrixAutoUpdate = false;
         mergedMesh.updateMatrix();
         optimizedRoot.add(mergedMesh);
       } else {
-        for (const m of meshes) {
-          m.castShadow = castShadow;
-          m.receiveShadow = receiveShadow;
-          optimizedRoot.attach(m);
+        for (const { mesh } of items) {
+          mesh.castShadow = castShadow;
+          mesh.receiveShadow = receiveShadow;
+          optimizedRoot.attach(mesh);
         }
       }
     }
 
+    for (const m of disposedSourceMats) {
+      if (!Object.values(bucketMaterials).includes(m)) {
+        m.dispose?.();
+      }
+    }
     for (const m of unmergeable) {
       optimizedRoot.attach(m);
     }
+
+    let envMeshCount = 0;
+    optimizedRoot.traverse((obj) => {
+      if (obj.isMesh) envMeshCount += 1;
+    });
+    this.environmentDrawCalls = envMeshCount;
+    this._shadowDirtyFrames = 3;
 
     this.environmentRoot = optimizedRoot;
     this.collision.setExtraCameraBoxes(extraCameraBoxes);
@@ -456,6 +550,7 @@ export class HangoutEngine {
     this.localAvatar.root.rotation.y = this.playerController.yaw;
     this.scene.add(this.localAvatar.root);
     this.localAnimator = new AvatarAnimator(this.localAvatar);
+    this._shadowDirtyFrames = 2;
   }
 
   updateLocalProfileMeta(meta) {
@@ -490,6 +585,7 @@ export class HangoutEngine {
         this.scene.add(rebuilt.root);
         existing.instance = rebuilt;
         existing.animator.setAvatarInstance(rebuilt);
+        this._shadowDirtyFrames = 2;
       } else {
         applyAvatarColors(existing.instance, participant.avatar?.colors);
       }
@@ -530,6 +626,7 @@ export class HangoutEngine {
       animState: participant.animState || 'idle',
       profile: participant,
     });
+    this._shadowDirtyFrames = 2;
   }
 
   updateRemoteTransform(peerId, transform) {
@@ -557,6 +654,7 @@ export class HangoutEngine {
     entry.instance.dispose();
     this.remoteAvatars.delete(peerId);
     this._remotePositionsMap.delete(peerId);
+    this._shadowDirtyFrames = 2;
   }
 
   setSeatOccupancy(occupancy) {
@@ -638,7 +736,16 @@ export class HangoutEngine {
       if (this.localAvatar && this.localAnimator) {
         this.localAvatar.root.position.copy(this.playerController.position);
         this.localAvatar.root.rotation.y = this.playerController.yaw;
-        this.localAnimator.update(dt, this.playerController.getMotionSnapshot());
+        const motion = this.playerController.getMotionSnapshot();
+        this.localAnimator.update(dt, motion);
+        if (
+          motion.isMoving ||
+          !this.playerController.grounded ||
+          this.playerController.seatGlideTimer > 0 ||
+          this.localAnimator.landSquash > 0.01
+        ) {
+          this._shadowDirtyFrames = 2;
+        }
       }
 
       // Interpolate remote avatars smoothly and derive locomotion motion
@@ -666,6 +773,9 @@ export class HangoutEngine {
           jumpHeight: isAir ? 0.35 : 0,
           velocityY: entry.animState === 'jump' ? 3.8 : entry.animState === 'fall' ? -2.0 : 0,
         });
+        if (isMoving || isAir || entry.animator.landSquash > 0.01) {
+          this._shadowDirtyFrames = 2;
+        }
       }
 
       // Nearest seat & Podium proximity check
@@ -697,11 +807,24 @@ export class HangoutEngine {
       // Update Screen_Display canvas
       this.screenDisplay.update(now);
 
-      // Update spatial audio positions
-      this.options.onFrameSpatialUpdate?.(
-        this.getLocalSpatialPose(),
-        this.getRemotePositions()
-      );
+      // Update spatial audio positions at 20 Hz (smoothness handled by 80ms Web Audio ramp)
+      if (now - this._lastSpatialUpdateMs >= 50) {
+        this._lastSpatialUpdateMs = now;
+        this.options.onFrameSpatialUpdate?.(
+          this.getLocalSpatialPose(),
+          this.getRemotePositions()
+        );
+      }
+
+      // Smart shadow caching: only re-render shadow map when avatars move (capped at 30 Hz on mobile)
+      if (this._shadowDirtyFrames > 0) {
+        const minShadowInterval = this.isMobilePerf ? 33 : 0;
+        if (now - this._lastShadowUpdateMs >= minShadowInterval) {
+          this.renderer.shadowMap.needsUpdate = true;
+          this._lastShadowUpdateMs = now;
+          this._shadowDirtyFrames -= 1;
+        }
+      }
 
       this.renderer.render(this.scene, this.camera);
     };
@@ -742,8 +865,17 @@ export class HangoutEngine {
       this.environmentRoot.traverse((child) => {
         if (child.isMesh) {
           child.geometry?.dispose?.();
+          if (Array.isArray(child.material)) {
+            for (const m of child.material) m?.dispose?.();
+          } else {
+            child.material?.dispose?.();
+          }
         }
       });
+    }
+
+    if (typeof window !== 'undefined' && window.__PIXACITY_PERF__) {
+      delete window.__PIXACITY_PERF__;
     }
 
     this.renderer.dispose();

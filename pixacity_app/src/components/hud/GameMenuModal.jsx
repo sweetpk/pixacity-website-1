@@ -428,7 +428,7 @@ export function GameMenuModal({
   if (isCompact) {
     return (
       <div
-        className="fixed inset-0 z-40 flex items-center justify-center p-2.5 bg-[#07264d]/45 backdrop-blur-xs safe-px safe-pt safe-pb"
+        className="fixed inset-0 z-40 flex items-center justify-center p-2.5 bg-[#07264d]/55 safe-px safe-pt safe-pb"
         onClick={onResume}
       >
         <div
@@ -620,7 +620,7 @@ export function GameMenuModal({
 
   return (
     <div
-      className="fixed inset-0 z-40 flex items-center justify-center p-3 sm:p-6 bg-[#07264d]/45 backdrop-blur-xs"
+      className="fixed inset-0 z-40 flex items-center justify-center p-3 sm:p-6 bg-[#07264d]/55"
       onClick={onResume}
     >
       <div

@@ -1,11 +1,13 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import * as SkeletonUtils from 'three/examples/jsm/utils/SkeletonUtils.js';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { getAvatarModelConfig, sanitizeAvatarConfig } from '../../config/avatars.js';
 
 const loader = new GLTFLoader();
 const templateCache = new Map();
 const loadingPromises = new Map();
+const TMP_RGB = { r: 0, g: 0, b: 0 };
 
 function normalizeBoneKey(name) {
   return String(name || '')
@@ -19,6 +21,99 @@ function adjustHexBrightness(hex, amount) {
   c.getHSL(hsl);
   c.setHSL(hsl.h, hsl.s, Math.min(1, Math.max(0, hsl.l + amount)));
   return c;
+}
+
+function writeColorToPaletteSlot(paletteData, slotIndex, color) {
+  if (slotIndex < 0 || !color) return;
+  color.getRGB(TMP_RGB, THREE.SRGBColorSpace);
+  const offset = slotIndex * 4;
+  paletteData[offset] = Math.min(255, Math.max(0, Math.round(TMP_RGB.r * 255)));
+  paletteData[offset + 1] = Math.min(255, Math.max(0, Math.round(TMP_RGB.g * 255)));
+  paletteData[offset + 2] = Math.min(255, Math.max(0, Math.round(TMP_RGB.b * 255)));
+  paletteData[offset + 3] = 255;
+}
+
+function buildMergedSkinnedTemplate(root) {
+  const skinnedMeshes = [];
+  root.traverse((child) => {
+    if (child.isSkinnedMesh && child.geometry && child.material && !Array.isArray(child.material)) {
+      skinnedMeshes.push(child);
+    }
+  });
+  if (skinnedMeshes.length < 2) return null;
+
+  const baseSkeleton = skinnedMeshes[0].skeleton;
+  if (!baseSkeleton || !skinnedMeshes.every((m) => m.skeleton === baseSkeleton)) {
+    return null;
+  }
+
+  const slotOrder = [];
+  const defaultSlotColors = new Map();
+
+  for (const mesh of skinnedMeshes) {
+    const matName = mesh.material.name || 'Mat_Skin';
+    if (!defaultSlotColors.has(matName)) {
+      slotOrder.push(matName);
+      defaultSlotColors.set(
+        matName,
+        mesh.material.color ? mesh.material.color.clone() : new THREE.Color(0xffffff)
+      );
+    }
+  }
+
+  const slotCount = slotOrder.length;
+  const requiredAttrs = new Set(['position', 'normal', 'skinIndex', 'skinWeight']);
+  let anyIndexed = false;
+  let anyNonIndexed = false;
+
+  for (const m of skinnedMeshes) {
+    const g = m.geometry;
+    for (const req of requiredAttrs) {
+      if (!g.attributes[req]) return null;
+    }
+    if (g.index) anyIndexed = true;
+    else anyNonIndexed = true;
+  }
+
+  const mustConvertNonIndexed = anyIndexed && anyNonIndexed;
+  const preparedGeoms = [];
+
+  for (const mesh of skinnedMeshes) {
+    const g = mustConvertNonIndexed && mesh.geometry.index
+      ? mesh.geometry.toNonIndexed()
+      : mesh.geometry.clone();
+
+    for (const k of Object.keys(g.attributes)) {
+      if (!requiredAttrs.has(k)) {
+        g.deleteAttribute(k);
+      }
+    }
+
+    const vertCount = g.attributes.position.count;
+    const matName = mesh.material.name || 'Mat_Skin';
+    const slotIdx = slotOrder.indexOf(matName);
+    const u = (slotIdx + 0.5) / slotCount;
+    const uvArr = new Float32Array(vertCount * 2);
+    for (let i = 0; i < vertCount; i += 1) {
+      uvArr[i * 2] = u;
+      uvArr[i * 2 + 1] = 0.5;
+    }
+    g.setAttribute('uv', new THREE.BufferAttribute(uvArr, 2));
+    preparedGeoms.push(g);
+  }
+
+  const mergedGeometry = mergeGeometries(preparedGeoms, false);
+  for (const g of preparedGeoms) g.dispose();
+  if (!mergedGeometry) return null;
+
+  mergedGeometry.computeBoundingBox();
+  mergedGeometry.computeBoundingSphere();
+
+  return {
+    mergedGeometry,
+    slotOrder,
+    defaultSlotColors,
+  };
 }
 
 export async function preloadAvatarModel(modelId) {
@@ -35,11 +130,13 @@ export async function preloadAvatarModel(modelId) {
     root.updateMatrixWorld(true);
     const box = new THREE.Box3().setFromObject(root);
     const minY = Number.isFinite(box.min.y) ? box.min.y : 0;
+    const mergedTemplate = buildMergedSkinnedTemplate(root);
 
     const entry = {
       modelId: config.id,
       scene: root,
       groundOffsetY: -minY,
+      mergedTemplate,
     };
     templateCache.set(config.id, entry);
     loadingPromises.delete(config.id);
@@ -55,9 +152,30 @@ export async function preloadAllAvatars() {
 }
 
 export function applyAvatarColors(avatarInstance, rawColors) {
-  if (!avatarInstance?.materialsByName) return;
+  if (!avatarInstance) return;
   const safe = sanitizeAvatarConfig({ modelId: avatarInstance.modelId, colors: rawColors });
   const c = safe.colors;
+
+  if (avatarInstance.paletteState) {
+    const { slotOrder, paletteData, paletteTexture } = avatarInstance.paletteState;
+    const setSlot = (matName, hex, lightnessShift = 0) => {
+      const idx = slotOrder.indexOf(matName);
+      if (idx < 0) return;
+      const color = lightnessShift === 0 ? new THREE.Color(hex) : adjustHexBrightness(hex, lightnessShift);
+      writeColorToPaletteSlot(paletteData, idx, color);
+    };
+
+    setSlot('Mat_Hair', c.hair);
+    setSlot('Mat_RedShirt', c.overshirt);
+    setSlot('Mat_WhiteShirt', c.undershirt);
+    setSlot('Mat_Pants', c.pants);
+    setSlot('Mat_PantCuffs', c.pants, 0.07);
+    setSlot('Mat_Shoes', c.shoes);
+    paletteTexture.needsUpdate = true;
+    return;
+  }
+
+  if (!avatarInstance.materialsByName) return;
 
   const setMat = (matName, hex, lightnessShift = 0) => {
     const mats = avatarInstance.materialsByName.get(matName);
@@ -175,6 +293,10 @@ export async function createAvatarInstance(avatarConfig, options = {}) {
   const bonesByName = new Map();
   const restQuats = new Map();
   const restPositions = new Map();
+  const clonedSkinnedMeshes = [];
+
+  const shouldMerge =
+    options.mergeSkinnedMeshes !== false && Boolean(template.mergedTemplate);
 
   modelClone.traverse((child) => {
     if (child.isBone) {
@@ -185,6 +307,11 @@ export async function createAvatarInstance(avatarConfig, options = {}) {
     }
 
     if (child.isMesh) {
+      if (shouldMerge && child.isSkinnedMesh) {
+        clonedSkinnedMeshes.push(child);
+        return;
+      }
+
       child.castShadow = options.castShadow !== false;
       child.receiveShadow = options.receiveShadow !== false;
 
@@ -206,6 +333,57 @@ export async function createAvatarInstance(avatarConfig, options = {}) {
       }
     }
   });
+
+  let paletteState = null;
+
+  if (shouldMerge && clonedSkinnedMeshes.length > 0 && clonedSkinnedMeshes[0].skeleton) {
+    const first = clonedSkinnedMeshes[0];
+    const clonedSkeleton = first.skeleton;
+    const clonedBindMatrix = first.bindMatrix.clone();
+    const { mergedGeometry, slotOrder, defaultSlotColors } = template.mergedTemplate;
+
+    for (const m of clonedSkinnedMeshes) {
+      m.removeFromParent();
+    }
+
+    const paletteData = new Uint8Array(slotOrder.length * 4);
+    for (let i = 0; i < slotOrder.length; i += 1) {
+      writeColorToPaletteSlot(paletteData, i, defaultSlotColors.get(slotOrder[i]));
+    }
+
+    const paletteTexture = new THREE.DataTexture(
+      paletteData,
+      slotOrder.length,
+      1,
+      THREE.RGBAFormat
+    );
+    paletteTexture.colorSpace = THREE.SRGBColorSpace;
+    paletteTexture.minFilter = THREE.NearestFilter;
+    paletteTexture.magFilter = THREE.NearestFilter;
+    paletteTexture.generateMipmaps = false;
+    paletteTexture.needsUpdate = true;
+
+    const paletteMat = new THREE.MeshStandardMaterial({
+      map: paletteTexture,
+      roughness: 0.9,
+      metalness: 0.0,
+    });
+
+    const mergedSkinned = new THREE.SkinnedMesh(mergedGeometry, paletteMat);
+    mergedSkinned.name = `Avatar_${safe.modelId}_Merged`;
+    mergedSkinned.castShadow = options.castShadow !== false;
+    mergedSkinned.receiveShadow = options.receiveShadow !== false;
+    mergedSkinned.frustumCulled = false;
+    mergedSkinned.bind(clonedSkeleton, clonedBindMatrix);
+    modelClone.add(mergedSkinned);
+
+    paletteState = {
+      slotOrder,
+      paletteData,
+      paletteTexture,
+      paletteMat,
+    };
+  }
 
   // Measure rest foot clearances in root-local space for grounded walk/run IK
   root.updateMatrixWorld(true);
@@ -234,6 +412,7 @@ export async function createAvatarInstance(avatarConfig, options = {}) {
     root,
     modelClone,
     materialsByName,
+    paletteState,
     bonesByName,
     restQuats,
     restPositions,
@@ -241,6 +420,10 @@ export async function createAvatarInstance(avatarConfig, options = {}) {
     nametag,
     dispose() {
       nametag?.dispose();
+      if (paletteState) {
+        paletteState.paletteTexture.dispose();
+        paletteState.paletteMat.dispose();
+      }
       for (const mats of materialsByName.values()) {
         for (const m of mats) m.dispose();
       }

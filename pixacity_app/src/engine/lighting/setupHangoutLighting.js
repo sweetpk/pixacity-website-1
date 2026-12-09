@@ -4,7 +4,7 @@ import * as THREE from 'three';
  * Sets up warm golden-hour sunset-to-twilight PBR lighting and sky dome
  * for the Hangout Space (standard PBR look, no cel-shading).
  */
-export function setupHangoutLighting(scene, quality = 'high') {
+export function setupHangoutLighting(scene, quality = 'high', isMobile = false) {
   const disposables = [];
   const animatedLights = [];
 
@@ -58,69 +58,89 @@ export function setupHangoutLighting(scene, quality = 'high') {
   disposables.push(skyGeo, skyMat);
 
   // Soft sky-to-plum bounce ambient
-  const hemiLight = new THREE.HemisphereLight(0xffe0bc, 0x3b2546, 0.82);
+  const hemiLight = new THREE.HemisphereLight(0xffe0bc, 0x3b2546, 0.84);
   hemiLight.position.set(0, 6, 0);
   scene.add(hemiLight);
 
-  // Golden-hour directional sun streaming through south balcony & panoramic glass
-  const shadowSize = quality === 'low' ? 512 : quality === 'medium' ? 1024 : 2048;
-  const sunLight = new THREE.DirectionalLight(0xffb874, 2.75);
-  sunLight.position.set(-13.5, 7.2, 16.5);
-  sunLight.target.position.set(0.5, 0.0, -2.0);
-  sunLight.castShadow = true;
-  sunLight.shadow.mapSize.set(shadowSize, shadowSize);
-  sunLight.shadow.camera.near = 1.0;
-  sunLight.shadow.camera.far = 44.0;
-  const sc = 14.5;
-  sunLight.shadow.camera.left = -sc;
-  sunLight.shadow.camera.right = sc;
-  sunLight.shadow.camera.top = sc;
-  sunLight.shadow.camera.bottom = -sc;
-  sunLight.shadow.bias = -0.00055;
-  sunLight.shadow.normalBias = 0.025;
-  scene.add(sunLight, sunLight.target);
-
-  // Practical interior & balcony lights.
-  // Note: Shader compiles best with static light count, so keep medium consolidated cleanly while
-  // still allowing quality toggles to disable extra fill lights at runtime.
-  const practicalDefs = [
-    { pos: [0.0, 4.4, -2.5], color: 0xffd4a6, intensity: 16.5, distance: 22, decay: 1.4, minQ: 'low' },
-    { pos: [0.0, 3.9, -6.2], color: 0xffcca0, intensity: 10.5, distance: 15, decay: 1.45, minQ: 'low' },
-    { pos: [0.0, 3.0, -6.4], color: 0xa8c6ff, intensity: 5.0, distance: 11, decay: 1.55, minQ: 'high' },
-    // Consolidated west-wing light (cafe + pool) active on medium & low; split pair on high
-    { pos: [-7.4, 2.55, -1.6], color: 0xffc888, intensity: 14.5, distance: 15, decay: 1.45, onlyQ: ['low', 'medium'] },
-    { pos: [-7.79, 2.55, -3.75], color: 0xffc686, intensity: 9.5, distance: 12, decay: 1.55, minQ: 'high' },
-    { pos: [-7.15, 2.5, 0.55], color: 0xffcc8c, intensity: 9.0, distance: 11, decay: 1.55, minQ: 'high' },
-    { pos: [-9.05, 1.85, 1.35], color: 0xffbe7a, intensity: 5.8, distance: 9, decay: 1.65, minQ: 'high' },
-    { pos: [6.8, 3.8, 0.25], color: 0xffcfa0, intensity: 11.0, distance: 13, decay: 1.5, minQ: 'low' },
-    { pos: [9.0, 1.95, -4.8], color: 0x7da8ff, intensity: 8.5, distance: 10, decay: 1.6, minQ: 'low', kind: 'portal' },
-    { pos: [-6.2, 3.15, 5.2], color: 0xffc482, intensity: 9.5, distance: 14, decay: 1.48, minQ: 'low' },
-    { pos: [6.2, 3.15, 5.2], color: 0xffc482, intensity: 8.2, distance: 13, decay: 1.5, minQ: 'high' },
-    { pos: [7.15, 0.8, 5.45], color: 0xff8c3b, intensity: 7.2, distance: 8, decay: 1.75, minQ: 'low', kind: 'fire' },
-  ];
-
-  const rank = { low: 0, medium: 1, high: 2 };
-  const isLightEnabledFor = (def, q) => {
-    if (def.onlyQ) return def.onlyQ.includes(q);
-    return (rank[def.minQ] ?? 0) <= (rank[q] ?? 2);
+  const getShadowSize = (q) => {
+    if (isMobile) {
+      return q === 'low' ? 512 : 1024;
+    }
+    return q === 'low' ? 512 : q === 'medium' ? 1024 : 2048;
   };
 
-  const practicalLights = [];
-  for (const def of practicalDefs) {
+  // Golden-hour directional sun with exact room-fitted orthographic shadow frustum (2.9x higher texel density)
+  const sunLight = new THREE.DirectionalLight(0xffb874, 2.75);
+  sunLight.position.set(-13.5, 7.2, 16.5);
+  sunLight.target.position.set(0.0, 0.5, -0.2);
+  sunLight.castShadow = true;
+  const initShadowSize = getShadowSize(quality);
+  sunLight.shadow.mapSize.set(initShadowSize, initShadowSize);
+  sunLight.shadow.camera.near = 4.0;
+  sunLight.shadow.camera.far = 36.0;
+  sunLight.shadow.camera.left = -12.6;
+  sunLight.shadow.camera.right = 12.6;
+  sunLight.shadow.camera.top = 7.0;
+  sunLight.shadow.camera.bottom = -4.6;
+  sunLight.shadow.bias = -0.00055;
+  sunLight.shadow.normalBias = 0.024;
+  scene.add(sunLight, sunLight.target);
+
+  // Practical interior & balcony lights added/removed dynamically from `scene` so
+  // Three.js compiles the fragment shader with the exact minimal NUM_POINT_LIGHTS.
+  const practicalDefs = [
+    { pos: [0.0, 4.4, -2.5], color: 0xffd4a6, intensity: 17.0, distance: 22, decay: 1.4, tiers: ['desktop_high', 'desktop_medium', 'desktop_low', 'mobile_high', 'mobile_medium', 'mobile_low'] },
+    { pos: [0.0, 3.9, -6.2], color: 0xffcca0, intensity: 11.0, distance: 15, decay: 1.45, tiers: ['desktop_high', 'desktop_medium', 'desktop_low', 'mobile_high', 'mobile_medium', 'mobile_low'] },
+    { pos: [0.0, 3.0, -6.4], color: 0xa8c6ff, intensity: 5.0, distance: 11, decay: 1.55, tiers: ['desktop_high'] },
+
+    // West wing: split pair on Desktop High; consolidated balanced light on Mobile & Medium/Low
+    { pos: [-7.4, 2.55, -1.6], color: 0xffc888, intensity: 15.0, distance: 15, decay: 1.45, tiers: ['desktop_medium', 'desktop_low', 'mobile_high', 'mobile_medium', 'mobile_low'] },
+    { pos: [-7.79, 2.55, -3.75], color: 0xffc686, intensity: 9.5, distance: 12, decay: 1.55, tiers: ['desktop_high'] },
+    { pos: [-7.15, 2.5, 0.55], color: 0xffcc8c, intensity: 9.0, distance: 11, decay: 1.55, tiers: ['desktop_high'] },
+    { pos: [-9.05, 1.85, 1.35], color: 0xffbe7a, intensity: 5.8, distance: 9, decay: 1.65, tiers: ['desktop_high'] },
+
+    { pos: [6.8, 3.8, 0.25], color: 0xffcfa0, intensity: 11.5, distance: 13, decay: 1.5, tiers: ['desktop_high', 'desktop_medium', 'mobile_high', 'mobile_medium'] },
+    { pos: [9.0, 1.95, -4.8], color: 0x7da8ff, intensity: 8.5, distance: 10, decay: 1.6, tiers: ['desktop_high', 'desktop_medium', 'desktop_low', 'mobile_high', 'mobile_medium', 'mobile_low'], kind: 'portal' },
+
+    // Balcony: split west+east pair on Desktop High; consolidated golden bounce on Mobile & Medium
+    { pos: [-6.2, 3.15, 5.2], color: 0xffc482, intensity: 9.2, distance: 13, decay: 1.5, tiers: ['desktop_high'] },
+    { pos: [6.2, 3.15, 5.2], color: 0xffc482, intensity: 8.2, distance: 13, decay: 1.5, tiers: ['desktop_high'] },
+    { pos: [-0.8, 3.15, 5.2], color: 0xffc482, intensity: 11.5, distance: 17, decay: 1.45, tiers: ['desktop_medium', 'mobile_high', 'mobile_medium'] },
+
+    { pos: [7.15, 0.8, 5.45], color: 0xff8c3b, intensity: 7.5, distance: 8, decay: 1.75, tiers: ['desktop_high', 'desktop_medium', 'desktop_low', 'mobile_high', 'mobile_medium', 'mobile_low'], kind: 'fire' },
+  ];
+
+  const resolveTier = (q) => `${isMobile ? 'mobile' : 'desktop'}_${q || 'high'}`;
+
+  const practicalLights = practicalDefs.map((def) => {
     const p = new THREE.PointLight(def.color, def.intensity, def.distance, def.decay);
     p.position.set(def.pos[0], def.pos[1], def.pos[2]);
-    p.visible = isLightEnabledFor(def, quality);
-    scene.add(p);
-    practicalLights.push({ light: p, def });
     if (def.kind) {
       animatedLights.push({ light: p, baseIntensity: def.intensity, kind: def.kind });
     }
+    return { light: p, def, active: false };
+  });
+
+  function syncActiveLights(q) {
+    const tier = resolveTier(q);
+    for (const item of practicalLights) {
+      const shouldBeActive = item.def.tiers.includes(tier);
+      if (shouldBeActive && !item.active) {
+        scene.add(item.light);
+        item.active = true;
+      } else if (!shouldBeActive && item.active) {
+        scene.remove(item.light);
+        item.active = false;
+      }
+    }
   }
+
+  syncActiveLights(quality);
 
   function update(elapsed) {
     for (let i = 0; i < animatedLights.length; i += 1) {
       const entry = animatedLights[i];
-      if (!entry.light.visible) continue;
+      if (!entry.light.parent) continue;
       if (entry.kind === 'fire') {
         const flicker =
           Math.sin(elapsed * 9.5) * 0.14 +
@@ -134,7 +154,7 @@ export function setupHangoutLighting(scene, quality = 'high') {
   }
 
   function setQuality(nextQuality) {
-    const nextSize = nextQuality === 'low' ? 512 : nextQuality === 'medium' ? 1024 : 2048;
+    const nextSize = getShadowSize(nextQuality);
     if (sunLight.shadow.mapSize.x !== nextSize) {
       sunLight.shadow.mapSize.set(nextSize, nextSize);
       if (sunLight.shadow.map) {
@@ -142,9 +162,7 @@ export function setupHangoutLighting(scene, quality = 'high') {
         sunLight.shadow.map = null;
       }
     }
-    for (const item of practicalLights) {
-      item.light.visible = isLightEnabledFor(item.def, nextQuality);
-    }
+    syncActiveLights(nextQuality);
   }
 
   function dispose() {
@@ -156,7 +174,7 @@ export function setupHangoutLighting(scene, quality = 'high') {
       hemiLight,
       sunLight,
       sunLight.target,
-      ...practicalLights.map((item) => item.light)
+      ...practicalLights.filter((item) => item.active).map((item) => item.light)
     );
   }
 

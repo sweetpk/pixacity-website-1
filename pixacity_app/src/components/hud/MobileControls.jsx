@@ -159,10 +159,10 @@ export function MobileControls({
           <div
             ref={joyOuterRef}
             style={{ width: joySize, height: joySize }}
-            className={`relative rounded-full backdrop-blur-sm border-[2.5px] border-[#111111] shadow-[4px_4px_0_#111111] flex items-center justify-center transition-colors ${
+            className={`relative rounded-full border-[2.5px] border-[#111111] shadow-[4px_4px_0_#111111] flex items-center justify-center transition-colors ${
               isSprinting
-                ? 'bg-[#fff9d6]/85 ring-4 ring-[#ffd500]/75'
-                : 'bg-white/75'
+                ? 'bg-[#fff9d6]/90 ring-4 ring-[#ffd500]/75'
+                : 'bg-white/82'
             }`}
           >
             {/* Subtle directional rim ticks */}
