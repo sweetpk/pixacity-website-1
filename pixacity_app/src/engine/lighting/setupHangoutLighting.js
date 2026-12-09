@@ -83,7 +83,7 @@ export function setupHangoutLighting(scene, quality = 'high', isMobile = false) 
   sunLight.shadow.camera.top = 7.0;
   sunLight.shadow.camera.bottom = -4.6;
   sunLight.shadow.bias = -0.00055;
-  sunLight.shadow.normalBias = 0.024;
+  sunLight.shadow.normalBias = 0.035;
   scene.add(sunLight, sunLight.target);
 
   // Practical interior & balcony lights added/removed dynamically from `scene` so

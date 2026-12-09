@@ -74,6 +74,13 @@ export class HangoutEngine {
     this.localMotionScratch = null;
     this._localSpatialPose = { x: 0, y: 0, z: 0, listenerYaw: 0 };
     this._remotePositionsMap = new Map();
+    this._remoteMotionScratch = {
+      animState: 'idle',
+      isMoving: false,
+      isRunning: false,
+      jumpHeight: 0,
+      velocityY: 0,
+    };
 
     this.environmentRoot = null;
     this.environmentDrawCalls = 0;
@@ -84,8 +91,8 @@ export class HangoutEngine {
     this.lastTime = performance.now();
     this.elapsed = 0;
     this.disposed = false;
+    this._smoothedDt = 1 / 60;
     this._shadowDirtyFrames = 3;
-    this._lastShadowUpdateMs = 0;
     this._lastSpatialUpdateMs = 0;
 
     if (typeof window !== 'undefined') {
@@ -726,8 +733,14 @@ export class HangoutEngine {
       if (this.disposed) return;
       this.rafId = requestAnimationFrame(tick);
 
-      const dt = Math.min(0.05, Math.max(0.001, (now - this.lastTime) * 0.001));
+      const rawDt = Math.min(0.05, Math.max(0.001, (now - this.lastTime) * 0.001));
       this.lastTime = now;
+      if (rawDt > 0.045) {
+        this._smoothedDt = rawDt;
+      } else {
+        this._smoothedDt = this._smoothedDt * 0.5 + rawDt * 0.5;
+      }
+      const dt = this._smoothedDt;
       this.elapsed += dt;
 
       this.lighting.update(this.elapsed);
@@ -744,12 +757,13 @@ export class HangoutEngine {
           this.playerController.seatGlideTimer > 0 ||
           this.localAnimator.landSquash > 0.01
         ) {
-          this._shadowDirtyFrames = 2;
+          this._shadowDirtyFrames = Math.max(this._shadowDirtyFrames, 1);
         }
       }
 
       // Interpolate remote avatars smoothly and derive locomotion motion
       const interpAlpha = 1 - Math.exp(-12 * dt);
+      const rm = this._remoteMotionScratch;
       for (const entry of this.remoteAvatars.values()) {
         const horizDist = Math.hypot(
           entry.targetPos.x - entry.instance.root.position.x,
@@ -766,15 +780,14 @@ export class HangoutEngine {
         const isMoving =
           !isSeated &&
           (entry.animState === 'walk' || entry.animState === 'run' || horizDist > 0.025);
-        entry.animator.update(dt, {
-          animState: entry.animState,
-          isMoving,
-          isRunning: entry.animState === 'run',
-          jumpHeight: isAir ? 0.35 : 0,
-          velocityY: entry.animState === 'jump' ? 3.8 : entry.animState === 'fall' ? -2.0 : 0,
-        });
+        rm.animState = entry.animState;
+        rm.isMoving = isMoving;
+        rm.isRunning = entry.animState === 'run';
+        rm.jumpHeight = isAir ? 0.35 : 0;
+        rm.velocityY = entry.animState === 'jump' ? 3.8 : entry.animState === 'fall' ? -2.0 : 0;
+        entry.animator.update(dt, rm);
         if (isMoving || isAir || entry.animator.landSquash > 0.01) {
-          this._shadowDirtyFrames = 2;
+          this._shadowDirtyFrames = Math.max(this._shadowDirtyFrames, 1);
         }
       }
 
@@ -816,14 +829,11 @@ export class HangoutEngine {
         );
       }
 
-      // Smart shadow caching: only re-render shadow map when avatars move (capped at 30 Hz on mobile)
+      // Smart shadow caching: re-render shadow map 1:1 on every active moving frame,
+      // and skip shadow passes completely once avatars come to rest.
       if (this._shadowDirtyFrames > 0) {
-        const minShadowInterval = this.isMobilePerf ? 33 : 0;
-        if (now - this._lastShadowUpdateMs >= minShadowInterval) {
-          this.renderer.shadowMap.needsUpdate = true;
-          this._lastShadowUpdateMs = now;
-          this._shadowDirtyFrames -= 1;
-        }
+        this.renderer.shadowMap.needsUpdate = true;
+        this._shadowDirtyFrames -= 1;
       }
 
       this.renderer.render(this.scene, this.camera);

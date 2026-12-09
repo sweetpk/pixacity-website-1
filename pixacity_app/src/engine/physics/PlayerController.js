@@ -465,23 +465,28 @@ export class PlayerController {
 
     // 4. Third-person camera with raycast obstacle avoidance
     this._targetLook.set(this.position.x, this.position.y + 1.34, this.position.z);
+
+    if (!this.camInitialized) {
+      this.camLookPos.copy(this._targetLook);
+    } else {
+      // Lock horizontal look target rigidly to avatar to eliminate screen-space jitter,
+      // while smoothing vertical jump/step changes gracefully.
+      this.camLookPos.x = this._targetLook.x;
+      this.camLookPos.z = this._targetLook.z;
+      const yLerp = 1 - Math.exp(-18 * clampedDt);
+      this.camLookPos.y += (this._targetLook.y - this.camLookPos.y) * yLerp;
+    }
+
     const desiredCam = this._resolveCameraWithRaycast(
-      this._targetLook,
+      this.camLookPos,
       this.camDist,
       this.camYaw,
       this.camPitch,
       clampedDt
     );
 
-    if (!this.camInitialized) {
-      this.camPos.copy(desiredCam);
-      this.camLookPos.copy(this._targetLook);
-      this.camInitialized = true;
-    } else {
-      const lookLerp = 1 - Math.exp(-16 * clampedDt);
-      this.camPos.copy(desiredCam);
-      this.camLookPos.lerp(this._targetLook, lookLerp);
-    }
+    this.camPos.copy(desiredCam);
+    this.camInitialized = true;
 
     camera.position.copy(this.camPos);
     camera.lookAt(this.camLookPos);
