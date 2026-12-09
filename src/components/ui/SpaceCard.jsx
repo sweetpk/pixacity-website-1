@@ -19,6 +19,8 @@ export default function SpaceCard({ space }) {
         <img
           src={activeMedia.image}
           alt={activeMedia.imageAlt}
+          width={1280}
+          height={720}
           loading="lazy"
           decoding="async"
           className="w-full h-full object-cover block"

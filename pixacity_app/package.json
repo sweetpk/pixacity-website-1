@@ -1,0 +1,29 @@
+{
+  "name": "pixacity-app",
+  "version": "1.1.0",
+  "description": "Pixacity — Browser-Based 3D Social Hangout Space",
+  "type": "module",
+  "scripts": {
+    "dev": "concurrently -n server,client -c cyan,yellow \"npm run dev:server\" \"npm run dev:client\"",
+    "dev:server": "node server/signalingServer.js",
+    "dev:client": "vite --host",
+    "build": "vite build",
+    "preview": "vite preview --host",
+    "start": "node server/signalingServer.js"
+  },
+  "dependencies": {
+    "lucide-react": "^0.511.0",
+    "peerjs": "^1.5.5",
+    "react": "^19.1.0",
+    "react-dom": "^19.1.0",
+    "three": "^0.176.0",
+    "ws": "^8.18.1"
+  },
+  "devDependencies": {
+    "@tailwindcss/vite": "^4.1.6",
+    "@vitejs/plugin-react": "^4.4.1",
+    "concurrently": "^9.1.2",
+    "tailwindcss": "^4.1.6",
+    "vite": "^6.3.5"
+  }
+}

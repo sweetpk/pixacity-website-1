@@ -1,0 +1,169 @@
+@import "tailwindcss";
+
+:root {
+  --pix-sky-top: #0662d1;
+  --pix-sky-mid: #2a9aff;
+  --pix-sky-low: #bce5ff;
+  --pix-ink: #111111;
+  --pix-yellow: #ffd500;
+  --pix-orange: #ff6b1a;
+  --pix-surface: #ffffff;
+  --pix-surface-soft: #eaf5ff;
+  --pix-teal: #0ea5e9;
+  --pix-danger: #ef4444;
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+  --safe-left: env(safe-area-inset-left, 0px);
+  --safe-right: env(safe-area-inset-right, 0px);
+}
+
+html,
+body,
+#root {
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  font-family: 'Plus Jakarta Sans', 'Outfit', -apple-system, BlinkMacSystemFont, sans-serif;
+  background-color: #0d7ef0;
+  color: #111111;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.font-display {
+  font-family: 'Outfit', 'Plus Jakarta Sans', sans-serif;
+}
+
+/* Sunny Pixacity Sky Backdrop */
+.pix-sky-bg {
+  background:
+    radial-gradient(
+      circle at 76% 20%,
+      rgba(255, 236, 130, 0.56) 0%,
+      rgba(255, 222, 90, 0.22) 28%,
+      rgba(255, 214, 70, 0) 58%
+    ),
+    linear-gradient(
+      180deg,
+      #0662d1 0%,
+      #0d7ef0 32%,
+      #2a9aff 64%,
+      #74c7ff 86%,
+      #bce5ff 100%
+    );
+}
+
+/* Website-matched crisp cards & HUD pills */
+.pix-card {
+  background: rgba(255, 255, 255, 0.96);
+  border: 2.5px solid #111111;
+  box-shadow: 5px 5px 0 #111111;
+  color: #111111;
+}
+
+.pix-hud-pill {
+  background: rgba(255, 255, 255, 0.94);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  border: 2px solid #111111;
+  box-shadow: 3px 3px 0 #111111;
+  color: #111111;
+}
+
+.pix-btn {
+  border: 2.5px solid #111111;
+  box-shadow: 3px 3px 0 #111111;
+  transition: transform 0.14s cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 0.14s cubic-bezier(0.22, 1, 0.36, 1),
+    background-color 0.14s ease;
+}
+
+.pix-btn:hover:not(:disabled) {
+  transform: translate(-1px, -1px);
+  box-shadow: 4px 4px 0 #111111;
+}
+
+.pix-btn:active:not(:disabled) {
+  transform: translate(2px, 2px);
+  box-shadow: 1px 1px 0 #111111;
+}
+
+.touch-none-strict {
+  touch-action: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+.safe-pt {
+  padding-top: max(12px, var(--safe-top));
+}
+
+.safe-pb {
+  padding-bottom: max(12px, var(--safe-bottom));
+}
+
+.safe-px {
+  padding-left: max(12px, var(--safe-left));
+  padding-right: max(12px, var(--safe-right));
+}
+
+/* Custom Range Slider */
+input[type='range'].pix-slider {
+  -webkit-appearance: none;
+  appearance: none;
+  height: 8px;
+  border-radius: 999px;
+  background: #dbeafe;
+  border: 1.5px solid #111111;
+  outline: none;
+}
+
+input[type='range'].pix-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 18px;
+  height: 18px;
+  border-radius: 999px;
+  background: #ffd500;
+  border: 2px solid #111111;
+  cursor: pointer;
+  box-shadow: 1.5px 1.5px 0 #111111;
+}
+
+input[type='range'].pix-slider::-moz-range-thumb {
+  width: 18px;
+  height: 18px;
+  border-radius: 999px;
+  background: #ffd500;
+  border: 2px solid #111111;
+  cursor: pointer;
+  box-shadow: 1.5px 1.5px 0 #111111;
+}
+
+/* Subtle custom scrollbar for panels */
+.pix-scroll::-webkit-scrollbar {
+  width: 6px;
+}
+
+.pix-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.pix-scroll::-webkit-scrollbar-thumb {
+  background: rgba(17, 17, 17, 0.25);
+  border-radius: 999px;
+}
+
+@keyframes pulse-ring {
+  0%, 100% {
+    box-shadow: 0 0 0 0 rgba(14, 165, 233, 0.55), 3px 3px 0 #111111;
+  }
+  50% {
+    box-shadow: 0 0 0 6px rgba(14, 165, 233, 0), 3px 3px 0 #111111;
+  }
+}
+
+.speaking-pulse {
+  animation: pulse-ring 1.3s ease-in-out infinite;
+}

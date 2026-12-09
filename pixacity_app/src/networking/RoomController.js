@@ -1,0 +1,645 @@
+import { SPAWN_POINTS, SEAT_MAP } from '../config/hangoutSpaceConfig.js';
+import { TRANSFORM_HEARTBEAT_MS, TRANSFORM_SEND_HZ } from '../config/networkConfig.js';
+import { PeerManager } from './PeerManager.js';
+
+/**
+ * Coordinates room membership, host-authoritative state (seats, locks, permissions,
+ * presenter arbitration), and real-time transform synchronization.
+ */
+export class RoomController {
+  constructor(signalingClient, callbacks = {}) {
+    this.signaling = signalingClient;
+    this.callbacks = callbacks;
+
+    this.roomId = null;
+    this.localPeerId = null;
+    this.hostId = null;
+    this.roomSettings = {
+      locked: false,
+      voiceMode: 'proximity',
+      allowScreenShare: true,
+    };
+
+    /** @type {Map<string, object>} */
+    this.participants = new Map();
+    /** @type {Record<string, string>} seatId -> peerId */
+    this.seats = {};
+    this.presenterId = null;
+    this.localSeatId = null;
+    this.localMutedByHost = false;
+
+    this.peerManager = null;
+    this.unsubs = [];
+    this.lastTransformSentAt = 0;
+    this.lastSentSignature = '';
+  }
+
+  get isHost() {
+    return Boolean(this.localPeerId && this.hostId === this.localPeerId);
+  }
+
+  initSession(joinPayload, localProfile) {
+    this.roomId = joinPayload.roomId;
+    this.localPeerId = joinPayload.peerId;
+    this.hostId = joinPayload.hostId;
+    this.roomSettings = { ...this.roomSettings, ...(joinPayload.roomSettings || {}) };
+
+    const peers = joinPayload.peers || [];
+    const spawnIdx = Math.max(0, peers.length - 1) % SPAWN_POINTS.length;
+    const spawn = SPAWN_POINTS[spawnIdx];
+
+    this.participants.clear();
+    for (const p of peers) {
+      this.participants.set(p.peerId, {
+        peerId: p.peerId,
+        name: p.profile?.name || 'Guest',
+        avatar: p.profile?.avatar,
+        device: p.profile?.device || { type: 'desktop', label: 'Desktop' },
+        isHost: p.peerId === this.hostId,
+        micEnabled: Boolean(p.profile?.micEnabled),
+        mutedByHost: false,
+        isSpeaking: false,
+        seatId: null,
+        position: { x: spawn.x, y: spawn.y, z: spawn.z },
+        yaw: spawn.yaw,
+        animState: 'idle',
+      });
+    }
+
+    this.peerManager = new PeerManager(this.signaling, this.localPeerId, {
+      onPeerChannelOpen: (remotePeerId, chType) => {
+        if (chType === 'control') {
+          const local = this.participants.get(this.localPeerId);
+          if (local) {
+            this.peerManager.sendToPeer(
+              remotePeerId,
+              {
+                type: 'PROFILE_SYNC',
+                participant: local,
+              },
+              'control'
+            );
+          }
+          if (this.isHost) {
+            this._sendStateSnapshot(remotePeerId);
+          }
+        }
+      },
+      onDataPacket: (fromPeerId, packet) => this._handleDataPacket(fromPeerId, packet),
+      onRemoteAudioStream: (fromPeerId, stream) =>
+        this.callbacks.onRemoteAudioStream?.(fromPeerId, stream),
+      onRemoteScreenStream: (fromPeerId, stream) =>
+        this.callbacks.onRemoteScreenStream?.(fromPeerId, stream),
+    });
+
+    this._bindSignalingEvents();
+
+    // Connect WebRTC mesh to existing peers
+    for (const p of peers) {
+      if (p.peerId !== this.localPeerId) {
+        this.peerManager.connectToPeer(p.peerId);
+      }
+    }
+
+    this._emitSnapshot();
+    return {
+      spawn,
+      localParticipant: this.participants.get(this.localPeerId),
+      profile: {
+        ...localProfile,
+        isHost: this.isHost,
+      },
+    };
+  }
+
+  _bindSignalingEvents() {
+    this.unsubs.push(
+      this.signaling.on('SIGNAL', ({ from, data }) => {
+        this.peerManager?.handleSignal(from, data);
+      }),
+      this.signaling.on('RELAY_PACKET', ({ from, packet }) => {
+        if (from && packet) {
+          this._handleDataPacket(from, packet);
+        }
+      }),
+      this.signaling.on('PEER_JOINED', ({ peer }) => {
+        if (!peer || peer.peerId === this.localPeerId) return;
+        const pIndex = this.participants.size % SPAWN_POINTS.length;
+        const sp = SPAWN_POINTS[pIndex];
+        const entry = {
+          peerId: peer.peerId,
+          name: peer.profile?.name || 'Guest',
+          avatar: peer.profile?.avatar,
+          device: peer.profile?.device || { type: 'desktop', label: 'Desktop' },
+          isHost: peer.peerId === this.hostId,
+          micEnabled: Boolean(peer.profile?.micEnabled),
+          mutedByHost: false,
+          isSpeaking: false,
+          seatId: null,
+          position: { x: sp.x, y: sp.y, z: sp.z },
+          yaw: sp.yaw,
+          animState: 'idle',
+        };
+        this.participants.set(peer.peerId, entry);
+        this.peerManager?.connectToPeer(peer.peerId);
+        this.callbacks.onParticipantJoined?.(entry);
+        this.callbacks.onToast?.(`${entry.name} joined the room`, 'info');
+        if (this.isHost) {
+          this._sendStateSnapshot(peer.peerId);
+        }
+        this._emitSnapshot();
+      }),
+      this.signaling.on('PEER_LEFT', ({ peerId }) => {
+        const leaving = this.participants.get(peerId);
+        if (!leaving) return;
+        this.participants.delete(peerId);
+        this.peerManager?.disconnectPeer(peerId);
+
+        let seatsChanged = false;
+        for (const [seatId, occupantId] of Object.entries(this.seats)) {
+          if (occupantId === peerId) {
+            delete this.seats[seatId];
+            seatsChanged = true;
+          }
+        }
+        if (seatsChanged) {
+          this.callbacks.onSeatsUpdated?.(this.seats);
+        }
+
+        if (this.presenterId === peerId) {
+          this.presenterId = null;
+          this.callbacks.onPresenterChanged?.(null, null);
+        }
+
+        this.callbacks.onParticipantLeft?.(peerId);
+        this.callbacks.onToast?.(`${leaving.name} left the room`, 'info');
+        this._emitSnapshot();
+      }),
+      this.signaling.on('HOST_CHANGED', ({ hostId }) => {
+        this.hostId = hostId;
+        for (const [pid, p] of this.participants.entries()) {
+          p.isHost = pid === hostId;
+        }
+        const newHost = this.participants.get(hostId);
+        if (this.isHost) {
+          this.callbacks.onToast?.('Previous host disconnected. You are now the room host.', 'warning');
+          this._broadcastStateSnapshot();
+        } else if (newHost) {
+          this.callbacks.onToast?.(`${newHost.name} is now the room host.`, 'info');
+        }
+        this.callbacks.onParticipantsUpdated?.(this.getParticipantList());
+        this._emitSnapshot();
+      }),
+      this.signaling.on('ROOM_SETTINGS_UPDATED', ({ settings }) => {
+        const prevVoice = this.roomSettings.voiceMode;
+        this.roomSettings = { ...this.roomSettings, ...settings };
+        if (settings?.voiceMode && settings.voiceMode !== prevVoice) {
+          this.callbacks.onToast?.(
+            settings.voiceMode === 'global'
+              ? 'Host switched room voice to Global mode.'
+              : 'Host switched room voice to Proximity mode.',
+            'info'
+          );
+        }
+        if (!this.roomSettings.allowScreenShare && this.presenterId === this.localPeerId && !this.isHost) {
+          this.callbacks.onForceStopScreenShare?.();
+        }
+        this._emitSnapshot();
+      }),
+      this.signaling.on('KICKED', ({ message }) => {
+        this.callbacks.onRoomEnded?.('kicked', message || 'You were removed by the host.');
+      }),
+      this.signaling.on('ROOM_CLOSED', ({ message }) => {
+        this.callbacks.onRoomEnded?.('closed', message || 'The host ended this hangout room.');
+      }),
+      this.signaling.on('CLOSE', ({ code }) => {
+        if (code !== 1000 && code !== 4001 && code !== 4002) {
+          this.callbacks.onRoomEnded?.('disconnected', 'Lost connection to the room server.');
+        }
+      })
+    );
+  }
+
+  _sendStateSnapshot(targetPeerId) {
+    const participantsObj = {};
+    for (const [pid, p] of this.participants.entries()) {
+      participantsObj[pid] = {
+        seatId: p.seatId,
+        micEnabled: p.micEnabled,
+        mutedByHost: p.mutedByHost,
+        device: p.device,
+        position: p.position,
+        yaw: p.yaw,
+        animState: p.animState,
+      };
+    }
+
+    this.peerManager?.sendToPeer(
+      targetPeerId,
+      {
+        type: 'STATE_SNAPSHOT',
+        seats: this.seats,
+        presenterId: this.presenterId,
+        roomSettings: this.roomSettings,
+        participants: participantsObj,
+      },
+      'control'
+    );
+  }
+
+  _broadcastStateSnapshot() {
+    this.peerManager?.broadcast(
+      {
+        type: 'SEAT_STATE_SYNC',
+        seats: this.seats,
+      },
+      'control'
+    );
+  }
+
+  _handleDataPacket(fromPeerId, packet) {
+    switch (packet.type) {
+      case 'TRANSFORM': {
+        const p = this.participants.get(fromPeerId);
+        if (p && packet.transform) {
+          p.position = packet.transform.position || p.position;
+          p.yaw = packet.transform.yaw ?? p.yaw;
+          p.animState = packet.transform.animState || p.animState;
+          this.callbacks.onRemoteTransform?.(fromPeerId, packet.transform);
+        }
+        break;
+      }
+
+      case 'PROFILE_SYNC': {
+        const existing = this.participants.get(fromPeerId);
+        if (existing && packet.participant) {
+          Object.assign(existing, {
+            name: packet.participant.name || existing.name,
+            avatar: packet.participant.avatar || existing.avatar,
+            device: packet.participant.device || existing.device,
+            micEnabled: Boolean(packet.participant.micEnabled),
+            seatId: packet.participant.seatId ?? existing.seatId,
+          });
+          this.callbacks.onParticipantUpdated?.(existing);
+          this._emitSnapshot();
+        }
+        break;
+      }
+
+      case 'STATE_SNAPSHOT': {
+        if (fromPeerId !== this.hostId) break;
+        this.seats = { ...(packet.seats || {}) };
+        this.presenterId = packet.presenterId || null;
+        if (packet.roomSettings) {
+          this.roomSettings = { ...this.roomSettings, ...packet.roomSettings };
+        }
+        if (packet.participants) {
+          for (const [pid, meta] of Object.entries(packet.participants)) {
+            const p = this.participants.get(pid);
+            if (p) Object.assign(p, meta);
+          }
+        }
+        this.callbacks.onSeatsUpdated?.(this.seats);
+        this.callbacks.onPresenterChanged?.(
+          this.presenterId,
+          this.participants.get(this.presenterId)?.name || null
+        );
+        this._emitSnapshot();
+        break;
+      }
+
+      case 'VOICE_STATE': {
+        const p = this.participants.get(fromPeerId);
+        if (p) {
+          if (typeof packet.micEnabled === 'boolean') p.micEnabled = packet.micEnabled;
+          if (typeof packet.mutedByHost === 'boolean') p.mutedByHost = packet.mutedByHost;
+          this.callbacks.onParticipantUpdated?.(p);
+          this._emitSnapshot();
+        }
+        break;
+      }
+
+      case 'SEAT_CLAIM_REQUEST': {
+        if (!this.isHost) break;
+        this._processSeatClaimAsHost(fromPeerId, packet.seatId);
+        break;
+      }
+
+      case 'SEAT_LEAVE': {
+        if (this.isHost) {
+          this._releaseSeatAsHost(fromPeerId);
+        }
+        break;
+      }
+
+      case 'SEAT_STATE_SYNC': {
+        if (fromPeerId !== this.hostId) break;
+        this.seats = { ...(packet.seats || {}) };
+        for (const p of this.participants.values()) {
+          p.seatId = null;
+        }
+        for (const [seatId, occupantId] of Object.entries(this.seats)) {
+          const p = this.participants.get(occupantId);
+          if (p) p.seatId = seatId;
+        }
+
+        const myAssignedSeat = Object.entries(this.seats).find(
+          ([, occupantId]) => occupantId === this.localPeerId
+        )?.[0] || null;
+
+        if (myAssignedSeat !== this.localSeatId) {
+          const prev = this.localSeatId;
+          this.localSeatId = myAssignedSeat;
+          this.callbacks.onLocalSeatChanged?.(myAssignedSeat, prev);
+        }
+
+        this.callbacks.onSeatsUpdated?.(this.seats);
+        this._emitSnapshot();
+        break;
+      }
+
+      case 'SEAT_CLAIM_DENIED': {
+        this.callbacks.onToast?.('That seat was just taken by someone else.', 'warning');
+        break;
+      }
+
+      case 'HOST_MUTE_PEER': {
+        if (fromPeerId !== this.hostId) break;
+        if (packet.targetPeerId === this.localPeerId) {
+          this.localMutedByHost = Boolean(packet.muted);
+          const local = this.participants.get(this.localPeerId);
+          if (local) local.mutedByHost = this.localMutedByHost;
+          this.callbacks.onHostMuteCommand?.(this.localMutedByHost);
+          this.callbacks.onToast?.(
+            this.localMutedByHost
+              ? 'You were muted by the room host.'
+              : 'The room host unmuted your microphone.',
+            'warning'
+          );
+          this._emitSnapshot();
+        }
+        break;
+      }
+
+      case 'SCREEN_SHARE_STATE': {
+        if (packet.active) {
+          this.presenterId = fromPeerId;
+          const name = this.participants.get(fromPeerId)?.name || 'Participant';
+          this.callbacks.onPresenterChanged?.(fromPeerId, name);
+          this.callbacks.onToast?.(`${name} started sharing their screen.`, 'info');
+        } else if (this.presenterId === fromPeerId) {
+          this.presenterId = null;
+          this.callbacks.onPresenterChanged?.(null, null);
+        }
+        this._emitSnapshot();
+        break;
+      }
+
+      case 'HOST_STOP_SCREEN_SHARE': {
+        if (fromPeerId !== this.hostId) break;
+        if (this.presenterId === this.localPeerId) {
+          this.callbacks.onForceStopScreenShare?.();
+          this.callbacks.onToast?.('Host stopped screen sharing.', 'warning');
+        }
+        if (packet.clearPresenter) {
+          this.presenterId = null;
+          this.callbacks.onPresenterChanged?.(null, null);
+          this._emitSnapshot();
+        }
+        break;
+      }
+
+      default:
+        break;
+    }
+  }
+
+  _processSeatClaimAsHost(requesterId, seatId) {
+    if (!SEAT_MAP[seatId]) return;
+    const currentOccupant = this.seats[seatId];
+    if (currentOccupant && currentOccupant !== requesterId) {
+      this.peerManager?.sendToPeer(requesterId, { type: 'SEAT_CLAIM_DENIED', seatId }, 'control');
+      return;
+    }
+
+    for (const [sid, occ] of Object.entries(this.seats)) {
+      if (occ === requesterId) delete this.seats[sid];
+    }
+    this.seats[seatId] = requesterId;
+
+    for (const p of this.participants.values()) {
+      p.seatId = null;
+    }
+    for (const [sid, occ] of Object.entries(this.seats)) {
+      const p = this.participants.get(occ);
+      if (p) p.seatId = sid;
+    }
+
+    if (requesterId === this.localPeerId) {
+      const prev = this.localSeatId;
+      this.localSeatId = seatId;
+      this.callbacks.onLocalSeatChanged?.(seatId, prev);
+    }
+
+    this.peerManager?.broadcast({ type: 'SEAT_STATE_SYNC', seats: this.seats }, 'control');
+    this.callbacks.onSeatsUpdated?.(this.seats);
+    this._emitSnapshot();
+  }
+
+  _releaseSeatAsHost(peerId) {
+    let changed = false;
+    for (const [sid, occ] of Object.entries(this.seats)) {
+      if (occ === peerId) {
+        delete this.seats[sid];
+        changed = true;
+      }
+    }
+    const p = this.participants.get(peerId);
+    if (p && p.seatId) {
+      p.seatId = null;
+      changed = true;
+    }
+    if (!changed) return;
+
+    if (peerId === this.localPeerId) {
+      const prev = this.localSeatId;
+      this.localSeatId = null;
+      this.callbacks.onLocalSeatChanged?.(null, prev);
+    }
+
+    this.peerManager?.broadcast({ type: 'SEAT_STATE_SYNC', seats: this.seats }, 'control');
+    this.callbacks.onSeatsUpdated?.(this.seats);
+    this._emitSnapshot();
+  }
+
+  requestSeat(seatId) {
+    if (this.seats[seatId] && this.seats[seatId] !== this.localPeerId) {
+      this.callbacks.onToast?.('That seat is already occupied.', 'warning');
+      return;
+    }
+    if (this.isHost) {
+      this._processSeatClaimAsHost(this.localPeerId, seatId);
+    } else {
+      this.peerManager?.sendToPeer(
+        this.hostId,
+        { type: 'SEAT_CLAIM_REQUEST', seatId },
+        'control'
+      );
+    }
+  }
+
+  leaveSeat() {
+    if (!this.localSeatId) return;
+    if (this.isHost) {
+      this._releaseSeatAsHost(this.localPeerId);
+    } else {
+      const prev = this.localSeatId;
+      this.localSeatId = null;
+      const local = this.participants.get(this.localPeerId);
+      if (local) local.seatId = null;
+      this.callbacks.onLocalSeatChanged?.(null, prev);
+      this.peerManager?.sendToPeer(this.hostId, { type: 'SEAT_LEAVE' }, 'control');
+      this._emitSnapshot();
+    }
+  }
+
+  sendTransformIfDue(transform, nowMs) {
+    const local = this.participants.get(this.localPeerId);
+    if (local) {
+      local.position = transform.position;
+      local.yaw = transform.yaw;
+      local.animState = transform.animState;
+    }
+
+    const sig = `${transform.position.x},${transform.position.y},${transform.position.z},${transform.yaw},${transform.animState}`;
+    const elapsed = nowMs - this.lastTransformSentAt;
+    const minInterval = 1000 / TRANSFORM_SEND_HZ;
+
+    if (sig === this.lastSentSignature && elapsed < TRANSFORM_HEARTBEAT_MS) return;
+    if (elapsed < minInterval) return;
+
+    this.lastTransformSentAt = nowMs;
+    this.lastSentSignature = sig;
+    this.peerManager?.broadcast({ type: 'TRANSFORM', transform }, 'state');
+  }
+
+  updateLocalVoiceState({ micEnabled }) {
+    const local = this.participants.get(this.localPeerId);
+    if (local) {
+      if (typeof micEnabled === 'boolean') local.micEnabled = micEnabled;
+      this.callbacks.onParticipantUpdated?.(local);
+    }
+    this.peerManager?.broadcast(
+      {
+        type: 'VOICE_STATE',
+        micEnabled: local?.micEnabled,
+      },
+      'control'
+    );
+    this._emitSnapshot();
+  }
+
+  setSpeakingState(peerId, isSpeaking) {
+    const p = this.participants.get(peerId);
+    if (!p || p.isSpeaking === isSpeaking) return;
+    p.isSpeaking = isSpeaking;
+    this.callbacks.onParticipantUpdated?.(p);
+    this._emitSnapshot();
+  }
+
+  notifyScreenShareState(active) {
+    if (active) {
+      this.presenterId = this.localPeerId;
+    } else if (this.presenterId === this.localPeerId) {
+      this.presenterId = null;
+    }
+    this.peerManager?.broadcast({ type: 'SCREEN_SHARE_STATE', active }, 'control');
+    this._emitSnapshot();
+  }
+
+  // Host moderation actions
+  setRoomSettings(nextSettings) {
+    if (!this.isHost) return;
+    this.signaling.updateRoomSettings(nextSettings);
+  }
+
+  mutePeerAsHost(targetPeerId, muted) {
+    if (!this.isHost || targetPeerId === this.localPeerId) return;
+    const target = this.participants.get(targetPeerId);
+    if (target) {
+      target.mutedByHost = muted;
+      this.callbacks.onParticipantUpdated?.(target);
+    }
+    this.peerManager?.sendToPeer(
+      targetPeerId,
+      { type: 'HOST_MUTE_PEER', targetPeerId, muted },
+      'control'
+    );
+    this.peerManager?.broadcast(
+      { type: 'VOICE_STATE', mutedByHost: muted },
+      'control'
+    );
+    this._emitSnapshot();
+  }
+
+  stopPresenterAsHost() {
+    if (!this.isHost || !this.presenterId) return;
+    if (this.presenterId === this.localPeerId) {
+      this.callbacks.onForceStopScreenShare?.();
+      return;
+    }
+    this.peerManager?.sendToPeer(
+      this.presenterId,
+      { type: 'HOST_STOP_SCREEN_SHARE', clearPresenter: true },
+      'control'
+    );
+    this.presenterId = null;
+    this.callbacks.onPresenterChanged?.(null, null);
+    this._emitSnapshot();
+  }
+
+  kickPeerAsHost(targetPeerId) {
+    if (!this.isHost || targetPeerId === this.localPeerId) return;
+    this.signaling.kickPeer(targetPeerId);
+  }
+
+  closeRoomAsHost() {
+    if (!this.isHost) return;
+    this.signaling.closeRoom();
+  }
+
+  leaveRoom() {
+    this.signaling.leaveRoom();
+  }
+
+  getParticipantList() {
+    return Array.from(this.participants.values()).sort((a, b) => {
+      if (a.isHost !== b.isHost) return a.isHost ? -1 : 1;
+      return a.name.localeCompare(b.name);
+    });
+  }
+
+  _emitSnapshot() {
+    this.callbacks.onStateChanged?.({
+      roomId: this.roomId,
+      localPeerId: this.localPeerId,
+      hostId: this.hostId,
+      isHost: this.isHost,
+      roomSettings: { ...this.roomSettings },
+      participants: this.getParticipantList(),
+      seats: { ...this.seats },
+      localSeatId: this.localSeatId,
+      presenterId: this.presenterId,
+      presenterName: this.participants.get(this.presenterId)?.name || null,
+      localVoiceMode: this.roomSettings.voiceMode || 'proximity',
+      localMutedByHost: this.localMutedByHost,
+    });
+  }
+
+  dispose() {
+    for (const unsub of this.unsubs) unsub();
+    this.unsubs = [];
+    this.peerManager?.dispose();
+    this.peerManager = null;
+  }
+}

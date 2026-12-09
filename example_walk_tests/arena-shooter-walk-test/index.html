@@ -1,0 +1,1632 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Pixacity — Arena Shooter Space Walk Test</title>
+  <style>
+    :root {
+      --panel-bg: rgba(24, 18, 28, 0.72);
+      --panel-border: rgba(255, 224, 188, 0.18);
+      --accent: #f5b93b;
+      --accent-2: #48c9d4;
+      --text-main: #fdf8f2;
+      --text-muted: #d2c4b8;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      user-select: none;
+    }
+
+    body {
+      width: 100vw;
+      height: 100vh;
+      overflow: hidden;
+      background: #e8b84b;
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+      color: var(--text-main);
+    }
+
+    #canvas-container {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      cursor: crosshair;
+    }
+
+    .lock-prompt {
+      position: absolute;
+      top: 74px;
+      left: 50%;
+      transform: translateX(-50%);
+      background: rgba(24, 18, 28, 0.82);
+      backdrop-filter: blur(10px);
+      -webkit-backdrop-filter: blur(10px);
+      border: 1px solid rgba(255, 224, 188, 0.28);
+      border-radius: 999px;
+      padding: 6px 16px;
+      font-size: 12px;
+      font-weight: 600;
+      color: #ffe6cc;
+      pointer-events: none;
+      z-index: 12;
+      transition: opacity 0.25s ease;
+      box-shadow: 0 6px 20px rgba(10, 6, 18, 0.35);
+    }
+
+    .lock-prompt.hidden {
+      opacity: 0;
+    }
+
+    /* Loading Overlay */
+    #loading-overlay {
+      position: absolute;
+      inset: 0;
+      background: radial-gradient(circle at 50% 55%, #ffd978 0%, #d99430 100%);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 14px;
+      z-index: 50;
+      transition: opacity 0.4s ease;
+    }
+
+    .spinner {
+      width: 42px;
+      height: 42px;
+      border: 3px solid rgba(255, 224, 188, 0.2);
+      border-top-color: var(--accent);
+      border-radius: 50%;
+      animation: spin 0.8s linear infinite;
+    }
+
+    @keyframes spin {
+      to { transform: rotate(360deg); }
+    }
+
+    .loading-text {
+      font-size: 14px;
+      font-weight: 600;
+      color: var(--text-main);
+      letter-spacing: 0.02em;
+    }
+
+    /* Minimal Top HUD */
+    .hud-top {
+      position: absolute;
+      top: 16px;
+      left: 16px;
+      right: 16px;
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      pointer-events: none;
+      z-index: 10;
+    }
+
+    .hud-card {
+      pointer-events: auto;
+      background: var(--panel-bg);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      border: 1px solid var(--panel-border);
+      border-radius: 14px;
+      padding: 10px 14px;
+      box-shadow: 0 10px 28px rgba(12, 8, 20, 0.38);
+    }
+
+    .brand-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 14px;
+      font-weight: 700;
+      letter-spacing: -0.01em;
+    }
+
+    .zone-pill {
+      font-size: 11px;
+      font-weight: 700;
+      padding: 2px 9px;
+      border-radius: 999px;
+      background: linear-gradient(135deg, #f5b93b, #e07b2e);
+      color: #fff;
+      letter-spacing: 0.03em;
+    }
+
+    .sub-line {
+      margin-top: 4px;
+      font-size: 11.5px;
+      color: var(--text-muted);
+    }
+
+    .controls-group {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .btn {
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      background: rgba(255, 255, 255, 0.07);
+      color: var(--text-main);
+      font-size: 12px;
+      font-weight: 600;
+      padding: 7px 12px;
+      border-radius: 10px;
+      cursor: pointer;
+      transition: background 0.15s ease, border-color 0.15s ease, transform 0.1s ease;
+    }
+
+    .btn:hover {
+      background: rgba(255, 255, 255, 0.14);
+    }
+
+    .btn.active {
+      background: linear-gradient(135deg, rgba(245, 185, 59, 0.92), rgba(224, 123, 46, 0.92));
+      border-color: rgba(255, 224, 188, 0.45);
+      color: #fff;
+    }
+
+    .divider {
+      width: 1px;
+      height: 20px;
+      background: rgba(255, 255, 255, 0.15);
+      margin: 0 2px;
+    }
+
+    /* Bottom Single-Line Controls Hint */
+    .hud-bottom {
+      position: absolute;
+      bottom: 16px;
+      left: 50%;
+      transform: translateX(-50%);
+      background: var(--panel-bg);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      border: 1px solid var(--panel-border);
+      border-radius: 999px;
+      padding: 8px 18px;
+      font-size: 12px;
+      color: var(--text-muted);
+      pointer-events: none;
+      white-space: nowrap;
+      box-shadow: 0 10px 28px rgba(12, 8, 20, 0.35);
+      z-index: 10;
+    }
+
+    .hud-bottom strong {
+      color: var(--text-main);
+      font-weight: 600;
+    }
+
+    @media (max-width: 720px) {
+      .hud-bottom {
+        font-size: 11px;
+        padding: 7px 12px;
+        max-width: calc(100vw - 24px);
+        white-space: normal;
+        text-align: center;
+      }
+      .sub-line {
+        display: none;
+      }
+    }
+  </style>
+
+  <!-- Embedded Base64 Fallback so index.html works via file:// double-click -->
+  <script src="./models/models-bundle.js"></script>
+
+  <!-- Three.js Import Map -->
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.164.1/build/three.module.js",
+        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.164.1/examples/jsm/"
+      }
+    }
+  </script>
+</head>
+<body>
+  <div id="loading-overlay">
+    <div class="spinner"></div>
+    <div class="loading-text" id="loading-status">Loading Pixacity Arena Shooter Space &amp; Avatars...</div>
+  </div>
+
+  <div id="canvas-container"></div>
+
+  <div class="hud-top">
+    <div class="hud-card">
+      <div class="brand-row">
+        <span>Pixacity Arena Space</span>
+        <span class="zone-pill" id="zone-label">Auto-Rickshaw Lane</span>
+      </div>
+      <div class="sub-line" id="style-subtitle">Cel-Shaded Walk Test &bull; Indian Courtyard &amp; Rooftop Chowk</div>
+    </div>
+
+    <div class="hud-card controls-group">
+      <button class="btn active" id="btn-boy">Boy-1</button>
+      <button class="btn" id="btn-girl">Girl-1</button>
+      <div class="divider"></div>
+      <button class="btn" id="btn-cam">3rd Person</button>
+      <button class="btn" id="btn-spawn">Next Spawn</button>
+      <button class="btn" id="btn-reset">Reset Pos</button>
+      <div class="divider"></div>
+      <button class="btn active" id="btn-style" title="Toggle Cel-Shaded / Original (C)">Cel-Shaded</button>
+    </div>
+  </div>
+
+  <div class="lock-prompt" id="lock-prompt">Click anywhere on scene for free mouse look &bull; ESC to release cursor</div>
+
+  <div class="hud-bottom">
+    <strong>WASD / Arrows</strong> Move &bull; <strong>Shift</strong> Run &bull; <strong>Space</strong> Jump &bull; <strong>Mouse</strong> Free Look &bull; <strong>Scroll</strong> Zoom &bull; <strong>1 / 2</strong> Avatar &bull; <strong>V</strong> View &bull; <strong>T</strong> Next Spawn &bull; <strong>C</strong> Style
+  </div>
+
+  <script type="module">
+    import * as THREE from 'three';
+    import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+
+    // -------------------------------------------------------------------------
+    // 1. Renderer, Scene & Bright Sunlit Indian Afternoon Sky Dome
+    // -------------------------------------------------------------------------
+    let celMode = true;
+
+    const container = document.getElementById('canvas-container');
+    const scene = new THREE.Scene();
+    const origFogColor = new THREE.Color(0xffe7a3);
+    const celFogColor = new THREE.Color(0xffdfa0);
+    scene.fog = new THREE.FogExp2(celFogColor.getHex(), 0.0022);
+
+    const camera = new THREE.PerspectiveCamera(54, window.innerWidth / window.innerHeight, 0.1, 180);
+
+    const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.outputColorSpace = THREE.SRGBColorSpace;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.00;
+    container.appendChild(renderer.domElement);
+
+    // Bright Sunlit Indian Afternoon Sky Dome (Smooth PBR + Banded Cel)
+    const skyGeo = new THREE.SphereGeometry(120, 32, 24);
+    const skyMat = new THREE.ShaderMaterial({
+      side: THREE.BackSide,
+      depthWrite: false,
+      uniforms: {
+        sunDir: { value: new THREE.Vector3(-0.48, 0.60, 0.48).normalize() },
+        uCelMode: { value: 1.0 }
+      },
+      vertexShader: `
+        varying vec3 vWorldDir;
+        void main() {
+          vec4 wp = modelMatrix * vec4(position, 1.0);
+          vWorldDir = normalize(position);
+          gl_Position = projectionMatrix * viewMatrix * wp;
+        }
+      `,
+      fragmentShader: `
+        varying vec3 vWorldDir;
+        uniform vec3 sunDir;
+        uniform float uCelMode;
+        void main() {
+          float h = clamp(vWorldDir.y, -0.2, 1.0);
+          vec3 cBelow   = vec3(0.950, 0.800, 0.480);
+          vec3 cHorizon = vec3(1.000, 0.920, 0.640);
+          vec3 cLowSky  = vec3(1.000, 0.890, 0.660);
+          vec3 cMidSky  = vec3(0.760, 0.880, 0.940);
+          vec3 cZenith  = vec3(0.420, 0.720, 0.940);
+
+          float sunAmt = max(dot(normalize(vWorldDir), sunDir), 0.0);
+
+          // Original smooth Indian afternoon gradient
+          vec3 colSmooth = mix(cBelow, cHorizon, smoothstep(-0.15, 0.02, h));
+          colSmooth = mix(colSmooth, cLowSky, smoothstep(0.02, 0.14, h));
+          colSmooth = mix(colSmooth, cMidSky, smoothstep(0.14, 0.34, h));
+          colSmooth = mix(colSmooth, cZenith, smoothstep(0.34, 0.68, h));
+          colSmooth += vec3(1.0, 0.90, 0.50) * pow(sunAmt, 5.0) * 0.24;
+          colSmooth += vec3(1.0, 0.93, 0.60) * pow(sunAmt, 24.0) * 0.42;
+          colSmooth += vec3(1.0, 0.97, 0.82) * smoothstep(0.995, 0.9992, sunAmt) * 0.75;
+
+          // Stylized banded afternoon sky
+          vec3 cSaffron = vec3(0.990, 0.820, 0.480);
+          vec3 cCream   = vec3(1.000, 0.915, 0.650);
+          vec3 colCel = mix(cSaffron, cCream,  smoothstep(0.002, 0.018, h));
+          colCel = mix(colCel, cLowSky,        smoothstep(0.102, 0.118, h));
+          colCel = mix(colCel, cMidSky,        smoothstep(0.282, 0.298, h));
+          colCel = mix(colCel, cZenith,        smoothstep(0.542, 0.558, h));
+          colCel += vec3(1.0, 0.92, 0.60) * smoothstep(0.972, 0.984, sunAmt) * 0.24;
+          colCel += vec3(1.0, 0.97, 0.82) * smoothstep(0.9955, 0.9968, sunAmt) * 0.82;
+
+          vec3 col = mix(colSmooth, colCel, uCelMode);
+          gl_FragColor = vec4(col, 1.0);
+        }
+      `
+    });
+    const skyDome = new THREE.Mesh(skyGeo, skyMat);
+    scene.add(skyDome);
+
+    // -------------------------------------------------------------------------
+    // 2. Warm Indian Afternoon Sun & Courtyard Practical Lighting
+    // -------------------------------------------------------------------------
+    const hemiLight = new THREE.HemisphereLight(0xfff0c8, 0x8a5b58, 0.72);
+    hemiLight.position.set(0, 12, 0);
+    scene.add(hemiLight);
+
+    const sunLight = new THREE.DirectionalLight(0xffe07d, 2.65);
+    sunLight.position.set(-16.0, 23.0, 15.0);
+    sunLight.target.position.set(1.5, 0.0, -1.5);
+    sunLight.castShadow = true;
+    sunLight.shadow.mapSize.set(2048, 2048);
+    sunLight.shadow.camera.near = 1.0;
+    sunLight.shadow.camera.far = 65.0;
+    const sc = 23.0;
+    sunLight.shadow.camera.left = -sc;
+    sunLight.shadow.camera.right = sc;
+    sunLight.shadow.camera.top = sc;
+    sunLight.shadow.camera.bottom = -sc;
+    sunLight.shadow.bias = -0.00045;
+    sunLight.shadow.normalBias = 0.025;
+    scene.add(sunLight, sunLight.target);
+
+    const bounceLight = new THREE.DirectionalLight(0xffdf8c, 0.28);
+    bounceLight.position.set(14.0, 10.0, -14.0);
+    scene.add(bounceLight);
+
+    // Practical warm lights matching Blender coordinates (Three.js Z = -Blender Y)
+    const pointLightEntries = [];
+    function addPoint(x, y, z, color, intensity, distance = 15, decay = 1.55, animated = false) {
+      const p = new THREE.PointLight(color, intensity * (celMode ? 0.50 : 1.0), distance, decay);
+      p.position.set(x, y, z);
+      scene.add(p);
+      pointLightEntries.push({ light: p, baseIntensity: intensity, animated });
+      return p;
+    }
+
+    addPoint(0.0, 4.10, 0.0, 0xffe19c, 9.5, 16, 1.45);         // Central Chhatri interior
+    const chaiLantern = addPoint(-15.65, 2.08, 6.55, 0xffd482, 5.5, 11, 1.55, true); // Chai Tapri lantern
+    addPoint(-14.0, 2.35, -14.0, 0xffe8b8, 8.0, 14, 1.45);      // NW Blue Chhat underpass
+    addPoint(14.0, 2.35, 14.0, 0xffe8b8, 8.0, 14, 1.45);        // SE Pink Chhat underpass
+    addPoint(-11.24, 0.70, -0.54, 0xfff4d0, 2.5, 7, 1.65);      // Auto-Rickshaw headlight
+    addPoint(15.2, 3.50, -8.10, 0xffe5ae, 6.5, 12, 1.50);       // NE Spice Bazaar
+
+    // -------------------------------------------------------------------------
+    // 2B. Cel-Shaded Toon Material Builder & Depth/Normal Outline Pipeline
+    // -------------------------------------------------------------------------
+    function makeToonGradient(steps) {
+      const data = new Uint8Array(steps.length * 4);
+      for (let i = 0; i < steps.length; i++) {
+        const v = steps[i];
+        data[i * 4] = v;
+        data[i * 4 + 1] = v;
+        data[i * 4 + 2] = v;
+        data[i * 4 + 3] = 255;
+      }
+      const tex = new THREE.DataTexture(data, steps.length, 1, THREE.RGBAFormat);
+      tex.minFilter = THREE.NearestFilter;
+      tex.magFilter = THREE.NearestFilter;
+      tex.generateMipmaps = false;
+      tex.needsUpdate = true;
+      return tex;
+    }
+
+    const envGradientMap = makeToonGradient([104, 158, 214, 255]);
+    const avatarGradientMap = makeToonGradient([98, 178, 255]);
+
+    function createToonMaterial(origMat, isAvatar) {
+      if (!origMat) return origMat;
+      if (origMat.isMeshBasicMaterial) return origMat;
+
+      const emissiveSum = origMat.emissive
+        ? origMat.emissive.r + origMat.emissive.g + origMat.emissive.b
+        : 0;
+      const isGlowing = (origMat.emissiveIntensity ?? 1) > 0.4 && emissiveSum > 0.4;
+      if (isGlowing) {
+        return origMat.clone();
+      }
+
+      const baseColor = origMat.color ? origMat.color.clone() : new THREE.Color(0xffffff);
+      const hsl = {};
+      baseColor.getHSL(hsl);
+      if (hsl.s > 0.06) {
+        hsl.s = Math.min(1.0, hsl.s * 1.12 + 0.03);
+        baseColor.setHSL(hsl.h, hsl.s, hsl.l);
+      }
+
+      const toon = new THREE.MeshToonMaterial({
+        name: (origMat.name || 'Mat') + '_Toon',
+        color: baseColor,
+        map: origMat.map || null,
+        emissive: origMat.emissive ? origMat.emissive.clone() : new THREE.Color(0x000000),
+        emissiveMap: origMat.emissiveMap || null,
+        emissiveIntensity: origMat.emissiveIntensity ?? 1.0,
+        vertexColors: !!origMat.vertexColors,
+        side: origMat.side ?? THREE.FrontSide,
+        transparent: !!origMat.transparent,
+        opacity: origMat.opacity ?? 1.0,
+        alphaTest: origMat.alphaTest ?? 0.0,
+        depthWrite: origMat.depthWrite ?? true,
+        gradientMap: isAvatar ? avatarGradientMap : envGradientMap
+      });
+
+      const rimStrength = isAvatar ? 0.36 : 0.14;
+      const shadowTintStrength = isAvatar ? 0.22 : 0.15;
+      toon.customProgramCacheKey = () => (isAvatar ? 'cel-arena-avatar-v1' : 'cel-arena-env-v1');
+      toon.onBeforeCompile = (shader) => {
+        shader.uniforms.uRimColor = { value: new THREE.Color(0xffe08a) };
+        shader.uniforms.uRimStrength = { value: rimStrength };
+        shader.uniforms.uShadowTint = { value: new THREE.Color(0x5a344c) };
+        shader.uniforms.uShadowTintStrength = { value: shadowTintStrength };
+
+        shader.fragmentShader = shader.fragmentShader
+          .replace(
+            '#include <common>',
+            `#include <common>
+            uniform vec3 uRimColor;
+            uniform float uRimStrength;
+            uniform vec3 uShadowTint;
+            uniform float uShadowTintStrength;`
+          )
+          .replace(
+            '#include <lights_fragment_end>',
+            `#include <lights_fragment_end>
+            {
+              float directLum = dot(reflectedLight.directDiffuse, vec3(0.299, 0.587, 0.114));
+              float shadowFactor = 1.0 - smoothstep(0.08, 0.34, directLum);
+              reflectedLight.indirectDiffuse = mix(
+                reflectedLight.indirectDiffuse,
+                reflectedLight.indirectDiffuse * uShadowTint * 2.1,
+                shadowFactor * uShadowTintStrength
+              );
+              vec3 viewDirN = normalize(vViewPosition);
+              float fresnel = pow(1.0 - clamp(dot(normalize(normal), viewDirN), 0.0, 1.0), 2.8);
+              float rimStep = smoothstep(0.56, 0.66, fresnel);
+              vec3 rimTint = uRimColor * mix(diffuseColor.rgb, vec3(1.0), 0.35);
+              reflectedLight.directDiffuse += rimTint * rimStep * uRimStrength;
+            }`
+          );
+      };
+
+      return toon;
+    }
+
+    function convertMaterialToToon(matOrArr, isAvatar) {
+      if (Array.isArray(matOrArr)) {
+        return matOrArr.map((m) => createToonMaterial(m, isAvatar));
+      }
+      return createToonMaterial(matOrArr, isAvatar);
+    }
+
+    const styledMeshes = [];
+    const gbufHiddenMeshes = [skyDome];
+
+    function registerStyledMesh(mesh, { isAvatar = false, isGlass = false, isEmissive = false } = {}) {
+      const origMat = mesh.material;
+      const celMat = isGlass
+        ? origMat
+        : isEmissive
+          ? origMat
+          : convertMaterialToToon(origMat, isAvatar);
+      styledMeshes.push({ mesh, origMat, celMat, isGlass, isEmissive });
+      if (isGlass) {
+        gbufHiddenMeshes.push(mesh);
+      }
+      if (celMode && celMat !== origMat) {
+        mesh.material = celMat;
+      }
+    }
+
+    // Screen-Space Depth + Normal Ink Outline Render Targets
+    const drawSize = new THREE.Vector2();
+    renderer.getDrawingBufferSize(drawSize);
+    const rtW = Math.max(1, drawSize.x);
+    const rtH = Math.max(1, drawSize.y);
+
+    const supportsHalfFloat =
+      renderer.capabilities.isWebGL2 &&
+      (renderer.extensions.has('EXT_color_buffer_half_float') || renderer.extensions.has('EXT_color_buffer_float'));
+    const colorRTType = supportsHalfFloat ? THREE.HalfFloatType : THREE.UnsignedByteType;
+
+    const colorRT = new THREE.WebGLRenderTarget(rtW, rtH, {
+      type: colorRTType,
+      samples: renderer.capabilities.isWebGL2 ? 4 : 0
+    });
+
+    const gbufDepthTex = new THREE.DepthTexture(rtW, rtH, THREE.UnsignedIntType);
+    const gbufRT = new THREE.WebGLRenderTarget(rtW, rtH, {
+      samples: 0,
+      minFilter: THREE.NearestFilter,
+      magFilter: THREE.NearestFilter,
+      depthBuffer: true,
+      depthTexture: gbufDepthTex
+    });
+
+    const normalOverrideMat = new THREE.MeshNormalMaterial();
+    const savedClearColor = new THREE.Color();
+
+    const outlineScene = new THREE.Scene();
+    const outlineCamera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+    const outlineMat = new THREE.ShaderMaterial({
+      uniforms: {
+        tColor: { value: colorRT.texture },
+        tNormal: { value: gbufRT.texture },
+        tDepth: { value: gbufDepthTex },
+        uResolution: { value: new THREE.Vector2(rtW, rtH) },
+        uNear: { value: camera.near },
+        uFar: { value: camera.far },
+        uOutlinePx: { value: Math.max(1.0, Math.min(window.devicePixelRatio, 2) * 0.95) },
+        uInkColor: { value: new THREE.Color(0x2a1a22) },
+        uInkOpacity: { value: 0.76 }
+      },
+      depthTest: false,
+      depthWrite: false,
+      vertexShader: `
+        varying vec2 vUv;
+        void main() {
+          vUv = uv;
+          gl_Position = vec4(position.xy, 0.0, 1.0);
+        }
+      `,
+      fragmentShader: `
+        varying vec2 vUv;
+        uniform sampler2D tColor;
+        uniform sampler2D tNormal;
+        uniform sampler2D tDepth;
+        uniform vec2 uResolution;
+        uniform float uNear;
+        uniform float uFar;
+        uniform float uOutlinePx;
+        uniform vec3 uInkColor;
+        uniform float uInkOpacity;
+
+        float linearizeDepth(float z) {
+          float ndc = z * 2.0 - 1.0;
+          return (2.0 * uNear * uFar) / (uFar + uNear - ndc * (uFar - uNear));
+        }
+
+        void main() {
+          vec4 color = texture2D(tColor, vUv);
+          vec2 texel = uOutlinePx / uResolution;
+
+          vec2 uv00 = vUv;
+          vec2 uv11 = clamp(vUv + texel, vec2(0.0), vec2(1.0));
+          vec2 uv10 = clamp(vUv + vec2(texel.x, 0.0), vec2(0.0), vec2(1.0));
+          vec2 uv01 = clamp(vUv + vec2(0.0, texel.y), vec2(0.0), vec2(1.0));
+
+          vec4 g00 = texture2D(tNormal, uv00);
+          vec4 g11 = texture2D(tNormal, uv11);
+          vec4 g10 = texture2D(tNormal, uv10);
+          vec4 g01 = texture2D(tNormal, uv01);
+
+          // Sky / silhouette alpha transition
+          float aMin = min(min(g00.a, g11.a), min(g10.a, g01.a));
+          float aMax = max(max(g00.a, g11.a), max(g10.a, g01.a));
+          float skyEdge = (aMin < 0.5 && aMax > 0.5) ? 1.0 : 0.0;
+
+          float d00 = linearizeDepth(texture2D(tDepth, uv00).x);
+          float d11 = linearizeDepth(texture2D(tDepth, uv11).x);
+          float d10 = linearizeDepth(texture2D(tDepth, uv10).x);
+          float d01 = linearizeDepth(texture2D(tDepth, uv01).x);
+
+          vec3 n00 = g00.xyz * 2.0 - 1.0;
+          vec3 n11 = g11.xyz * 2.0 - 1.0;
+          vec3 n10 = g10.xyz * 2.0 - 1.0;
+          vec3 n01 = g01.xyz * 2.0 - 1.0;
+
+          float minD = min(min(d00, d11), min(d10, d01));
+          float NdotV = clamp(n00.z, 0.0, 1.0);
+          float grazingFactor = 1.0 + pow(1.0 - NdotV, 2.0) * 14.0;
+          float relDepthDiff = max(abs(d00 - d11), abs(d10 - d01)) / max(minD, 0.45);
+          float depthEdge = smoothstep(0.045 * grazingFactor, 0.095 * grazingFactor, relDepthDiff);
+
+          float nDiff = max(length(n00 - n11), length(n10 - n01));
+          float distFade = 1.0 - smoothstep(14.0, 34.0, d00);
+          float normalEdge = smoothstep(0.46, 0.78, nDiff) * distFade * step(0.5, g00.a);
+
+          float edge = clamp(max(skyEdge, max(depthEdge, normalEdge * 0.68)), 0.0, 1.0);
+          vec3 inkCol = mix(uInkColor, color.rgb * 0.22, 0.25);
+          gl_FragColor = vec4(mix(color.rgb, inkCol, edge * uInkOpacity), 1.0);
+
+          #include <tonemapping_fragment>
+          #include <colorspace_fragment>
+        }
+      `
+    });
+    const outlineQuad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), outlineMat);
+    outlineQuad.frustumCulled = false;
+    outlineScene.add(outlineQuad);
+
+    // -------------------------------------------------------------------------
+    // 3. GLB Loader (HTTP + Embedded Base64 file:// Fallback)
+    // -------------------------------------------------------------------------
+    const loader = new GLTFLoader();
+
+    function base64ToArrayBuffer(b64) {
+      const bin = atob(b64);
+      const bytes = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+      return bytes.buffer;
+    }
+
+    function loadModel(url, fallbackKey) {
+      return new Promise((resolve, reject) => {
+        if (window.location.protocol === 'file:' && window.__EMBEDDED_GLB_MODELS__?.[fallbackKey]) {
+          const buf = base64ToArrayBuffer(window.__EMBEDDED_GLB_MODELS__[fallbackKey]);
+          loader.parse(buf, '', (gltf) => resolve(gltf), (err) => reject(err));
+          return;
+        }
+        loader.load(
+          url,
+          (gltf) => resolve(gltf),
+          undefined,
+          () => {
+            if (window.__EMBEDDED_GLB_MODELS__?.[fallbackKey]) {
+              const buf = base64ToArrayBuffer(window.__EMBEDDED_GLB_MODELS__[fallbackKey]);
+              loader.parse(buf, '', (gltf) => resolve(gltf), (err) => reject(err));
+            } else {
+              reject(new Error('Failed to load ' + url));
+            }
+          }
+        );
+      });
+    }
+
+    // -------------------------------------------------------------------------
+    // 4. 25-Bone Humanoid Avatar Controller (Boy-1 & Girl-1)
+    // -------------------------------------------------------------------------
+    const BONE_NAMES = [
+      'Hips', 'Spine', 'Chest', 'Neck', 'Head',
+      'Shoulder.L', 'UpperArm.L', 'Forearm.L', 'Hand.L', 'Fingers.L', 'Thumb.L',
+      'Shoulder.R', 'UpperArm.R', 'Forearm.R', 'Hand.R', 'Fingers.R', 'Thumb.R',
+      'UpperLeg.L', 'LowerLeg.L', 'Foot.L', 'Toe.L',
+      'UpperLeg.R', 'LowerLeg.R', 'Foot.R', 'Toe.R'
+    ];
+
+    class WalkAvatar {
+      constructor(name, gltfScene) {
+        this.name = name;
+        this.root = gltfScene;
+        this.bones = {};
+        this.restQuats = {};
+        this.restPos = {};
+        this.meshes = [];
+
+        this.root.traverse((obj) => {
+          if (obj.isMesh) {
+            obj.castShadow = true;
+            obj.receiveShadow = true;
+            if (obj.material) {
+              obj.material.roughness = Math.min(obj.material.roughness ?? 0.9, 0.86);
+              obj.material.needsUpdate = true;
+            }
+            this.meshes.push(obj);
+          }
+          if (obj.isBone) {
+            const canonical = obj.name.replace(/_([LR])$/, '.$1').replace(/([a-z])([LR])$/, '$1.$2');
+            if (BONE_NAMES.includes(canonical)) {
+              this.bones[canonical] = obj;
+              this.restQuats[canonical] = obj.quaternion.clone();
+              this.restPos[canonical] = obj.position.clone();
+            }
+          }
+        });
+
+        this.root.visible = false;
+        scene.add(this.root);
+
+        this.tmpVec = new THREE.Vector3();
+        this.tmpEuler = new THREE.Euler(0, 0, 0, 'ZXY');
+        this.tmpQuat = new THREE.Quaternion();
+
+        this.root.updateMatrixWorld(true);
+        this.restHeelY_L = this.getBoneWorldY('Foot.L');
+        this.restBallY_L = this.getBoneWorldY('Toe.L');
+        this.restTipY_L  = this.getBoneLocalOffsetWorldY('Toe.L', 0, 0.085, 0);
+        this.restHeelY_R = this.getBoneWorldY('Foot.R');
+        this.restBallY_R = this.getBoneWorldY('Toe.R');
+        this.restTipY_R  = this.getBoneLocalOffsetWorldY('Toe.R', 0, 0.085, 0);
+      }
+
+      getBoneWorldY(boneName) {
+        const b = this.bones[boneName];
+        if (!b) return 0;
+        b.getWorldPosition(this.tmpVec);
+        return this.tmpVec.y;
+      }
+
+      getBoneLocalOffsetWorldY(boneName, lx, ly, lz) {
+        const b = this.bones[boneName];
+        if (!b) return 0;
+        this.tmpVec.set(lx, ly, lz);
+        b.localToWorld(this.tmpVec);
+        return this.tmpVec.y;
+      }
+
+      setBoneDeg(boneName, rxDeg = 0, ryDeg = 0, rzDeg = 0) {
+        const b = this.bones[boneName];
+        const rq = this.restQuats[boneName];
+        if (!b || !rq) return;
+        const d2r = Math.PI / 180;
+        this.tmpEuler.set(rxDeg * d2r, ryDeg * d2r, rzDeg * d2r, 'ZXY');
+        this.tmpQuat.setFromEuler(this.tmpEuler);
+        b.quaternion.copy(rq).multiply(this.tmpQuat);
+      }
+
+      poseLimb(prefix, side, swingFwdDeg = 0, twistInDeg = 0, abductOutDeg = 0) {
+        const s = side === 'L' ? -1 : 1;
+        this.setBoneDeg(`${prefix}.${side}`, -swingFwdDeg, s * twistInDeg, s * abductOutDeg);
+      }
+
+      poseKnee(side, bendBackDeg = 0) {
+        this.setBoneDeg(`LowerLeg.${side}`, bendBackDeg, 0, 0);
+      }
+
+      applyLocomotionPose(idleTime, walkPhase, moveBlend, isRunning, jumpHeight, velY, landSquash, groundY) {
+        for (const name of BONE_NAMES) {
+          if (this.bones[name] && this.restQuats[name]) {
+            this.bones[name].quaternion.copy(this.restQuats[name]);
+          }
+        }
+
+        const breath = Math.sin(idleTime * 2.1);
+        const airBlend = Math.min(1, jumpHeight / 0.14);
+        const groundWeight = 1 - airBlend;
+
+        const strideAmp = isRunning ? 42 : 28;
+        const armAmp = isRunning ? 40 : 23;
+
+        const sinP = Math.sin(walkPhase);
+        const cosP = Math.cos(walkPhase);
+
+        const swingBendL = Math.max(0, cosP);
+        const swingBendR = Math.max(0, -cosP);
+        const strikeBendL = Math.max(0, sinP) * 0.25;
+        const strikeBendR = Math.max(0, -sinP) * 0.25;
+
+        const walkLegL = moveBlend * (sinP * strideAmp);
+        const walkLegR = moveBlend * (-sinP * strideAmp);
+        const walkKneeL = moveBlend * (4 + swingBendL * (isRunning ? 66 : 44) + strikeBendL * 20);
+        const walkKneeR = moveBlend * (4 + swingBendR * (isRunning ? 66 : 44) + strikeBendR * 20);
+
+        const pushOffL = Math.max(0, -sinP - 0.2) * 1.25;
+        const pushOffR = Math.max(0, sinP - 0.2) * 1.25;
+        const walkFootL = moveBlend * (Math.max(0, sinP) * 10 + swingBendL * 6 - pushOffL * 10);
+        const walkFootR = moveBlend * (Math.max(0, -sinP) * 10 + swingBendR * 6 - pushOffR * 10);
+
+        const riseFactor = Math.max(0, Math.min(1, velY / 4.5));
+        const jumpLegFwd = airBlend * (16 + riseFactor * 14);
+        const jumpKnee = airBlend * (28 + riseFactor * 26);
+        const squashKnee = landSquash * 28;
+        const squashLeg = landSquash * 14;
+
+        this.poseLimb('UpperLeg', 'L', walkLegL * groundWeight + jumpLegFwd + squashLeg, 0, 2.5);
+        this.poseLimb('UpperLeg', 'R', walkLegR * groundWeight + jumpLegFwd + squashLeg, 0, 2.5);
+        this.poseKnee('L', walkKneeL * groundWeight + jumpKnee + squashKnee);
+        this.poseKnee('R', walkKneeR * groundWeight + jumpKnee + squashKnee);
+        this.poseLimb('Foot', 'L', walkFootL * groundWeight - airBlend * 14 - squashLeg * 0.8, 0, 0);
+        this.poseLimb('Foot', 'R', walkFootR * groundWeight - airBlend * 14 - squashLeg * 0.8, 0, 0);
+
+        const walkArmL = moveBlend * (-sinP * armAmp) + breath * 1.3 * (1 - moveBlend);
+        const walkArmR = moveBlend * (sinP * armAmp) + breath * 1.3 * (1 - moveBlend);
+        const walkElbowL = 10 + moveBlend * (isRunning ? 46 : 20) + Math.max(0, -sinP) * moveBlend * 14;
+        const walkElbowR = 10 + moveBlend * (isRunning ? 46 : 20) + Math.max(0, sinP) * moveBlend * 14;
+
+        const jumpArmFwd = airBlend * (28 + riseFactor * 22);
+        const jumpArmOut = airBlend * 18;
+        this.poseLimb('UpperArm', 'L', walkArmL * groundWeight + jumpArmFwd, 0, 6 + moveBlend * 4 + jumpArmOut);
+        this.poseLimb('UpperArm', 'R', walkArmR * groundWeight + jumpArmFwd, 0, 6 + moveBlend * 4 + jumpArmOut);
+        this.poseLimb('Forearm', 'L', walkElbowL * groundWeight + airBlend * 32, 0, 0);
+        this.poseLimb('Forearm', 'R', walkElbowR * groundWeight + airBlend * 32, 0, 0);
+
+        const fwdLean = moveBlend * (isRunning ? 10 : 4.2) + landSquash * 8;
+        const hipTwist = moveBlend * (sinP * (isRunning ? 6.5 : 4.2)) * groundWeight;
+        const hipTilt = moveBlend * (cosP * 2.2) * groundWeight;
+        const chestTwist = moveBlend * (-sinP * (isRunning ? 10.5 : 6.5)) * groundWeight;
+
+        this.setBoneDeg('Hips', 0, hipTwist, hipTilt);
+        this.setBoneDeg('Spine', fwdLean * 0.45 + breath * 0.7 * (1 - moveBlend), chestTwist * 0.45, -hipTilt * 0.4);
+        this.setBoneDeg('Chest', fwdLean * 0.55 + breath * 1.1 * (1 - moveBlend), chestTwist * 0.55, -hipTilt * 0.4);
+        this.setBoneDeg('Head', -fwdLean * 0.65, -chestTwist * 0.55, 0);
+
+        const hips = this.bones['Hips'];
+        if (hips && this.restPos['Hips']) {
+          this.root.position.y = 0;
+          hips.position.copy(this.restPos['Hips']);
+          this.root.updateMatrixWorld(true);
+
+          const clearL = Math.min(
+            this.getBoneWorldY('Foot.L') - this.restHeelY_L,
+            this.getBoneWorldY('Toe.L') - this.restBallY_L,
+            this.getBoneLocalOffsetWorldY('Toe.L', 0, 0.085, 0) - this.restTipY_L
+          );
+          const clearR = Math.min(
+            this.getBoneWorldY('Foot.R') - this.restHeelY_R,
+            this.getBoneWorldY('Toe.R') - this.restBallY_R,
+            this.getBoneLocalOffsetWorldY('Toe.R', 0, 0.085, 0) - this.restTipY_R
+          );
+
+          const minClearance = Math.max(-0.004, Math.min(clearL, clearR));
+          hips.position.y = this.restPos['Hips'].y - minClearance * groundWeight;
+        }
+
+        this.root.position.y = groundY + jumpHeight;
+        this.root.updateMatrixWorld(true);
+      }
+    }
+
+    // -------------------------------------------------------------------------
+    // 5. Multi-Level Walkable Surfaces, Height-Tagged Colliders & Zone Labels
+    //    Coordinate mapping from Blender: X_three = X_bl, Y_three = Z_bl, Z_three = -Y_bl
+    // -------------------------------------------------------------------------
+    const PLAYER_RADIUS = 0.28;
+    const SQRT1_2 = Math.SQRT1_2;
+
+    function getSurfaceHeight(x, z, currentY) {
+      let best = 0.0;
+      const stepLimit = currentY + 0.58;
+      const consider = (h) => {
+        if (h <= stepLimit && h > best) best = h;
+      };
+
+      // Central Chowk Octagonal Plinth (Y = 0.65)
+      if (Math.max(Math.abs(x), Math.abs(z), (Math.abs(x) + Math.abs(z)) * SQRT1_2) <= 4.52) {
+        consider(0.65);
+      }
+      // Chowk 4 Cardinal Ramps (apothem 4.42 -> 6.47, width +-1.25)
+      if (Math.abs(x) <= 1.28) {
+        if (z <= -4.38 && z >= -6.52) consider(0.65 * Math.max(0, Math.min(1, (-z - 6.47) / -2.05)));
+        if (z >= 4.38 && z <= 6.52)   consider(0.65 * Math.max(0, Math.min(1, (z - 6.47) / -2.05)));
+      }
+      if (Math.abs(z) <= 1.28) {
+        if (x >= 4.38 && x <= 6.52)   consider(0.65 * Math.max(0, Math.min(1, (x - 6.47) / -2.05)));
+        if (x <= -4.38 && x >= -6.52) consider(0.65 * Math.max(0, Math.min(1, (-x - 6.47) / -2.05)));
+      }
+
+      // NW Blue Chhat Terrace (Z_three in [-18.0, -9.80], X in [-18.0, -9.80], Y = 3.00)
+      if (x <= -9.80 && x >= -18.0 && z <= -9.80 && z >= -18.0) {
+        consider(3.00);
+      }
+      // NW Blue Chhat West & North Ramps
+      if (x >= -17.78 && x <= -15.32 && z <= -2.60 && z >= -9.90) {
+        consider(3.00 * Math.max(0, Math.min(1, (-z - 2.60) / 7.25)));
+      }
+      if (z >= -17.78 && z <= -15.32 && x <= -2.60 && x >= -9.90) {
+        consider(3.00 * Math.max(0, Math.min(1, (-x - 2.60) / 7.25)));
+      }
+
+      // SE Pink Chhat Terrace (X in [9.80, 18.0], Z_three in [9.80, 18.0], Y = 3.00)
+      if (x >= 9.80 && x <= 18.0 && z >= 9.80 && z <= 18.0) {
+        consider(3.00);
+      }
+      // SE Pink Chhat East & South Ramps
+      if (x >= 15.32 && x <= 17.78 && z >= 2.60 && z <= 9.90) {
+        consider(3.00 * Math.max(0, Math.min(1, (z - 2.60) / 7.25)));
+      }
+      if (z >= 15.32 && z <= 17.78 && x >= 2.60 && x <= 9.90) {
+        consider(3.00 * Math.max(0, Math.min(1, (x - 2.60) / 7.25)));
+      }
+
+      // SW Mid-Level Plinth (X in [-18.0, -12.60], Z_three in [12.60, 18.0], Y = 1.40)
+      if (x <= -12.58 && x >= -18.0 && z >= 12.58 && z <= 18.0) {
+        consider(1.40);
+      }
+      if (x >= -17.68 && x <= -15.32 && z >= 9.40 && z <= 12.68) {
+        consider(1.40 * Math.max(0, Math.min(1, (z - 9.40) / 3.25)));
+      }
+      if (z >= 15.32 && z <= 17.68 && x <= -9.40 && x >= -12.68) {
+        consider(1.40 * Math.max(0, Math.min(1, (-x - 9.40) / 3.25)));
+      }
+
+      // NE Mid-Level Plinth (X in [12.60, 18.0], Z_three in [-18.0, -12.60], Y = 1.40)
+      if (x >= 12.58 && x <= 18.0 && z <= -12.58 && z >= -18.0) {
+        consider(1.40);
+      }
+      if (x >= 15.32 && x <= 17.68 && z <= -9.40 && z >= -12.68) {
+        consider(1.40 * Math.max(0, Math.min(1, (-z - 9.40) / 3.25)));
+      }
+      if (z >= -17.68 && z <= -15.32 && x >= 9.40 && x <= 12.68) {
+        consider(1.40 * Math.max(0, Math.min(1, (x - 9.40) / 3.25)));
+      }
+
+      return best;
+    }
+
+    // Height-tagged AABB colliders (active when playerY + 1.55 > yMin && playerY < yMax)
+    const BOX_COLLIDERS = [
+      // Chai Tapri kiosk + outdoor bench (BL X[-17.7,-15.1], Y[-8.6,-5.0] => Z[5.0,8.6])
+      { x0: -17.80, x1: -15.15, z0: 5.00, z1: 8.60, yMin: 0.0, yMax: 3.1 },
+      { x0: -14.45, x1: -13.85, z0: 6.08, z1: 8.12, yMin: 0.0, yMax: 0.6 },
+      // NE Spice Stall (BL X[15.1,17.7], Y[6.2,10.0] => Z[-10.0,-6.2])
+      { x0: 15.10, x1: 17.75, z0: -10.05, z1: -6.15, yMin: 0.0, yMax: 3.0 },
+      // NE Textile Stall (BL X[6.2,10.0], Y[15.1,17.7] => Z[-17.7,-15.1])
+      { x0: 6.15, x1: 10.05, z0: -17.75, z1: -15.10, yMin: 0.0, yMax: 3.0 },
+      // North & South Mid-Avenue Dividers (BL Y=+/-11.0)
+      { x0: -2.18, x1: 2.18, z0: -11.55, z1: -10.45, yMin: 0.0, yMax: 2.8 },
+      { x0: -2.18, x1: 2.18, z0: 10.45, z1: 11.55, yMin: 0.0, yMax: 2.8 },
+      // SW & NE L-Walls (BL (-11.8,-5.8) => (-11.8,5.8); (11.8,5.8) => (11.8,-5.8))
+      { x0: -12.74, x1: -10.86, z0: 5.56, z1: 6.04, yMin: 0.0, yMax: 1.25 },
+      { x0: -11.33, x1: -10.86, z0: 4.30, z1: 5.80, yMin: 0.0, yMax: 1.25 },
+      { x0: 10.86, x1: 12.74, z0: -6.04, z1: -5.56, yMin: 0.0, yMax: 1.25 },
+      { x0: 10.86, x1: 11.33, z0: -5.80, z1: -4.30, yMin: 0.0, yMax: 1.25 },
+      // SW Mid Plinth solid walls (leave ramp entrances clear; disabled once atop plinth)
+      { x0: -15.28, x1: -12.56, z0: 12.56, z1: 15.28, yMin: 0.0, yMax: 1.15 },
+      // NE Mid Plinth solid walls
+      { x0: 12.56, x1: 15.28, z0: -15.28, z1: -12.56, yMin: 0.0, yMax: 1.15 },
+      // NW Blue Chhat Underpass Columns (yMax 2.8)
+      { x0: -10.46, x1: -9.84, z0: -10.46, z1: -9.84, yMin: 0.0, yMax: 2.8 },
+      { x0: -14.32, x1: -13.68, z0: -10.46, z1: -9.84, yMin: 0.0, yMax: 2.8 },
+      { x0: -10.46, x1: -9.84, z0: -14.32, z1: -13.68, yMin: 0.0, yMax: 2.8 },
+      // SE Pink Chhat Underpass Columns (yMax 2.8)
+      { x0: 9.84, x1: 10.46, z0: 9.84, z1: 10.46, yMin: 0.0, yMax: 2.8 },
+      { x0: 13.68, x1: 14.32, z0: 9.84, z1: 10.46, yMin: 0.0, yMax: 2.8 },
+      { x0: 9.84, x1: 10.46, z0: 13.68, z1: 14.32, yMin: 0.0, yMax: 2.8 },
+      // Ramp inner side curbs for NW & SE Chhat (prevent clipping into tall ramp sides from ground)
+      { x0: -15.32, x1: -15.05, z0: -9.80, z1: -4.20, yMin: 0.0, yMax: 2.2 },
+      { x0: -9.80, x1: -4.20, z0: -15.32, z1: -15.05, yMin: 0.0, yMax: 2.2 },
+      { x0: 15.05, x1: 15.32, z0: 4.20, z1: 9.80, yMin: 0.0, yMax: 2.2 },
+      { x0: 4.20, x1: 9.80, z0: 15.05, z1: 15.32, yMin: 0.0, yMax: 2.2 },
+      // NW Blue Chhat Terrace Parapets, Corner Post & Charpai (yMin 2.8 -> only on terrace!)
+      { x0: -15.16, x1: -11.84, z0: -10.20, z1: -9.75, yMin: 2.8, yMax: 4.4 },
+      { x0: -10.20, x1: -9.75, z0: -15.16, z1: -11.84, yMin: 2.8, yMax: 4.4 },
+      { x0: -10.28, x1: -9.76, z0: -10.28, z1: -9.76, yMin: 2.8, yMax: 4.4 },
+      { x0: -14.15, x1: -12.25, z0: -17.10, z1: -16.10, yMin: 2.8, yMax: 3.8 },
+      // SE Pink Chhat Terrace Parapets, Corner Post & Charpai
+      { x0: 11.84, x1: 15.16, z0: 9.75, z1: 10.20, yMin: 2.8, yMax: 4.4 },
+      { x0: 9.75, x1: 10.20, z0: 11.84, z1: 15.16, yMin: 2.8, yMax: 4.4 },
+      { x0: 9.76, x1: 10.28, z0: 9.76, z1: 10.28, yMin: 2.8, yMax: 4.4 },
+      { x0: 12.25, x1: 14.15, z0: 16.10, z1: 17.10, yMin: 2.8, yMax: 3.8 },
+      // SW & NE Mid-Plinth Corner Shields (yMin 1.2)
+      { x0: -15.05, x1: -12.55, z0: 12.55, z1: 13.00, yMin: 1.2, yMax: 2.6 },
+      { x0: -13.00, x1: -12.55, z0: 12.55, z1: 15.05, yMin: 1.2, yMax: 2.6 },
+      { x0: 12.55, x1: 15.05, z0: -13.00, z1: -12.55, yMin: 1.2, yMax: 2.6 },
+      { x0: 12.55, x1: 13.00, z0: -15.05, z1: -12.55, yMin: 1.2, yMax: 2.6 },
+      // Bazaar Canopy Timber Posts
+      { x0: 6.32, x1: 6.48, z0: -13.78, z1: -13.62, yMin: 0.0, yMax: 4.7 },
+      { x0: 9.72, x1: 9.88, z0: -13.78, z1: -13.62, yMin: 0.0, yMax: 4.7 },
+      { x0: 13.62, x1: 13.78, z0: -9.88, z1: -9.72, yMin: 0.0, yMax: 4.7 },
+      { x0: 13.62, x1: 13.78, z0: -6.48, z1: -6.32, yMin: 0.0, yMax: 4.7 },
+      { x0: -9.88, x1: -9.72, z0: 13.62, z1: 13.78, yMin: 0.0, yMax: 4.7 },
+      { x0: -6.48, x1: -6.32, z0: 13.62, z1: 13.78, yMin: 0.0, yMax: 4.7 }
+    ];
+
+    // Oriented boxes for Auto-Rickshaw, Handcart (Thela), Crate Clusters & Chowk Balustrades
+    const OBB_COLLIDERS = [
+      // Auto-Rickshaw at BL (-10.8, -0.8) => Three (-10.8, 0.8), yaw +18 deg
+      { cx: -10.8, cz: 0.8, hx: 0.68, hz: 1.32, yaw: 18 * Math.PI / 180, yMin: 0.0, yMax: 2.0 },
+      // East Wooden Handcart (Thela) at BL (10.8, 0.8) => Three (10.8, -0.8), yaw -18 deg
+      { cx: 10.8, cz: -0.8, hx: 0.68, hz: 1.25, yaw: -18 * Math.PI / 180, yMin: 0.0, yMax: 2.0 },
+      // 4 Quadrant Crate & Matka Cover Clusters
+      { cx: -9.4, cz: -6.2, hx: 1.25, hz: 0.72, yaw: 25 * Math.PI / 180, yMin: 0.0, yMax: 2.0 },
+      { cx: 9.4, cz: 6.2, hx: 1.25, hz: 0.72, yaw: 205 * Math.PI / 180, yMin: 0.0, yMax: 2.0 },
+      { cx: 5.8, cz: -11.4, hx: 1.25, hz: 0.72, yaw: -32 * Math.PI / 180, yMin: 0.0, yMax: 2.0 },
+      { cx: -5.8, cz: 11.4, hx: 1.25, hz: 0.72, yaw: 148 * Math.PI / 180, yMin: 0.0, yMax: 2.0 },
+      // Central Chowk 4 Diagonal Balustrades (on platform at Y >= 0.5)
+      { cx: 3.02, cz: -3.02, hx: 1.42, hz: 0.24, yaw: -45 * Math.PI / 180, yMin: 0.50, yMax: 1.9 },
+      { cx: -3.02, cz: -3.02, hx: 1.42, hz: 0.24, yaw: 45 * Math.PI / 180, yMin: 0.50, yMax: 1.9 },
+      { cx: -3.02, cz: 3.02, hx: 1.42, hz: 0.24, yaw: -45 * Math.PI / 180, yMin: 0.50, yMax: 1.9 },
+      { cx: 3.02, cz: 3.02, hx: 1.42, hz: 0.24, yaw: 45 * Math.PI / 180, yMin: 0.50, yMax: 1.9 }
+    ];
+
+    const CIRCLE_COLLIDERS = [
+      // 4 Diagonal Courtyard Planters
+      { x: -6.9, z: -6.9, r: 1.50, yMin: 0.0, yMax: 1.8 },
+      { x: 6.9, z: -6.9, r: 1.50, yMin: 0.0, yMax: 1.8 },
+      { x: 6.9, z: 6.9, r: 1.50, yMin: 0.0, yMax: 1.8 },
+      { x: -6.9, z: 6.9, r: 1.50, yMin: 0.0, yMax: 1.8 },
+      // 4 Neem Tree Wells
+      { x: -6.2, z: -13.8, r: 0.90, yMin: 0.0, yMax: 3.0 },
+      { x: 6.2, z: 13.8, r: 0.90, yMin: 0.0, yMax: 3.0 },
+      { x: -13.6, z: -5.6, r: 0.86, yMin: 0.0, yMax: 3.0 },
+      { x: 13.6, z: 5.6, r: 0.86, yMin: 0.0, yMax: 3.0 },
+      // Chai Tapri Stool
+      { x: -14.20, z: 5.75, r: 0.24, yMin: 0.0, yMax: 0.6 },
+      // Terrace Water Tanks & Potted Plants (yMin 2.8)
+      { x: -15.6, z: -15.6, r: 1.25, yMin: 2.8, yMax: 5.4 },
+      { x: 15.6, z: 15.6, r: 1.25, yMin: 2.8, yMax: 5.4 },
+      { x: -11.4, z: -10.6, r: 0.34, yMin: 2.8, yMax: 4.0 },
+      { x: -10.6, z: -15.6, r: 0.36, yMin: 2.8, yMax: 4.0 },
+      { x: 11.4, z: 10.6, r: 0.34, yMin: 2.8, yMax: 4.0 },
+      { x: 10.6, z: 15.6, r: 0.36, yMin: 2.8, yMax: 4.0 }
+    ];
+
+    // Add 8 Central Chhatri Pillars around radius 3.55
+    for (let i = 0; i < 8; i++) {
+      const ang = (2 * Math.PI * i) / 8 + Math.PI / 8;
+      CIRCLE_COLLIDERS.push({
+        x: Math.cos(ang) * 3.55,
+        z: -Math.sin(ang) * 3.55,
+        r: 0.28,
+        yMin: 0.50,
+        yMax: 4.8
+      });
+    }
+
+    function resolveCollisions(pos, playerY) {
+      // Playable Courtyard Perimeter (36m x 36m)
+      pos.x = Math.max(-17.52, Math.min(17.52, pos.x));
+      pos.z = Math.max(-17.52, Math.min(17.52, pos.z));
+
+      const playerTop = playerY + 1.55;
+
+      for (const b of BOX_COLLIDERS) {
+        if (playerTop <= b.yMin || playerY >= b.yMax) continue;
+        const cx = Math.max(b.x0, Math.min(b.x1, pos.x));
+        const cz = Math.max(b.z0, Math.min(b.z1, pos.z));
+        const dx = pos.x - cx;
+        const dz = pos.z - cz;
+        const d2 = dx * dx + dz * dz;
+        if (d2 < PLAYER_RADIUS * PLAYER_RADIUS) {
+          if (d2 > 1e-6) {
+            const d = Math.sqrt(d2);
+            const push = PLAYER_RADIUS - d;
+            pos.x += (dx / d) * push;
+            pos.z += (dz / d) * push;
+          } else {
+            const dl = Math.abs(pos.x - b.x0);
+            const dr = Math.abs(b.x1 - pos.x);
+            const dt = Math.abs(pos.z - b.z0);
+            const db = Math.abs(b.z1 - pos.z);
+            const m = Math.min(dl, dr, dt, db);
+            if (m === dl) pos.x = b.x0 - PLAYER_RADIUS;
+            else if (m === dr) pos.x = b.x1 + PLAYER_RADIUS;
+            else if (m === dt) pos.z = b.z0 - PLAYER_RADIUS;
+            else pos.z = b.z1 + PLAYER_RADIUS;
+          }
+        }
+      }
+
+      for (const o of OBB_COLLIDERS) {
+        if (playerTop <= o.yMin || playerY >= o.yMax) continue;
+        const cos = Math.cos(o.yaw);
+        const sin = Math.sin(o.yaw);
+        const rx = pos.x - o.cx;
+        const rz = pos.z - o.cz;
+        // Transform into OBB local space
+        const lx = rx * cos - rz * sin;
+        const lz = rx * sin + rz * cos;
+        const cx = Math.max(-o.hx, Math.min(o.hx, lx));
+        const cz = Math.max(-o.hz, Math.min(o.hz, lz));
+        const dx = lx - cx;
+        const dz = lz - cz;
+        const d2 = dx * dx + dz * dz;
+        if (d2 < PLAYER_RADIUS * PLAYER_RADIUS) {
+          let pushLx = 0;
+          let pushLz = 0;
+          if (d2 > 1e-6) {
+            const d = Math.sqrt(d2);
+            const push = PLAYER_RADIUS - d;
+            pushLx = (dx / d) * push;
+            pushLz = (dz / d) * push;
+          } else {
+            const dl = Math.abs(lx + o.hx);
+            const dr = Math.abs(o.hx - lx);
+            const dt = Math.abs(lz + o.hz);
+            const db = Math.abs(o.hz - lz);
+            const m = Math.min(dl, dr, dt, db);
+            if (m === dl) pushLx = -(dl + PLAYER_RADIUS);
+            else if (m === dr) pushLx = dr + PLAYER_RADIUS;
+            else if (m === dt) pushLz = -(dt + PLAYER_RADIUS);
+            else pushLz = db + PLAYER_RADIUS;
+          }
+          // Rotate push back to world space
+          pos.x += pushLx * cos + pushLz * sin;
+          pos.z += -pushLx * sin + pushLz * cos;
+        }
+      }
+
+      for (const c of CIRCLE_COLLIDERS) {
+        if (playerTop <= c.yMin || playerY >= c.yMax) continue;
+        const dx = pos.x - c.x;
+        const dz = pos.z - c.z;
+        const minD = c.r + PLAYER_RADIUS;
+        const d2 = dx * dx + dz * dz;
+        if (d2 < minD * minD && d2 > 1e-6) {
+          const d = Math.sqrt(d2);
+          const push = minD - d;
+          pos.x += (dx / d) * push;
+          pos.z += (dz / d) * push;
+        }
+      }
+    }
+
+    function getZoneLabel(x, y, z) {
+      if (Math.hypot(x, z) < 5.8) return 'Central Chowk';
+      if (x <= -9.6 && z <= -9.6) {
+        return y > 2.1 ? 'NW Blue Chhat (Rooftop)' : 'NW Blue Chhat Underpass';
+      }
+      if (x >= 9.6 && z >= 9.6) {
+        return y > 2.1 ? 'SE Pink Chhat (Rooftop)' : 'SE Pink Chhat Underpass';
+      }
+      if (x <= -12.4 && z >= 12.4) return 'SW Bazaar Plinth';
+      if (x >= 12.4 && z <= -12.4) return 'NE Bazaar Plinth';
+      if (x <= -12.2 && z >= 3.8 && z <= 9.6) return 'Chai Tapri';
+      if (x >= 5.2 && z <= -5.2) return 'Spice & Textile Bazaar';
+      if (x <= -7.5 && Math.abs(z) <= 4.2) return 'Auto-Rickshaw Lane';
+      if (x >= 7.5 && Math.abs(z) <= 4.2) return 'East Thela Lane';
+      return 'Haveli Courtyard';
+    }
+
+    // 10 Arena Spawn Pads (Three.js coords) for Next Spawn ('T') inspection
+    const SPAWN_POINTS = [
+      { x: -13.8, y: 0.00, z: 3.0,   yaw: 2.30,  camYaw: -0.95 }, // Overview facing Auto & Chhatri
+      { x: -12.4, y: 3.00, z: -12.4, yaw: 0.78,  camYaw: -2.35 }, // Spawn_03 NW Blue Chhat
+      { x: 12.4,  y: 3.00, z: 12.4,  yaw: -2.35, camYaw: 0.78  }, // Spawn_04 SE Pink Chhat
+      { x: -14.2, y: 1.40, z: 14.2,  yaw: -2.35, camYaw: -0.78 }, // Spawn_01 SW Plinth
+      { x: 14.2,  y: 1.40, z: -14.2, yaw: 0.78,  camYaw: 2.35  }, // Spawn_02 NE Plinth
+      { x: -13.4, y: 0.00, z: -13.4, yaw: 0.78,  camYaw: -2.35 }, // Spawn_05 NW Underpass
+      { x: 13.4,  y: 0.00, z: 13.4,  yaw: -2.35, camYaw: 0.78  }, // Spawn_06 SE Underpass
+      { x: -3.6,  y: 0.00, z: -14.8, yaw: 0.0,   camYaw: 3.14  }, // Spawn_07 North Haveli Gate
+      { x: 3.6,   y: 0.00, z: 14.8,  yaw: 3.14,  camYaw: 0.0   }, // Spawn_08 South Haveli Gate
+      { x: 14.8,  y: 0.00, z: 3.6,   yaw: -1.57, camYaw: 1.57  }, // Spawn_09 East Bazaar Pocket
+      { x: -14.8, y: 0.00, z: -3.6,  yaw: 1.57,  camYaw: -1.57 }  // Spawn_10 West Bazaar Pocket
+    ];
+
+    // -------------------------------------------------------------------------
+    // 6. Load Arena Shooter Space & Both Characters
+    // -------------------------------------------------------------------------
+    const cameraWallMeshes = [];
+    const avatars = {};
+    let activeAvatarKey = 'boy';
+
+    async function initScene() {
+      const statusEl = document.getElementById('loading-status');
+      try {
+        const [spaceGltf, boyGltf, girlGltf] = await Promise.all([
+          loadModel('./models/arena_shooter_space.glb', 'arena_shooter_space'),
+          loadModel('./models/boy.glb', 'boy'),
+          loadModel('./models/girl.glb', 'girl')
+        ]);
+
+        const envRoot = spaceGltf.scene;
+        envRoot.traverse((obj) => {
+          if (!obj.isMesh) return;
+          const n = obj.name;
+
+          const isGlass =
+            n.includes('WindscreenGlass') ||
+            n.includes('RearWindowGlass') ||
+            n.startsWith('ChaiTapri_Jar_');
+
+          const isEmissiveProp =
+            n.includes('Bulb') ||
+            n.includes('HeadlightGlow') ||
+            n.includes('LanternGlow') ||
+            n.includes('TailRed');
+
+          if (isGlass) {
+            obj.castShadow = false;
+            obj.receiveShadow = false;
+            if (obj.material) {
+              obj.material = obj.material.clone();
+              obj.material.transparent = true;
+              obj.material.opacity = 0.22;
+              obj.material.depthWrite = false;
+              obj.material.roughness = 0.06;
+              obj.material.needsUpdate = true;
+            }
+            registerStyledMesh(obj, { isGlass: true });
+          } else if (isEmissiveProp) {
+            obj.castShadow = false;
+            obj.receiveShadow = false;
+            registerStyledMesh(obj, { isEmissive: true });
+          } else {
+            obj.castShadow = true;
+            obj.receiveShadow = true;
+            if (n.startsWith('Haveli_') || n.startsWith('CornerTower_')) {
+              cameraWallMeshes.push(obj);
+            }
+            registerStyledMesh(obj);
+          }
+        });
+        scene.add(envRoot);
+
+        avatars.boy = new WalkAvatar('Boy-1', boyGltf.scene);
+        avatars.girl = new WalkAvatar('Girl-1', girlGltf.scene);
+        avatars.boy.meshes.forEach((m) => registerStyledMesh(m, { isAvatar: true }));
+        avatars.girl.meshes.forEach((m) => registerStyledMesh(m, { isAvatar: true }));
+        avatars.boy.root.visible = true;
+
+        applyRenderStyle(celMode);
+
+        const overlay = document.getElementById('loading-overlay');
+        overlay.style.opacity = '0';
+        setTimeout(() => overlay.remove(), 400);
+      } catch (err) {
+        console.error(err);
+        statusEl.textContent = 'Error loading models. Ensure models/ files exist or serve via HTTP.';
+      }
+    }
+
+    initScene();
+
+    // -------------------------------------------------------------------------
+    // 7. Input, Player Physics, & Game-Style Free Mouse Camera (Pointer Lock)
+    // -------------------------------------------------------------------------
+    const keys = new Set();
+    let spawnIndex = 0;
+    let camYaw = SPAWN_POINTS[0].camYaw;
+    let camPitch = 0.20;
+    let camDist = 3.9;
+    let firstPerson = false;
+
+    const lockPromptEl = document.getElementById('lock-prompt');
+    const isPointerLocked = () => document.pointerLockElement === renderer.domElement;
+
+    function applyMouseDelta(dx, dy) {
+      if (Math.abs(dx) > 250 || Math.abs(dy) > 250) return;
+      camYaw -= dx * 0.0024;
+      const minP = firstPerson ? -0.82 : -0.25;
+      const maxP = firstPerson ? 0.82 : 1.05;
+      camPitch = Math.max(minP, Math.min(maxP, camPitch + dy * 0.0022));
+    }
+
+    renderer.domElement.addEventListener('click', () => {
+      if (!isPointerLocked() && renderer.domElement.requestPointerLock) {
+        try {
+          const res = renderer.domElement.requestPointerLock();
+          if (res && typeof res.catch === 'function') res.catch(() => {});
+        } catch (_) {}
+      }
+    });
+
+    document.addEventListener('pointerlockchange', () => {
+      lockPromptEl.classList.toggle('hidden', isPointerLocked());
+    });
+
+    window.addEventListener('mousemove', (e) => {
+      if (isPointerLocked()) {
+        applyMouseDelta(e.movementX, e.movementY);
+      }
+    });
+
+    let isDragging = false;
+    let prevX = 0;
+    let prevY = 0;
+    renderer.domElement.addEventListener('pointerdown', (e) => {
+      if (isPointerLocked()) return;
+      isDragging = true;
+      prevX = e.clientX;
+      prevY = e.clientY;
+    });
+    window.addEventListener('pointerup', () => { isDragging = false; });
+    window.addEventListener('pointermove', (e) => {
+      if (isPointerLocked() || !isDragging) return;
+      const dx = e.clientX - prevX;
+      const dy = e.clientY - prevY;
+      prevX = e.clientX;
+      prevY = e.clientY;
+      applyMouseDelta(dx * 1.8, dy * 1.8);
+    });
+
+    renderer.domElement.addEventListener('wheel', (e) => {
+      if (firstPerson) return;
+      camDist = Math.max(1.8, Math.min(7.2, camDist + e.deltaY * 0.0025));
+    }, { passive: true });
+
+    const playerPos = new THREE.Vector3(SPAWN_POINTS[0].x, 0, SPAWN_POINTS[0].z);
+    let playerYaw = SPAWN_POINTS[0].yaw;
+    let playerY = SPAWN_POINTS[0].y;
+    let groundY = SPAWN_POINTS[0].y;
+    let velY = 0.0;
+    let grounded = true;
+    let jumpQueued = false;
+    let landSquash = 0.0;
+    let walkPhase = 0.0;
+    let moveBlend = 0.0;
+
+    const btnBoy = document.getElementById('btn-boy');
+    const btnGirl = document.getElementById('btn-girl');
+    const btnCam = document.getElementById('btn-cam');
+    const btnSpawn = document.getElementById('btn-spawn');
+    const btnReset = document.getElementById('btn-reset');
+    const btnStyle = document.getElementById('btn-style');
+    const styleSubtitleEl = document.getElementById('style-subtitle');
+    const zoneLabelEl = document.getElementById('zone-label');
+
+    function applyRenderStyle(isCel) {
+      celMode = isCel;
+      skyMat.uniforms.uCelMode.value = isCel ? 1.0 : 0.0;
+
+      if (isCel) {
+        hemiLight.color.setHex(0xfff0c8);
+        hemiLight.groundColor.setHex(0x8a5b58);
+        hemiLight.intensity = 0.72;
+        sunLight.intensity = 2.65;
+        bounceLight.intensity = 0.28;
+        scene.fog.color.copy(celFogColor);
+        scene.fog.density = 0.0022;
+        renderer.toneMappingExposure = 1.00;
+      } else {
+        hemiLight.color.setHex(0xfff4c2);
+        hemiLight.groundColor.setHex(0xd49e54);
+        hemiLight.intensity = 1.15;
+        sunLight.intensity = 3.35;
+        bounceLight.intensity = 0.65;
+        scene.fog.color.copy(origFogColor);
+        scene.fog.density = 0.0034;
+        renderer.toneMappingExposure = 1.12;
+      }
+
+      for (const entry of pointLightEntries) {
+        if (!entry.animated) {
+          entry.light.intensity = entry.baseIntensity * (isCel ? 0.50 : 1.0);
+        }
+      }
+
+      for (const item of styledMeshes) {
+        item.mesh.material = isCel ? item.celMat : item.origMat;
+      }
+
+      btnStyle.textContent = isCel ? 'Cel-Shaded' : 'Original';
+      btnStyle.classList.toggle('active', isCel);
+      styleSubtitleEl.textContent = isCel
+        ? 'Cel-Shaded Walk Test \u2022 Indian Courtyard & Rooftop Chowk'
+        : 'Indian Courtyard & Rooftop Chowk \u2022 3\u201310 Player Arena';
+    }
+
+    function toggleRenderStyle() {
+      applyRenderStyle(!celMode);
+    }
+
+    function setAvatar(key) {
+      activeAvatarKey = key;
+      if (avatars.boy) avatars.boy.root.visible = key === 'boy' && !firstPerson;
+      if (avatars.girl) avatars.girl.root.visible = key === 'girl' && !firstPerson;
+      btnBoy.classList.toggle('active', key === 'boy');
+      btnGirl.classList.toggle('active', key === 'girl');
+    }
+
+    function toggleCameraMode() {
+      firstPerson = !firstPerson;
+      btnCam.textContent = firstPerson ? '1st Person' : '3rd Person';
+      btnCam.classList.toggle('active', firstPerson);
+      if (firstPerson) camPitch = Math.max(-0.5, Math.min(0.5, camPitch));
+      else camPitch = Math.max(0.05, camPitch);
+      setAvatar(activeAvatarKey);
+    }
+
+    function teleportToSpawn(idx) {
+      const sp = SPAWN_POINTS[idx];
+      playerPos.set(sp.x, 0, sp.z);
+      playerY = sp.y;
+      groundY = sp.y;
+      playerYaw = sp.yaw;
+      velY = 0.0;
+      grounded = true;
+      landSquash = 0.0;
+      camYaw = sp.camYaw;
+      camPitch = 0.20;
+    }
+
+    function nextSpawn() {
+      spawnIndex = (spawnIndex + 1) % SPAWN_POINTS.length;
+      teleportToSpawn(spawnIndex);
+    }
+
+    function resetPlayer() {
+      spawnIndex = 0;
+      teleportToSpawn(0);
+    }
+
+    btnBoy.addEventListener('click', () => setAvatar('boy'));
+    btnGirl.addEventListener('click', () => setAvatar('girl'));
+    btnCam.addEventListener('click', toggleCameraMode);
+    btnSpawn.addEventListener('click', nextSpawn);
+    btnReset.addEventListener('click', resetPlayer);
+    btnStyle.addEventListener('click', toggleRenderStyle);
+
+    window.addEventListener('keydown', (e) => {
+      keys.add(e.code);
+      if (e.code === 'Space') {
+        e.preventDefault();
+        if (!e.repeat) jumpQueued = true;
+      }
+      if (e.repeat) return;
+      if (e.code === 'Digit1') setAvatar('boy');
+      else if (e.code === 'Digit2') setAvatar('girl');
+      else if (e.code === 'KeyV') toggleCameraMode();
+      else if (e.code === 'KeyT') nextSpawn();
+      else if (e.code === 'KeyR') resetPlayer();
+      else if (e.code === 'KeyC') toggleRenderStyle();
+    });
+    window.addEventListener('keyup', (e) => keys.delete(e.code));
+    window.addEventListener('blur', () => keys.clear());
+
+    function shortestAngleLerp(a, b, t) {
+      let diff = ((b - a + Math.PI) % (Math.PI * 2)) - Math.PI;
+      if (diff < -Math.PI) diff += Math.PI * 2;
+      return a + diff * t;
+    }
+
+    const camRaycaster = new THREE.Raycaster();
+    const rayOrigin = new THREE.Vector3();
+    const rayDir = new THREE.Vector3();
+    const desiredCamPos = new THREE.Vector3();
+    const lookTarget = new THREE.Vector3();
+
+    // -------------------------------------------------------------------------
+    // 8. Main Frame Loop
+    // -------------------------------------------------------------------------
+    let lastTime = performance.now();
+
+    function animate(now = performance.now()) {
+      requestAnimationFrame(animate);
+      const dt = Math.min(0.05, Math.max(0.001, (now - lastTime) / 1000));
+      lastTime = now;
+      const elapsed = now * 0.001;
+
+      chaiLantern.intensity = (5.3 + Math.sin(elapsed * 8.0) * 0.30) * (celMode ? 0.55 : 1.0);
+
+      // Movement input relative to camera yaw
+      let inFwd = 0;
+      let inRight = 0;
+      if (keys.has('KeyW') || keys.has('ArrowUp')) inFwd += 1;
+      if (keys.has('KeyS') || keys.has('ArrowDown')) inFwd -= 1;
+      if (keys.has('KeyD') || keys.has('ArrowRight')) inRight += 1;
+      if (keys.has('KeyA') || keys.has('ArrowLeft')) inRight -= 1;
+
+      const fwdX = -Math.sin(camYaw);
+      const fwdZ = -Math.cos(camYaw);
+      const rightX = Math.cos(camYaw);
+      const rightZ = -Math.sin(camYaw);
+
+      let moveX = fwdX * inFwd + rightX * inRight;
+      let moveZ = fwdZ * inFwd + rightZ * inRight;
+      const moveLen = Math.hypot(moveX, moveZ);
+      const isMoving = moveLen > 0.01;
+      const isRunning = keys.has('ShiftLeft') || keys.has('ShiftRight');
+
+      if (isMoving) {
+        moveX /= moveLen;
+        moveZ /= moveLen;
+        const speed = isRunning ? 5.8 : 3.1;
+        playerPos.x += moveX * speed * dt;
+        playerPos.z += moveZ * speed * dt;
+        resolveCollisions(playerPos, playerY);
+
+        const targetYaw = Math.atan2(moveX, moveZ);
+        playerYaw = shortestAngleLerp(playerYaw, targetYaw, Math.min(1, dt * 12));
+        walkPhase += dt * (isRunning ? 13.0 : 8.8);
+      }
+
+      moveBlend += ((isMoving ? 1 : 0) - moveBlend) * Math.min(1, dt * 10);
+
+      // Multi-level ramp & drop-down gravity physics
+      const targetGround = getSurfaceHeight(playerPos.x, playerPos.z, playerY);
+
+      if (jumpQueued && grounded) {
+        velY = 6.2;
+        grounded = false;
+      }
+      jumpQueued = false;
+
+      if (grounded) {
+        // Stay glued smoothly while climbing or descending ramps; fall naturally off terrace drop-downs
+        if (playerY - targetGround <= 0.36) {
+          playerY = targetGround;
+          velY = 0;
+        } else {
+          grounded = false;
+        }
+      }
+
+      if (!grounded) {
+        velY -= 16.5 * dt;
+        playerY += velY * dt;
+        if (playerY <= targetGround) {
+          if (velY < -3.0) landSquash = Math.min(1.0, Math.abs(velY) / 9.0);
+          playerY = targetGround;
+          velY = 0;
+          grounded = true;
+        }
+      }
+
+      groundY = targetGround;
+      const jumpHeight = Math.max(0, playerY - groundY);
+      landSquash = Math.max(0, landSquash - dt * 5.8);
+
+      // Update active avatar
+      const activeAvatar = avatars[activeAvatarKey];
+      if (activeAvatar) {
+        activeAvatar.root.visible = !firstPerson;
+        activeAvatar.root.position.set(playerPos.x, playerY, playerPos.z);
+        activeAvatar.root.rotation.y = playerYaw;
+        activeAvatar.applyLocomotionPose(elapsed, walkPhase, moveBlend, isRunning, jumpHeight, velY, landSquash, groundY);
+      }
+
+      // Update Zone Pill
+      zoneLabelEl.textContent = getZoneLabel(playerPos.x, playerY, playerPos.z);
+
+      // Update Camera (with wall raycast so camera never clips behind walls/terraces)
+      if (firstPerson) {
+        const eyeY = playerY + 1.56;
+        camera.position.set(playerPos.x, eyeY, playerPos.z);
+        lookTarget.set(
+          playerPos.x - Math.sin(camYaw) * Math.cos(camPitch),
+          eyeY - Math.sin(camPitch),
+          playerPos.z - Math.cos(camYaw) * Math.cos(camPitch)
+        );
+        camera.lookAt(lookTarget);
+      } else {
+        const focusY = playerY + 1.32;
+        lookTarget.set(playerPos.x, focusY, playerPos.z);
+        const horiz = camDist * Math.cos(camPitch);
+        desiredCamPos.set(
+          playerPos.x + Math.sin(camYaw) * horiz,
+          focusY + Math.sin(camPitch) * camDist,
+          playerPos.z + Math.cos(camYaw) * horiz
+        );
+
+        if (cameraWallMeshes.length > 0) {
+          rayOrigin.set(playerPos.x, focusY, playerPos.z);
+          rayDir.subVectors(desiredCamPos, rayOrigin);
+          const maxD = rayDir.length();
+          if (maxD > 0.05) {
+            rayDir.divideScalar(maxD);
+            camRaycaster.set(rayOrigin, rayDir);
+            camRaycaster.far = maxD;
+            const hits = camRaycaster.intersectObjects(cameraWallMeshes, false);
+            if (hits.length > 0) {
+              const safeD = Math.max(0.55, hits[0].distance - 0.22);
+              desiredCamPos.copy(rayOrigin).addScaledVector(rayDir, safeD);
+            }
+          }
+        }
+
+        camera.position.copy(desiredCamPos);
+        camera.lookAt(lookTarget);
+      }
+
+      if (!celMode) {
+        renderer.setRenderTarget(null);
+        renderer.render(scene, camera);
+      } else {
+        renderer.setRenderTarget(colorRT);
+        renderer.render(scene, camera);
+
+        for (const m of gbufHiddenMeshes) m.visible = false;
+        const prevBg = scene.background;
+        scene.background = null;
+        scene.overrideMaterial = normalOverrideMat;
+
+        renderer.getClearColor(savedClearColor);
+        const prevClearAlpha = renderer.getClearAlpha();
+        renderer.setClearColor(0x8080ff, 0.0);
+        renderer.setRenderTarget(gbufRT);
+        renderer.clear();
+        renderer.render(scene, camera);
+
+        scene.overrideMaterial = null;
+        scene.background = prevBg;
+        renderer.setClearColor(savedClearColor, prevClearAlpha);
+        for (const m of gbufHiddenMeshes) m.visible = true;
+
+        renderer.setRenderTarget(null);
+        renderer.render(outlineScene, outlineCamera);
+      }
+    }
+
+    requestAnimationFrame(animate);
+
+    window.addEventListener('resize', () => {
+      camera.aspect = window.innerWidth / window.innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(window.innerWidth, window.innerHeight);
+
+      renderer.getDrawingBufferSize(drawSize);
+      const w = Math.max(1, drawSize.x);
+      const h = Math.max(1, drawSize.y);
+      colorRT.setSize(w, h);
+      gbufRT.setSize(w, h);
+      outlineMat.uniforms.uResolution.value.set(w, h);
+      outlineMat.uniforms.uOutlinePx.value = Math.max(1.0, Math.min(window.devicePixelRatio, 2) * 0.95);
+    });
+  </script>
+</body>
+</html>

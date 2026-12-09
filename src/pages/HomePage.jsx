@@ -32,7 +32,7 @@ export default function HomePage() {
   const closeModal = useCallback(() => setIsModalOpen(false), []);
 
   return (
-    <div id="top" className="page-sky-backdrop min-h-dvh flex flex-col">
+    <div id="top" className="page-sky-backdrop min-h-svh flex flex-col">
       <a href="#main-content" className="skip-link">
         Skip to content
       </a>
@@ -43,7 +43,7 @@ export default function HomePage() {
         {/* 1. Interactive 3D Sky Hero */}
         <section
           aria-labelledby="hero-heading"
-          className="relative min-h-dvh [@media(max-height:540px)]:min-h-[480px] sky-gradient flex flex-col justify-between items-center px-4 sm:px-6 pt-24 pb-6 sm:pb-10 [@media(max-height:540px)]:pt-20 [@media(max-height:540px)]:pb-4 overflow-hidden"
+          className="relative min-h-svh [@media(max-height:540px)]:min-h-[480px] sky-gradient flex flex-col justify-between items-center px-4 sm:px-6 pt-24 pb-6 sm:pb-10 [@media(max-height:540px)]:pt-20 [@media(max-height:540px)]:pb-4 overflow-hidden"
         >
           <SunRaysOverlay />
           <CelShadedCanvas />

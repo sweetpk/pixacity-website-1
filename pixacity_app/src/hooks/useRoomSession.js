@@ -1,0 +1,618 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { SEAT_MAP } from '../config/hangoutSpaceConfig.js';
+import { HangoutEngine } from '../engine/HangoutEngine.js';
+import { VoiceEngine } from '../media/VoiceEngine.js';
+import { ScreenShareEngine, isScreenShareSupported } from '../media/ScreenShareEngine.js';
+import { SignalingClient } from '../networking/SignalingClient.js';
+import { RoomController } from '../networking/RoomController.js';
+
+export function useRoomSession(deviceProfile) {
+  const [phase, setPhase] = useState(() => {
+    const params = new URLSearchParams(window.location.search);
+    return params.get('room') ? 'lobby_join' : 'landing';
+  });
+  const [targetRoomId, setTargetRoomId] = useState(() => {
+    const params = new URLSearchParams(window.location.search);
+    return (params.get('room') || '').trim().toUpperCase();
+  });
+
+  const [loading, setLoading] = useState(false);
+  const [loadingState, setLoadingState] = useState({ pct: 0, text: 'Preparing Hangout Space...' });
+  const [errorState, setErrorState] = useState(null);
+  const [lobbyError, setLobbyError] = useState('');
+
+  const [zone, setZone] = useState('Viewing Lounge');
+  const [nearestSeat, setNearestSeat] = useState(null);
+  const [nearPodium, setNearPodium] = useState(false);
+  const [presentationFreeLook, setPresentationFreeLook] = useState(false);
+  const [isPointerLocked, setIsPointerLocked] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
+
+  const [roomState, setRoomState] = useState({
+    roomId: '',
+    localPeerId: '',
+    hostId: '',
+    isHost: false,
+    roomSettings: { locked: false, voiceMode: 'proximity', allowScreenShare: true },
+    participants: [],
+    seats: {},
+    localSeatId: null,
+    presenterId: null,
+    presenterName: null,
+    localVoiceMode: 'proximity',
+    localMutedByHost: false,
+  });
+
+  const [micEnabled, setMicEnabled] = useState(true);
+  const [speakerMuted, setSpeakerMuted] = useState(false);
+  const [masterVolume, setMasterVolume] = useState(1.0);
+  const [isSpeaking, setIsSpeaking] = useState(false);
+  const [quality, setQuality] = useState(deviceProfile.isMobileLayout ? 'medium' : 'high');
+  const [sensitivity, setSensitivity] = useState(1.0);
+  const [toasts, setToasts] = useState([]);
+
+  const canvasContainerRef = useRef(null);
+  const voiceEngineRef = useRef(null);
+  if (!voiceEngineRef.current) {
+    voiceEngineRef.current = new VoiceEngine();
+  }
+  const screenShareEngineRef = useRef(null);
+  if (!screenShareEngineRef.current) {
+    screenShareEngineRef.current = new ScreenShareEngine();
+  }
+
+  const signalingRef = useRef(null);
+  const controllerRef = useRef(null);
+  const engineRef = useRef(null);
+  const pendingJoinRef = useRef(null);
+  const roomStateRef = useRef(roomState);
+  roomStateRef.current = roomState;
+
+  const suppressNextUnlockMenuRef = useRef(false);
+  const lastUnlockMenuAtRef = useRef(0);
+  const presentationFreeLookRef = useRef(presentationFreeLook);
+  presentationFreeLookRef.current = presentationFreeLook;
+
+  const toggleMicRef = useRef(null);
+  const toggleScreenShareRef = useRef(null);
+
+  const pushToast = useCallback((message, kind = 'info') => {
+    const id = `${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+    setToasts((prev) => [...prev.slice(-3), { id, message, kind }]);
+    window.setTimeout(() => {
+      setToasts((prev) => prev.filter((t) => t.id !== id));
+    }, 3400);
+  }, []);
+
+  const cleanupRoom = useCallback(() => {
+    screenShareEngineRef.current?.stop(false);
+    controllerRef.current?.dispose();
+    controllerRef.current = null;
+    signalingRef.current?.disconnect();
+    signalingRef.current = null;
+    engineRef.current?.dispose();
+    engineRef.current = null;
+    pendingJoinRef.current = null;
+
+    setNearestSeat(null);
+    setNearPodium(false);
+    setPresentationFreeLook(false);
+    setIsPointerLocked(false);
+    setMenuOpen(false);
+  }, []);
+
+  const enterSession = useCallback(async (mode, roomIdInput, profile) => {
+    setLobbyError('');
+    const signaling = new SignalingClient();
+    await signaling.connect();
+
+    const enrichedProfile = {
+      ...profile,
+      device: {
+        type: deviceProfile.deviceType,
+        label: deviceProfile.deviceLabel,
+      },
+    };
+
+    let payload;
+    if (mode === 'create') {
+      payload = await signaling.createRoom(enrichedProfile);
+      const url = new URL(window.location.href);
+      url.searchParams.set('room', payload.roomId);
+      window.history.replaceState({}, '', url.toString());
+    } else {
+      payload = await signaling.joinRoom(roomIdInput, enrichedProfile);
+    }
+
+    signalingRef.current = signaling;
+    pendingJoinRef.current = { payload, profile: enrichedProfile };
+    setMicEnabled(Boolean(enrichedProfile.micEnabled));
+    setLoading(true);
+    setLoadingState({ pct: 10, text: 'Connecting to Hangout Space...' });
+    setPhase('in_room');
+  }, [deviceProfile.deviceLabel, deviceProfile.deviceType]);
+
+  const toggleMic = useCallback(async () => {
+    const ctrl = controllerRef.current;
+    const voice = voiceEngineRef.current;
+    if (!ctrl) return;
+
+    if (ctrl.localMutedByHost) {
+      pushToast('You were muted by the room host.', 'warning');
+      return;
+    }
+
+    if (!voice.localStream) {
+      const res = await voice.acquireMicrophone(voice.selectedMicId);
+      if (!res.stream) {
+        pushToast(res.error || 'Microphone permission denied.', 'warning');
+        return;
+      }
+      ctrl.peerManager?.setLocalMicStream(res.stream);
+      voice.setMicEnabled(true);
+      setMicEnabled(true);
+      ctrl.updateLocalVoiceState({ micEnabled: true });
+      return;
+    }
+
+    const next = voice.setMicEnabled(!voice.micEnabled);
+    setMicEnabled(next);
+    ctrl.updateLocalVoiceState({ micEnabled: next });
+  }, [pushToast]);
+  toggleMicRef.current = toggleMic;
+
+  const toggleScreenShare = useCallback(
+    async (requirePodium = true) => {
+      const ctrl = controllerRef.current;
+      const eng = engineRef.current;
+      const screen = screenShareEngineRef.current;
+      if (!ctrl || !eng) return;
+
+      const isLocalPresenter = ctrl.presenterId === ctrl.localPeerId;
+      if (isLocalPresenter) {
+        screen.stop(false);
+        ctrl.peerManager?.setLocalScreenStream(null);
+        ctrl.notifyScreenShareState(false);
+        eng.setScreenStream(null, '');
+        return;
+      }
+
+      if (requirePodium && !eng.isNearPodium()) {
+        pushToast('Walk up to the Presenter Podium on stage to share your screen.', 'warning');
+        return;
+      }
+
+      if (!ctrl.roomSettings.allowScreenShare && !ctrl.isHost) {
+        pushToast('Only the host can share their screen right now.', 'warning');
+        return;
+      }
+
+      if (!isScreenShareSupported(deviceProfile.isMobileDevice || deviceProfile.isTouchDevice)) {
+        pushToast(
+          'Screen sharing is only available on desktop devices.',
+          'warning'
+        );
+        return;
+      }
+
+      if (ctrl.presenterId && ctrl.presenterId !== ctrl.localPeerId && !ctrl.isHost) {
+        pushToast(
+          `${roomStateRef.current.presenterName || 'Someone'} is already presenting.`,
+          'warning'
+        );
+        return;
+      }
+
+      if (ctrl.presenterId && ctrl.presenterId !== ctrl.localPeerId && ctrl.isHost) {
+        ctrl.stopPresenterAsHost();
+      }
+
+      // Release pointer lock cleanly before browser screen-share picker opens
+      if (document.pointerLockElement) {
+        suppressNextUnlockMenuRef.current = true;
+        eng.exitPointerLock();
+      }
+
+      const res = await screen.start(() => {
+        ctrl.peerManager?.setLocalScreenStream(null);
+        ctrl.notifyScreenShareState(false);
+        eng.setScreenStream(null, '');
+      }, deviceProfile.isMobileDevice || deviceProfile.isTouchDevice);
+
+      window.setTimeout(() => {
+        suppressNextUnlockMenuRef.current = false;
+      }, 200);
+
+      if (!res.stream) {
+        if (res.error && !res.cancelled) {
+          pushToast(res.error, 'warning');
+        }
+        return;
+      }
+
+      ctrl.peerManager?.setLocalScreenStream(res.stream);
+      ctrl.notifyScreenShareState(true);
+      const localName =
+        roomStateRef.current.participants.find((p) => p.peerId === ctrl.localPeerId)?.name || 'You';
+      eng.setScreenStream(res.stream, localName);
+    },
+    [pushToast]
+  );
+  toggleScreenShareRef.current = toggleScreenShare;
+
+  // Mount and run HangoutEngine once phase === 'in_room'
+  useEffect(() => {
+    if (phase !== 'in_room' || !pendingJoinRef.current || !canvasContainerRef.current) {
+      return undefined;
+    }
+
+    let cancelled = false;
+    const { payload, profile } = pendingJoinRef.current;
+    pendingJoinRef.current = null;
+
+    const voiceEngine = voiceEngineRef.current;
+    const screenEngine = screenShareEngineRef.current;
+    const signaling = signalingRef.current;
+
+    const engine = new HangoutEngine(canvasContainerRef.current, {
+      isTouchDevice: deviceProfile.isTouchDevice,
+      isMobile: deviceProfile.isMobileLayout,
+      isMobileDevice: deviceProfile.isMobileDevice || deviceProfile.isTouchDevice,
+      quality,
+      onZoneChanged: (z) => setZone(z),
+      onNearestSeatChanged: (seat) => setNearestSeat(seat),
+      onNearPodiumChanged: (near) => setNearPodium(near),
+      onFreeLookChanged: (fl) => setPresentationFreeLook(fl),
+      onPointerLockChange: (locked) => {
+        setIsPointerLocked(locked);
+        if (!locked) {
+          if (suppressNextUnlockMenuRef.current) {
+            suppressNextUnlockMenuRef.current = false;
+            return;
+          }
+          lastUnlockMenuAtRef.current = performance.now();
+          setMenuOpen(true);
+        } else {
+          setMenuOpen(false);
+        }
+      },
+      onToggleMicRequested: () => toggleMicRef.current?.(),
+      onToggleFreeLookRequested: () => {
+        engineRef.current?.setPresentationFreeLook(!presentationFreeLookRef.current);
+      },
+      onInteractRequested: () => {
+        const ctrl = controllerRef.current;
+        if (!ctrl) return;
+        if (ctrl.localSeatId) {
+          ctrl.leaveSeat();
+          return;
+        }
+        if (engine.isNearPodium()) {
+          toggleScreenShareRef.current?.(true);
+          return;
+        }
+        const seat = engine.getNearestAvailableSeat();
+        if (seat) ctrl.requestSeat(seat.id);
+      },
+      onStandRequested: () => {
+        controllerRef.current?.leaveSeat();
+      },
+      onFrameSpatialUpdate: (localPose, remotePositions) => {
+        const st = roomStateRef.current;
+        voiceEngine.updateSpatialAudio(
+          localPose,
+          remotePositions,
+          st.roomSettings.voiceMode || 'proximity'
+        );
+      },
+    });
+    engineRef.current = engine;
+
+    const controller = new RoomController(signaling, {
+      onStateChanged: (next) => setRoomState(next),
+      onToast: (msg, kind) => pushToast(msg, kind),
+      onParticipantJoined: (p) => engine.syncRemoteParticipant(p),
+      onParticipantUpdated: (p) => engine.syncRemoteParticipant(p),
+      onParticipantLeft: (peerId) => {
+        engine.removeRemoteParticipant(peerId);
+        voiceEngine.detachRemotePeer(peerId);
+      },
+      onRemoteTransform: (peerId, t) => engine.updateRemoteTransform(peerId, t),
+      onSeatsUpdated: (seats) => engine.setSeatOccupancy(seats),
+      onLocalSeatChanged: (seatId, prevSeatId) => {
+        if (seatId) {
+          engine.enterSeat(seatId);
+        } else {
+          engine.exitSeat(prevSeatId);
+        }
+      },
+      onRemoteAudioStream: (peerId, stream) => {
+        voiceEngine.attachRemotePeer(peerId, stream);
+      },
+      onRemoteScreenStream: (peerId, stream) => {
+        const pName = controllerRef.current?.participants.get(peerId)?.name || 'Presenter';
+        engine.setScreenStream(stream, pName);
+      },
+      onPresenterChanged: (presenterId, presenterName) => {
+        if (!presenterId) {
+          engine.setScreenStream(null, '');
+        } else if (presenterId === controllerRef.current?.localPeerId && screenEngine.stream) {
+          engine.setScreenStream(screenEngine.stream, presenterName || profile.name);
+        }
+      },
+      onHostMuteCommand: (muted) => {
+        if (muted) {
+          voiceEngine.setMicEnabled(false);
+          setMicEnabled(false);
+        }
+        controllerRef.current?.updateLocalVoiceState({
+          micEnabled: muted ? false : voiceEngine.micEnabled,
+        });
+      },
+      onForceStopScreenShare: () => {
+        screenEngine.stop(false);
+        controllerRef.current?.peerManager?.setLocalScreenStream(null);
+        controllerRef.current?.notifyScreenShareState(false);
+        engine.setScreenStream(null, '');
+      },
+      onRoomEnded: (reason, message) => {
+        cleanupRoom();
+        setErrorState({
+          title:
+            reason === 'kicked'
+              ? 'Removed from Room'
+              : reason === 'closed'
+                ? 'Room Closed'
+                : 'Disconnected',
+          message,
+        });
+      },
+    });
+    controllerRef.current = controller;
+
+    let transformTimer = null;
+    let speakingTimer = null;
+
+    (async () => {
+      try {
+        await engine.load((pct, text) => {
+          if (!cancelled) setLoadingState({ pct, text });
+        });
+        if (cancelled) return;
+
+        const { spawn, profile: fullProfile } = controller.initSession(payload, profile);
+        await engine.spawnLocalPlayer({
+          peerId: payload.peerId,
+          spawn,
+          profile: fullProfile,
+        });
+
+        if (voiceEngine.localStream) {
+          controller.peerManager?.setLocalMicStream(voiceEngine.localStream);
+        }
+
+        for (const p of controller.getParticipantList()) {
+          if (p.peerId !== payload.peerId) {
+            await engine.syncRemoteParticipant(p);
+          }
+        }
+
+        engine.setCameraSensitivity(sensitivity);
+        engine.start();
+        setLoading(false);
+
+        transformTimer = window.setInterval(() => {
+          const ctrl = controllerRef.current;
+          const eng = engineRef.current;
+          if (!ctrl || !eng) return;
+          ctrl.sendTransformIfDue(eng.getLocalTransform(), performance.now());
+        }, 50);
+
+        speakingTimer = window.setInterval(() => {
+          const ctrl = controllerRef.current;
+          const eng = engineRef.current;
+          if (!ctrl || !eng) return;
+          const { localSpeaking, remoteSpeaking } = voiceEngine.sampleSpeakingLevels();
+          const effectiveLocalSpeaking = localSpeaking && !ctrl.localMutedByHost;
+          setIsSpeaking(effectiveLocalSpeaking);
+          ctrl.setSpeakingState(ctrl.localPeerId, effectiveLocalSpeaking);
+          eng.updateLocalProfileMeta({
+            isHost: ctrl.isHost,
+            micEnabled: voiceEngine.micEnabled,
+            mutedByHost: ctrl.localMutedByHost,
+            isSpeaking: effectiveLocalSpeaking,
+          });
+
+          for (const [pid, speaking] of remoteSpeaking.entries()) {
+            ctrl.setSpeakingState(pid, speaking);
+          }
+        }, 120);
+      } catch (err) {
+        if (!cancelled) {
+          cleanupRoom();
+          setLoading(false);
+          setErrorState({
+            title: 'Failed to Load Hangout Space',
+            message: err?.message || 'Unable to load 3D environment assets.',
+          });
+        }
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+      if (transformTimer) clearInterval(transformTimer);
+      if (speakingTimer) clearInterval(speakingTimer);
+      cleanupRoom();
+    };
+  }, [phase]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Handle ESC key when pointer lock was not active (or toggling menu closed)
+  useEffect(() => {
+    if (phase !== 'in_room' || loading) return undefined;
+
+    const handleEsc = (e) => {
+      if (e.key !== 'Escape' || e.repeat) return;
+      if (performance.now() - lastUnlockMenuAtRef.current < 180) return;
+      if (document.pointerLockElement) return;
+      setMenuOpen((prev) => !prev);
+    };
+
+    window.addEventListener('keydown', handleEsc);
+    return () => window.removeEventListener('keydown', handleEsc);
+  }, [phase, loading]);
+
+  // Disable movement/camera inputs while menu modal is open
+  useEffect(() => {
+    engineRef.current?.setInputDisabled(menuOpen);
+  }, [menuOpen]);
+
+  const openMenu = useCallback(() => {
+    if (document.pointerLockElement) {
+      suppressNextUnlockMenuRef.current = true;
+      engineRef.current?.exitPointerLock();
+    }
+    setMenuOpen(true);
+  }, []);
+
+  const resumeGameplay = useCallback(() => {
+    setMenuOpen(false);
+    if (!deviceProfile.isTouchDevice) {
+      engineRef.current?.setInputDisabled(false);
+      engineRef.current?.requestPointerLock();
+    }
+  }, [deviceProfile.isTouchDevice]);
+
+  const toggleSpeaker = useCallback(() => {
+    const voice = voiceEngineRef.current;
+    const next = !voice.speakerMuted;
+    voice.setSpeakerMuted(next);
+    setSpeakerMuted(next);
+  }, []);
+
+  const changeMasterVolume = useCallback((vol) => {
+    voiceEngineRef.current.setMasterVolume(vol);
+    setMasterVolume(vol);
+  }, []);
+
+  const switchMicDevice = useCallback(
+    async (deviceId) => {
+      const res = await voiceEngineRef.current.acquireMicrophone(deviceId);
+      if (res.stream && controllerRef.current) {
+        controllerRef.current.peerManager?.setLocalMicStream(res.stream);
+        voiceEngineRef.current.setMicEnabled(micEnabled);
+      }
+    },
+    [micEnabled]
+  );
+
+  const switchSpeakerDevice = useCallback(async (deviceId) => {
+    await voiceEngineRef.current.setSpeakerDevice(deviceId);
+  }, []);
+
+  const toggleVoiceMode = useCallback(() => {
+    const ctrl = controllerRef.current;
+    if (!ctrl) return;
+    if (!ctrl.isHost) {
+      pushToast('Only the room host can switch between Proximity and Global voice.', 'warning');
+      return;
+    }
+    const current = ctrl.roomSettings.voiceMode || 'proximity';
+    const next = current === 'proximity' ? 'global' : 'proximity';
+    ctrl.setRoomSettings({ voiceMode: next });
+  }, [pushToast]);
+
+  const sitNearest = useCallback(() => {
+    const ctrl = controllerRef.current;
+    const eng = engineRef.current;
+    if (!ctrl || !eng) return;
+    const seat = eng.getNearestAvailableSeat();
+    if (seat) ctrl.requestSeat(seat.id);
+  }, []);
+
+  const standUp = useCallback(() => {
+    controllerRef.current?.leaveSeat();
+  }, []);
+
+  const togglePresentationFreeLook = useCallback(() => {
+    const next = !presentationFreeLook;
+    engineRef.current?.setPresentationFreeLook(next);
+  }, [presentationFreeLook]);
+
+  const leaveRoom = useCallback(() => {
+    controllerRef.current?.leaveRoom();
+    cleanupRoom();
+    const url = new URL(window.location.href);
+    url.searchParams.delete('room');
+    window.history.replaceState({}, '', url.toString());
+    setErrorState(null);
+    setPhase('landing');
+  }, [cleanupRoom]);
+
+  const closeRoom = useCallback(() => {
+    controllerRef.current?.closeRoomAsHost();
+    cleanupRoom();
+    const url = new URL(window.location.href);
+    url.searchParams.delete('room');
+    window.history.replaceState({}, '', url.toString());
+    setErrorState(null);
+    setPhase('landing');
+  }, [cleanupRoom]);
+
+  const seatedSeat = roomState.localSeatId ? SEAT_MAP[roomState.localSeatId] || null : null;
+
+  return {
+    phase,
+    setPhase,
+    targetRoomId,
+    setTargetRoomId,
+    loading,
+    loadingState,
+    errorState,
+    setErrorState,
+    lobbyError,
+    setLobbyError,
+    canvasContainerRef,
+    voiceEngine: voiceEngineRef.current,
+    engineRef,
+    controllerRef,
+    roomState,
+    zone,
+    nearestSeat,
+    nearPodium,
+    seatedSeat,
+    presentationFreeLook,
+    isPointerLocked,
+    menuOpen,
+    openMenu,
+    resumeGameplay,
+    micEnabled,
+    speakerMuted,
+    masterVolume,
+    isSpeaking,
+    quality,
+    setQuality: (q) => {
+      setQuality(q);
+      engineRef.current?.setQuality(q);
+    },
+    sensitivity,
+    setSensitivity: (s) => {
+      setSensitivity(s);
+      engineRef.current?.setCameraSensitivity(s);
+    },
+    toasts,
+    enterSession,
+    toggleMic,
+    toggleSpeaker,
+    changeMasterVolume,
+    switchMicDevice,
+    switchSpeakerDevice,
+    toggleVoiceMode,
+    toggleScreenShare,
+    sitNearest,
+    standUp,
+    togglePresentationFreeLook,
+    leaveRoom,
+    closeRoom,
+  };
+}

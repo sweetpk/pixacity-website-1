@@ -1,0 +1,1537 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Pixacity — Hangout Space Walking Test</title>
+  <style>
+    :root {
+      --panel-bg: rgba(24, 18, 28, 0.72);
+      --panel-border: rgba(255, 224, 188, 0.18);
+      --accent: #f28c52;
+      --accent-2: #48c9d4;
+      --text-main: #fdf8f2;
+      --text-muted: #d2c4b8;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      user-select: none;
+    }
+
+    body {
+      width: 100vw;
+      height: 100vh;
+      overflow: hidden;
+      background: #1c244e;
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+      color: var(--text-main);
+    }
+
+    #canvas-container {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      cursor: crosshair;
+    }
+
+    .lock-prompt {
+      position: absolute;
+      top: 74px;
+      left: 50%;
+      transform: translateX(-50%);
+      background: rgba(24, 18, 28, 0.82);
+      backdrop-filter: blur(10px);
+      -webkit-backdrop-filter: blur(10px);
+      border: 1px solid rgba(255, 224, 188, 0.28);
+      border-radius: 999px;
+      padding: 6px 16px;
+      font-size: 12px;
+      font-weight: 600;
+      color: #ffe6cc;
+      pointer-events: none;
+      z-index: 12;
+      transition: opacity 0.25s ease;
+      box-shadow: 0 6px 20px rgba(10, 6, 18, 0.35);
+    }
+
+    .lock-prompt.hidden {
+      opacity: 0;
+    }
+
+    /* Loading Overlay */
+    #loading-overlay {
+      position: absolute;
+      inset: 0;
+      background: radial-gradient(circle at 50% 60%, #44346c 0%, #1c244e 100%);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 14px;
+      z-index: 50;
+      transition: opacity 0.4s ease;
+    }
+
+    .spinner {
+      width: 42px;
+      height: 42px;
+      border: 3px solid rgba(255, 224, 188, 0.2);
+      border-top-color: var(--accent);
+      border-radius: 50%;
+      animation: spin 0.8s linear infinite;
+    }
+
+    @keyframes spin {
+      to { transform: rotate(360deg); }
+    }
+
+    .loading-text {
+      font-size: 14px;
+      font-weight: 600;
+      color: var(--text-main);
+      letter-spacing: 0.02em;
+    }
+
+    /* Minimal Top HUD */
+    .hud-top {
+      position: absolute;
+      top: 16px;
+      left: 16px;
+      right: 16px;
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      pointer-events: none;
+      z-index: 10;
+    }
+
+    .hud-card {
+      pointer-events: auto;
+      background: var(--panel-bg);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      border: 1px solid var(--panel-border);
+      border-radius: 14px;
+      padding: 10px 14px;
+      box-shadow: 0 10px 28px rgba(12, 8, 20, 0.38);
+    }
+
+    .brand-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 14px;
+      font-weight: 700;
+      letter-spacing: -0.01em;
+    }
+
+    .zone-pill {
+      font-size: 11px;
+      font-weight: 700;
+      padding: 2px 9px;
+      border-radius: 999px;
+      background: linear-gradient(135deg, #f28c52, #e05e6d);
+      color: #fff;
+      letter-spacing: 0.03em;
+    }
+
+    .sub-line {
+      margin-top: 4px;
+      font-size: 11.5px;
+      color: var(--text-muted);
+    }
+
+    .controls-group {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .btn {
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      background: rgba(255, 255, 255, 0.07);
+      color: var(--text-main);
+      font-size: 12px;
+      font-weight: 600;
+      padding: 7px 12px;
+      border-radius: 10px;
+      cursor: pointer;
+      transition: background 0.15s ease, border-color 0.15s ease, transform 0.1s ease;
+    }
+
+    .btn:hover {
+      background: rgba(255, 255, 255, 0.14);
+    }
+
+    .btn.active {
+      background: linear-gradient(135deg, rgba(242, 140, 82, 0.9), rgba(224, 94, 109, 0.9));
+      border-color: rgba(255, 224, 188, 0.45);
+      color: #fff;
+    }
+
+    .divider {
+      width: 1px;
+      height: 20px;
+      background: rgba(255, 255, 255, 0.15);
+      margin: 0 2px;
+    }
+
+    /* Bottom Single-Line Controls Hint */
+    .hud-bottom {
+      position: absolute;
+      bottom: 16px;
+      left: 50%;
+      transform: translateX(-50%);
+      background: var(--panel-bg);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      border: 1px solid var(--panel-border);
+      border-radius: 999px;
+      padding: 8px 18px;
+      font-size: 12px;
+      color: var(--text-muted);
+      pointer-events: none;
+      white-space: nowrap;
+      box-shadow: 0 10px 28px rgba(12, 8, 20, 0.35);
+      z-index: 10;
+    }
+
+    .hud-bottom strong {
+      color: var(--text-main);
+      font-weight: 600;
+    }
+
+    @media (max-width: 720px) {
+      .hud-bottom {
+        font-size: 11px;
+        padding: 7px 12px;
+        max-width: calc(100vw - 24px);
+        white-space: normal;
+        text-align: center;
+      }
+      .sub-line {
+        display: none;
+      }
+    }
+  </style>
+
+  <!-- Embedded Base64 Fallback so index.html works via file:// double-click -->
+  <script src="./models/models-bundle.js"></script>
+
+  <!-- Three.js Import Map -->
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.164.1/build/three.module.js",
+        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.164.1/examples/jsm/"
+      }
+    }
+  </script>
+</head>
+<body>
+  <div id="loading-overlay">
+    <div class="spinner"></div>
+    <div class="loading-text" id="loading-status">Loading Pixacity Hangout Space &amp; Avatars...</div>
+  </div>
+
+  <div id="canvas-container"></div>
+
+  <div class="hud-top">
+    <div class="hud-card">
+      <div class="brand-row">
+        <span>Pixacity Hangout Space</span>
+        <span class="zone-pill" id="zone-label">Viewing Lounge</span>
+      </div>
+      <div class="sub-line" id="style-subtitle">Cel-Shaded Walk Test &bull; 15-Avatar Social Loft</div>
+    </div>
+
+    <div class="hud-card controls-group">
+      <button class="btn active" id="btn-boy">Boy-1</button>
+      <button class="btn" id="btn-girl">Girl-1</button>
+      <div class="divider"></div>
+      <button class="btn" id="btn-cam">3rd Person</button>
+      <button class="btn" id="btn-reset">Reset Pos</button>
+      <div class="divider"></div>
+      <button class="btn active" id="btn-style" title="Toggle Cel-Shaded / Original (C)">Cel-Shaded</button>
+    </div>
+  </div>
+
+  <div class="lock-prompt" id="lock-prompt">Click anywhere on scene for free mouse look &bull; ESC to release cursor</div>
+
+  <div class="hud-bottom">
+    <strong>WASD / Arrows</strong> Move &bull; <strong>Shift</strong> Run &bull; <strong>Space</strong> Jump &bull; <strong>Mouse</strong> Free Look &bull; <strong>Scroll</strong> Zoom &bull; <strong>1 / 2</strong> Avatar &bull; <strong>V</strong> View &bull; <strong>C</strong> Style
+  </div>
+
+  <script type="module">
+    import * as THREE from 'three';
+    import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+
+    // -------------------------------------------------------------------------
+    // 1. Renderer, Scene & Golden-Hour Sky Dome
+    // -------------------------------------------------------------------------
+    let celMode = true;
+
+    const container = document.getElementById('canvas-container');
+    const scene = new THREE.Scene();
+    const origFogColor = new THREE.Color(0xd87c68);
+    const celFogColor = new THREE.Color(0xe28a70);
+    scene.fog = new THREE.FogExp2(celFogColor.getHex(), 0.0052);
+
+    const camera = new THREE.PerspectiveCamera(52, window.innerWidth / window.innerHeight, 0.1, 160);
+
+    const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.outputColorSpace = THREE.SRGBColorSpace;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.02;
+    container.appendChild(renderer.domElement);
+
+    // Golden-Hour Sunset -> Deep Evening Indigo Sky Dome (Smooth PBR + Banded Cel)
+    const skyGeo = new THREE.SphereGeometry(95, 32, 24);
+    const skyMat = new THREE.ShaderMaterial({
+      side: THREE.BackSide,
+      depthWrite: false,
+      uniforms: {
+        sunDir: { value: new THREE.Vector3(-0.55, 0.14, 0.82).normalize() },
+        uCelMode: { value: 1.0 }
+      },
+      vertexShader: `
+        varying vec3 vWorldDir;
+        void main() {
+          vec4 wp = modelMatrix * vec4(position, 1.0);
+          vWorldDir = normalize(position);
+          gl_Position = projectionMatrix * viewMatrix * wp;
+        }
+      `,
+      fragmentShader: `
+        varying vec3 vWorldDir;
+        uniform vec3 sunDir;
+        uniform float uCelMode;
+        void main() {
+          float h = clamp(vWorldDir.y, -0.1, 1.0);
+          vec3 cHorizon  = vec3(0.961, 0.525, 0.267);
+          vec3 cPeach    = vec3(0.910, 0.439, 0.345);
+          vec3 cRose     = vec3(0.604, 0.282, 0.463);
+          vec3 cTwilight = vec3(0.267, 0.204, 0.424);
+          vec3 cZenith   = vec3(0.110, 0.141, 0.306);
+
+          float sunAmt = max(dot(normalize(vWorldDir), sunDir), 0.0);
+
+          // Original smooth gradient
+          vec3 colSmooth = cHorizon;
+          colSmooth = mix(colSmooth, cPeach,    smoothstep(0.00, 0.07, h));
+          colSmooth = mix(colSmooth, cRose,     smoothstep(0.07, 0.18, h));
+          colSmooth = mix(colSmooth, cTwilight, smoothstep(0.18, 0.34, h));
+          colSmooth = mix(colSmooth, cZenith,   smoothstep(0.34, 0.58, h));
+          colSmooth += vec3(1.0, 0.72, 0.42) * pow(sunAmt, 24.0) * 0.42;
+          colSmooth += vec3(1.0, 0.88, 0.65) * smoothstep(0.997, 0.9995, sunAmt) * 0.65;
+
+          // Stylized painterly banded cel sky
+          vec3 colCel = cHorizon * 1.04;
+          colCel = mix(colCel, cPeach * 1.04,    smoothstep(0.012, 0.028, h));
+          colCel = mix(colCel, cRose * 1.05,     smoothstep(0.082, 0.098, h));
+          colCel = mix(colCel, cTwilight * 1.02, smoothstep(0.202, 0.218, h));
+          colCel = mix(colCel, cZenith,          smoothstep(0.372, 0.388, h));
+          colCel += vec3(1.0, 0.76, 0.46) * smoothstep(0.975, 0.985, sunAmt) * 0.22;
+          colCel += vec3(1.0, 0.92, 0.72) * smoothstep(0.9965, 0.9975, sunAmt) * 0.82;
+
+          vec3 col = mix(colSmooth, colCel, uCelMode);
+          gl_FragColor = vec4(col, 1.0);
+        }
+      `
+    });
+    const skyDome = new THREE.Mesh(skyGeo, skyMat);
+    scene.add(skyDome);
+
+    // -------------------------------------------------------------------------
+    // 2. Golden-Hour + Cozy Interior Practical Lighting
+    // -------------------------------------------------------------------------
+    const hemiLight = new THREE.HemisphereLight(0xffe0bc, 0x3b2546, 0.72);
+    hemiLight.position.set(0, 6, 0);
+    scene.add(hemiLight);
+
+    const sunLight = new THREE.DirectionalLight(0xffb874, 2.85);
+    sunLight.position.set(-13.5, 7.2, 16.5);
+    sunLight.target.position.set(0.5, 0.0, -2.0);
+    sunLight.castShadow = true;
+    sunLight.shadow.mapSize.set(2048, 2048);
+    sunLight.shadow.camera.near = 1.0;
+    sunLight.shadow.camera.far = 44.0;
+    const sc = 14.5;
+    sunLight.shadow.camera.left = -sc;
+    sunLight.shadow.camera.right = sc;
+    sunLight.shadow.camera.top = sc;
+    sunLight.shadow.camera.bottom = -sc;
+    sunLight.shadow.bias = -0.00055;
+    sunLight.shadow.normalBias = 0.025;
+    scene.add(sunLight, sunLight.target);
+
+    // Warm cozy interior fill & practical lights (Three.js Z = -Blender Y)
+    const pointLightEntries = [];
+    function addPoint(x, y, z, color, intensity, distance = 15, decay = 1.55, animated = false) {
+      const p = new THREE.PointLight(color, intensity * (celMode ? 0.48 : 1.0), distance, decay);
+      p.position.set(x, y, z);
+      scene.add(p);
+      pointLightEntries.push({ light: p, baseIntensity: intensity, animated });
+      return p;
+    }
+
+    addPoint(0.0, 4.40, -2.5, 0xffd4a6, 17.0, 22, 1.4);   // Main lounge warm fill
+    addPoint(0.0, 3.90, -6.2, 0xffcca0, 10.5, 14, 1.45);  // Stage & credenza key
+    addPoint(0.0, 3.00, -6.4, 0xa8c6ff, 5.5, 11, 1.55);   // Screen subtle cool bounce
+    addPoint(-7.79, 2.55, -3.75, 0xffc686, 10.0, 12, 1.55); // Cafe bar pendants
+    addPoint(-7.15, 2.50, 0.55, 0xffcc8c, 9.5, 11, 1.55); // Pool table overhead lamp
+    addPoint(-9.05, 1.85, 1.35, 0xffbe7a, 6.0, 9, 1.65);  // SW corner arc lamp
+    addPoint(6.80, 3.80, 0.25, 0xffcfa0, 11.5, 13, 1.5);  // Games corner (Foosball + Ping-Pong + Arcades)
+    const portalLight = addPoint(9.00, 1.95, -4.80, 0x7da8ff, 8.5, 10, 1.6, true); // Games portal glow
+    addPoint(-6.20, 3.15, 5.20, 0xffc482, 9.5, 13, 1.5);  // Balcony string lights W
+    addPoint(6.20, 3.15, 5.20, 0xffc482, 8.5, 13, 1.5);   // Balcony string lights E
+    const fireLight = addPoint(7.15, 0.80, 5.45, 0xff8c3b, 7.2, 8, 1.75, true);    // Tabletop fire-bowl
+
+    // -------------------------------------------------------------------------
+    // 2B. Cel-Shaded Toon Material Builder & Depth/Normal Outline Pipeline
+    // -------------------------------------------------------------------------
+    function makeToonGradient(steps) {
+      const data = new Uint8Array(steps.length * 4);
+      for (let i = 0; i < steps.length; i++) {
+        const v = steps[i];
+        data[i * 4] = v;
+        data[i * 4 + 1] = v;
+        data[i * 4 + 2] = v;
+        data[i * 4 + 3] = 255;
+      }
+      const tex = new THREE.DataTexture(data, steps.length, 1, THREE.RGBAFormat);
+      tex.minFilter = THREE.NearestFilter;
+      tex.magFilter = THREE.NearestFilter;
+      tex.generateMipmaps = false;
+      tex.needsUpdate = true;
+      return tex;
+    }
+
+    const envGradientMap = makeToonGradient([108, 162, 216, 255]);
+    const avatarGradientMap = makeToonGradient([98, 178, 255]);
+
+    function createToonMaterial(origMat, isAvatar) {
+      if (!origMat) return origMat;
+      if (origMat.isMeshBasicMaterial) return origMat;
+
+      const emissiveSum = origMat.emissive
+        ? origMat.emissive.r + origMat.emissive.g + origMat.emissive.b
+        : 0;
+      const isGlowing = (origMat.emissiveIntensity ?? 1) > 0.4 && emissiveSum > 0.4;
+      if (isGlowing) {
+        return origMat.clone();
+      }
+
+      const baseColor = origMat.color ? origMat.color.clone() : new THREE.Color(0xffffff);
+      const hsl = {};
+      baseColor.getHSL(hsl);
+      if (hsl.s > 0.06) {
+        hsl.s = Math.min(1.0, hsl.s * 1.12 + 0.03);
+        baseColor.setHSL(hsl.h, hsl.s, hsl.l);
+      }
+
+      const toon = new THREE.MeshToonMaterial({
+        name: (origMat.name || 'Mat') + '_Toon',
+        color: baseColor,
+        map: origMat.map || null,
+        emissive: origMat.emissive ? origMat.emissive.clone() : new THREE.Color(0x000000),
+        emissiveMap: origMat.emissiveMap || null,
+        emissiveIntensity: origMat.emissiveIntensity ?? 1.0,
+        vertexColors: !!origMat.vertexColors,
+        side: origMat.side ?? THREE.FrontSide,
+        transparent: !!origMat.transparent,
+        opacity: origMat.opacity ?? 1.0,
+        alphaTest: origMat.alphaTest ?? 0.0,
+        depthWrite: origMat.depthWrite ?? true,
+        gradientMap: isAvatar ? avatarGradientMap : envGradientMap
+      });
+
+      const rimStrength = isAvatar ? 0.36 : 0.14;
+      const shadowTintStrength = isAvatar ? 0.22 : 0.14;
+      toon.customProgramCacheKey = () => (isAvatar ? 'cel-avatar-v1' : 'cel-env-v1');
+      toon.onBeforeCompile = (shader) => {
+        shader.uniforms.uRimColor = { value: new THREE.Color(0xffc48c) };
+        shader.uniforms.uRimStrength = { value: rimStrength };
+        shader.uniforms.uShadowTint = { value: new THREE.Color(0x3a2048) };
+        shader.uniforms.uShadowTintStrength = { value: shadowTintStrength };
+
+        shader.fragmentShader = shader.fragmentShader
+          .replace(
+            '#include <common>',
+            `#include <common>
+            uniform vec3 uRimColor;
+            uniform float uRimStrength;
+            uniform vec3 uShadowTint;
+            uniform float uShadowTintStrength;`
+          )
+          .replace(
+            '#include <lights_fragment_end>',
+            `#include <lights_fragment_end>
+            {
+              float directLum = dot(reflectedLight.directDiffuse, vec3(0.299, 0.587, 0.114));
+              float shadowFactor = 1.0 - smoothstep(0.08, 0.34, directLum);
+              reflectedLight.indirectDiffuse = mix(
+                reflectedLight.indirectDiffuse,
+                reflectedLight.indirectDiffuse * uShadowTint * 2.1,
+                shadowFactor * uShadowTintStrength
+              );
+              vec3 viewDirN = normalize(vViewPosition);
+              float fresnel = pow(1.0 - clamp(dot(normalize(normal), viewDirN), 0.0, 1.0), 2.8);
+              float rimStep = smoothstep(0.56, 0.66, fresnel);
+              vec3 rimTint = uRimColor * mix(diffuseColor.rgb, vec3(1.0), 0.35);
+              reflectedLight.directDiffuse += rimTint * rimStep * uRimStrength;
+            }`
+          );
+      };
+
+      return toon;
+    }
+
+    function convertMaterialToToon(matOrArr, isAvatar) {
+      if (Array.isArray(matOrArr)) {
+        return matOrArr.map((m) => createToonMaterial(m, isAvatar));
+      }
+      return createToonMaterial(matOrArr, isAvatar);
+    }
+
+    const styledMeshes = [];
+    const gbufHiddenMeshes = [skyDome];
+
+    function registerStyledMesh(mesh, { isAvatar = false, isGlass = false, isEmissive = false } = {}) {
+      const origMat = mesh.material;
+      const celMat = isGlass
+        ? origMat
+        : isEmissive
+          ? origMat
+          : convertMaterialToToon(origMat, isAvatar);
+      styledMeshes.push({ mesh, origMat, celMat, isGlass, isEmissive });
+      if (isGlass) {
+        gbufHiddenMeshes.push(mesh);
+      }
+      if (celMode && celMat !== origMat) {
+        mesh.material = celMat;
+      }
+    }
+
+    // Screen-Space Depth + Normal Ink Outline Render Targets
+    const drawSize = new THREE.Vector2();
+    renderer.getDrawingBufferSize(drawSize);
+    const rtW = Math.max(1, drawSize.x);
+    const rtH = Math.max(1, drawSize.y);
+
+    const supportsHalfFloat =
+      renderer.capabilities.isWebGL2 &&
+      (renderer.extensions.has('EXT_color_buffer_half_float') || renderer.extensions.has('EXT_color_buffer_float'));
+    const colorRTType = supportsHalfFloat ? THREE.HalfFloatType : THREE.UnsignedByteType;
+
+    const colorRT = new THREE.WebGLRenderTarget(rtW, rtH, {
+      type: colorRTType,
+      samples: renderer.capabilities.isWebGL2 ? 4 : 0
+    });
+
+    const gbufDepthTex = new THREE.DepthTexture(rtW, rtH, THREE.UnsignedIntType);
+    const gbufRT = new THREE.WebGLRenderTarget(rtW, rtH, {
+      samples: 0,
+      minFilter: THREE.NearestFilter,
+      magFilter: THREE.NearestFilter,
+      depthBuffer: true,
+      depthTexture: gbufDepthTex
+    });
+
+    const normalOverrideMat = new THREE.MeshNormalMaterial();
+    const savedClearColor = new THREE.Color();
+
+    const outlineScene = new THREE.Scene();
+    const outlineCamera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+    const outlineMat = new THREE.ShaderMaterial({
+      uniforms: {
+        tColor: { value: colorRT.texture },
+        tNormal: { value: gbufRT.texture },
+        tDepth: { value: gbufDepthTex },
+        uResolution: { value: new THREE.Vector2(rtW, rtH) },
+        uNear: { value: camera.near },
+        uFar: { value: camera.far },
+        uOutlinePx: { value: Math.max(1.0, Math.min(window.devicePixelRatio, 2) * 0.95) },
+        uInkColor: { value: new THREE.Color(0x231526) },
+        uInkOpacity: { value: 0.76 }
+      },
+      depthTest: false,
+      depthWrite: false,
+      vertexShader: `
+        varying vec2 vUv;
+        void main() {
+          vUv = uv;
+          gl_Position = vec4(position.xy, 0.0, 1.0);
+        }
+      `,
+      fragmentShader: `
+        varying vec2 vUv;
+        uniform sampler2D tColor;
+        uniform sampler2D tNormal;
+        uniform sampler2D tDepth;
+        uniform vec2 uResolution;
+        uniform float uNear;
+        uniform float uFar;
+        uniform float uOutlinePx;
+        uniform vec3 uInkColor;
+        uniform float uInkOpacity;
+
+        float linearizeDepth(float z) {
+          float ndc = z * 2.0 - 1.0;
+          return (2.0 * uNear * uFar) / (uFar + uNear - ndc * (uFar - uNear));
+        }
+
+        void main() {
+          vec4 color = texture2D(tColor, vUv);
+          vec2 texel = uOutlinePx / uResolution;
+
+          vec2 uv00 = vUv;
+          vec2 uv11 = clamp(vUv + texel, vec2(0.0), vec2(1.0));
+          vec2 uv10 = clamp(vUv + vec2(texel.x, 0.0), vec2(0.0), vec2(1.0));
+          vec2 uv01 = clamp(vUv + vec2(0.0, texel.y), vec2(0.0), vec2(1.0));
+
+          vec4 g00 = texture2D(tNormal, uv00);
+          vec4 g11 = texture2D(tNormal, uv11);
+          vec4 g10 = texture2D(tNormal, uv10);
+          vec4 g01 = texture2D(tNormal, uv01);
+
+          // Sky / silhouette alpha transition
+          float aMin = min(min(g00.a, g11.a), min(g10.a, g01.a));
+          float aMax = max(max(g00.a, g11.a), max(g10.a, g01.a));
+          float skyEdge = (aMin < 0.5 && aMax > 0.5) ? 1.0 : 0.0;
+
+          float d00 = linearizeDepth(texture2D(tDepth, uv00).x);
+          float d11 = linearizeDepth(texture2D(tDepth, uv11).x);
+          float d10 = linearizeDepth(texture2D(tDepth, uv10).x);
+          float d01 = linearizeDepth(texture2D(tDepth, uv01).x);
+
+          vec3 n00 = g00.xyz * 2.0 - 1.0;
+          vec3 n11 = g11.xyz * 2.0 - 1.0;
+          vec3 n10 = g10.xyz * 2.0 - 1.0;
+          vec3 n01 = g01.xyz * 2.0 - 1.0;
+
+          float minD = min(min(d00, d11), min(d10, d01));
+          float NdotV = clamp(n00.z, 0.0, 1.0);
+          float grazingFactor = 1.0 + pow(1.0 - NdotV, 2.0) * 14.0;
+          float relDepthDiff = max(abs(d00 - d11), abs(d10 - d01)) / max(minD, 0.45);
+          float depthEdge = smoothstep(0.045 * grazingFactor, 0.095 * grazingFactor, relDepthDiff);
+
+          float nDiff = max(length(n00 - n11), length(n10 - n01));
+          float distFade = 1.0 - smoothstep(9.0, 20.0, d00);
+          float normalEdge = smoothstep(0.46, 0.78, nDiff) * distFade * step(0.5, g00.a);
+
+          float edge = clamp(max(skyEdge, max(depthEdge, normalEdge * 0.68)), 0.0, 1.0);
+          vec3 inkCol = mix(uInkColor, color.rgb * 0.22, 0.25);
+          gl_FragColor = vec4(mix(color.rgb, inkCol, edge * uInkOpacity), 1.0);
+
+          #include <tonemapping_fragment>
+          #include <colorspace_fragment>
+        }
+      `
+    });
+    const outlineQuad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), outlineMat);
+    outlineQuad.frustumCulled = false;
+    outlineScene.add(outlineQuad);
+
+    // -------------------------------------------------------------------------
+    // 3. Procedural Animated Screen Texture for Screen_Display (0..1 UV)
+    // -------------------------------------------------------------------------
+    const screenCanvas = document.createElement('canvas');
+    screenCanvas.width = 1024;
+    screenCanvas.height = 576;
+    const sCtx = screenCanvas.getContext('2d');
+    const screenTex = new THREE.CanvasTexture(screenCanvas);
+    screenTex.flipY = false;
+    screenTex.colorSpace = THREE.SRGBColorSpace;
+    screenTex.anisotropy = 4;
+
+    function updateScreenCanvas(t) {
+      const w = screenCanvas.width;
+      const h = screenCanvas.height;
+
+      const grad = sCtx.createLinearGradient(0, h, w, 0);
+      grad.addColorStop(0.0, '#1b1846');
+      grad.addColorStop(0.48, '#7a2e76');
+      grad.addColorStop(0.82, '#da5c54');
+      grad.addColorStop(1.0, '#f4ae4e');
+      sCtx.fillStyle = grad;
+      sCtx.fillRect(0, 0, w, h);
+
+      // Soft sunset glow orb
+      const orbX = w * 0.72 + Math.sin(t * 0.35) * 18;
+      const orbY = h * 0.34 + Math.cos(t * 0.28) * 10;
+      const orbGrad = sCtx.createRadialGradient(orbX, orbY, 10, orbX, orbY, 175);
+      orbGrad.addColorStop(0, 'rgba(255, 224, 152, 0.65)');
+      orbGrad.addColorStop(1, 'rgba(255, 160, 100, 0.0)');
+      sCtx.fillStyle = orbGrad;
+      sCtx.beginPath();
+      sCtx.arc(orbX, orbY, 175, 0, Math.PI * 2);
+      sCtx.fill();
+
+      // Subtle dark translucent UI card
+      sCtx.fillStyle = 'rgba(18, 15, 36, 0.56)';
+      sCtx.beginPath();
+      sCtx.roundRect(84, 86, w - 168, h - 172, 26);
+      sCtx.fill();
+      sCtx.strokeStyle = 'rgba(255, 220, 190, 0.25)';
+      sCtx.lineWidth = 2.5;
+      sCtx.stroke();
+
+      // Title
+      sCtx.fillStyle = '#fff8f0';
+      sCtx.font = '800 54px Inter, Segoe UI, sans-serif';
+      sCtx.textAlign = 'center';
+      sCtx.fillText('PIXACITY', w * 0.5, 206);
+
+      sCtx.fillStyle = '#ffd2a8';
+      sCtx.font = '600 24px Inter, Segoe UI, sans-serif';
+      sCtx.fillText('HANGOUT SPACE  •  LIVE ROOM READY', w * 0.5, 252);
+
+      // Animated chill equalizer bars
+      const bars = 18;
+      const barW = 16;
+      const gap = 12;
+      const totalW = bars * barW + (bars - 1) * gap;
+      const startX = (w - totalW) * 0.5;
+      for (let i = 0; i < bars; i++) {
+        const wave = 0.5 + 0.5 * Math.sin(t * 2.6 + i * 0.55);
+        const bh = 22 + wave * 68;
+        const bx = startX + i * (barW + gap);
+        const by = 392 - bh;
+        sCtx.fillStyle = i % 2 === 0 ? '#48d6e8' : '#ff9868';
+        sCtx.beginPath();
+        sCtx.roundRect(bx, by, barW, bh, 6);
+        sCtx.fill();
+      }
+
+      sCtx.fillStyle = 'rgba(255, 240, 225, 0.78)';
+      sCtx.font = '500 20px Inter, Segoe UI, sans-serif';
+      sCtx.fillText('Walk around, grab a seat on the balcony, or step into the Games Space', w * 0.5, 448);
+
+      screenTex.needsUpdate = true;
+    }
+    updateScreenCanvas(0);
+
+    // -------------------------------------------------------------------------
+    // 4. GLB Loader (HTTP + Embedded Base64 file:// Fallback)
+    // -------------------------------------------------------------------------
+    const loader = new GLTFLoader();
+
+    function base64ToArrayBuffer(b64) {
+      const bin = atob(b64);
+      const bytes = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+      return bytes.buffer;
+    }
+
+    function loadModel(url, fallbackKey) {
+      return new Promise((resolve, reject) => {
+        if (window.location.protocol === 'file:' && window.__EMBEDDED_GLB_MODELS__?.[fallbackKey]) {
+          const buf = base64ToArrayBuffer(window.__EMBEDDED_GLB_MODELS__[fallbackKey]);
+          loader.parse(buf, '', (gltf) => resolve(gltf), (err) => reject(err));
+          return;
+        }
+        loader.load(
+          url,
+          (gltf) => resolve(gltf),
+          undefined,
+          () => {
+            if (window.__EMBEDDED_GLB_MODELS__?.[fallbackKey]) {
+              const buf = base64ToArrayBuffer(window.__EMBEDDED_GLB_MODELS__[fallbackKey]);
+              loader.parse(buf, '', (gltf) => resolve(gltf), (err) => reject(err));
+            } else {
+              reject(new Error('Failed to load ' + url));
+            }
+          }
+        );
+      });
+    }
+
+    // -------------------------------------------------------------------------
+    // 5. 25-Bone Humanoid Avatar Controller (Boy-1 & Girl-1)
+    // -------------------------------------------------------------------------
+    const BONE_NAMES = [
+      'Hips', 'Spine', 'Chest', 'Neck', 'Head',
+      'Shoulder.L', 'UpperArm.L', 'Forearm.L', 'Hand.L', 'Fingers.L', 'Thumb.L',
+      'Shoulder.R', 'UpperArm.R', 'Forearm.R', 'Hand.R', 'Fingers.R', 'Thumb.R',
+      'UpperLeg.L', 'LowerLeg.L', 'Foot.L', 'Toe.L',
+      'UpperLeg.R', 'LowerLeg.R', 'Foot.R', 'Toe.R'
+    ];
+
+    class WalkAvatar {
+      constructor(name, gltfScene) {
+        this.name = name;
+        this.root = gltfScene;
+        this.bones = {};
+        this.restQuats = {};
+        this.restPos = {};
+        this.meshes = [];
+
+        this.root.traverse((obj) => {
+          if (obj.isMesh) {
+            obj.castShadow = true;
+            obj.receiveShadow = true;
+            if (obj.material) {
+              obj.material.roughness = Math.min(obj.material.roughness ?? 0.9, 0.86);
+              obj.material.needsUpdate = true;
+            }
+            this.meshes.push(obj);
+          }
+          if (obj.isBone) {
+            const canonical = obj.name.replace(/_([LR])$/, '.$1').replace(/([a-z])([LR])$/, '$1.$2');
+            if (BONE_NAMES.includes(canonical)) {
+              this.bones[canonical] = obj;
+              this.restQuats[canonical] = obj.quaternion.clone();
+              this.restPos[canonical] = obj.position.clone();
+            }
+          }
+        });
+
+        this.root.visible = false;
+        scene.add(this.root);
+
+        this.tmpVec = new THREE.Vector3();
+        this.tmpEuler = new THREE.Euler(0, 0, 0, 'ZXY');
+        this.tmpQuat = new THREE.Quaternion();
+
+        this.root.updateMatrixWorld(true);
+        this.restHeelY_L = this.getBoneWorldY('Foot.L');
+        this.restBallY_L = this.getBoneWorldY('Toe.L');
+        this.restTipY_L  = this.getBoneLocalOffsetWorldY('Toe.L', 0, 0.085, 0);
+        this.restHeelY_R = this.getBoneWorldY('Foot.R');
+        this.restBallY_R = this.getBoneWorldY('Toe.R');
+        this.restTipY_R  = this.getBoneLocalOffsetWorldY('Toe.R', 0, 0.085, 0);
+      }
+
+      getBoneWorldY(boneName) {
+        const b = this.bones[boneName];
+        if (!b) return 0;
+        b.getWorldPosition(this.tmpVec);
+        return this.tmpVec.y;
+      }
+
+      getBoneLocalOffsetWorldY(boneName, lx, ly, lz) {
+        const b = this.bones[boneName];
+        if (!b) return 0;
+        this.tmpVec.set(lx, ly, lz);
+        b.localToWorld(this.tmpVec);
+        return this.tmpVec.y;
+      }
+
+      setBoneDeg(boneName, rxDeg = 0, ryDeg = 0, rzDeg = 0) {
+        const b = this.bones[boneName];
+        const rq = this.restQuats[boneName];
+        if (!b || !rq) return;
+        const d2r = Math.PI / 180;
+        this.tmpEuler.set(rxDeg * d2r, ryDeg * d2r, rzDeg * d2r, 'ZXY');
+        this.tmpQuat.setFromEuler(this.tmpEuler);
+        b.quaternion.copy(rq).multiply(this.tmpQuat);
+      }
+
+      poseLimb(prefix, side, swingFwdDeg = 0, twistInDeg = 0, abductOutDeg = 0) {
+        const s = side === 'L' ? -1 : 1;
+        this.setBoneDeg(`${prefix}.${side}`, -swingFwdDeg, s * twistInDeg, s * abductOutDeg);
+      }
+
+      poseKnee(side, bendBackDeg = 0) {
+        this.setBoneDeg(`LowerLeg.${side}`, bendBackDeg, 0, 0);
+      }
+
+      applyLocomotionPose(idleTime, walkPhase, moveBlend, isRunning, jumpHeight, velY, landSquash, groundY) {
+        // Reset to rest pose first
+        for (const name of BONE_NAMES) {
+          if (this.bones[name] && this.restQuats[name]) {
+            this.bones[name].quaternion.copy(this.restQuats[name]);
+          }
+        }
+
+        const breath = Math.sin(idleTime * 2.1);
+        const airBlend = Math.min(1, jumpHeight / 0.14);
+        const groundWeight = 1 - airBlend;
+
+        const strideAmp = isRunning ? 42 : 28;
+        const armAmp = isRunning ? 40 : 23;
+
+        const sinP = Math.sin(walkPhase);
+        const cosP = Math.cos(walkPhase);
+
+        // Natural gait: swing leg bends smoothly forward, stance leg stays nearly straight at mid-stance
+        const swingBendL = Math.max(0, cosP);
+        const swingBendR = Math.max(0, -cosP);
+        const strikeBendL = Math.max(0, sinP) * 0.25;
+        const strikeBendR = Math.max(0, -sinP) * 0.25;
+
+        const walkLegL = moveBlend * (sinP * strideAmp);
+        const walkLegR = moveBlend * (-sinP * strideAmp);
+        const walkKneeL = moveBlend * (4 + swingBendL * (isRunning ? 66 : 44) + strikeBendL * 20);
+        const walkKneeR = moveBlend * (4 + swingBendR * (isRunning ? 66 : 44) + strikeBendR * 20);
+
+        // Ankle: dorsiflex (+deg) on forward swing/heel-strike so toe never digs down; push-off (-deg) behind
+        const pushOffL = Math.max(0, -sinP - 0.2) * 1.25;
+        const pushOffR = Math.max(0, sinP - 0.2) * 1.25;
+        const walkFootL = moveBlend * (Math.max(0, sinP) * 10 + swingBendL * 6 - pushOffL * 10);
+        const walkFootR = moveBlend * (Math.max(0, -sinP) * 10 + swingBendR * 6 - pushOffR * 10);
+
+        // Jump & landing knee-absorption blend
+        const riseFactor = Math.max(0, Math.min(1, velY / 4.5));
+        const jumpLegFwd = airBlend * (16 + riseFactor * 14);
+        const jumpKnee = airBlend * (28 + riseFactor * 26);
+        const squashKnee = landSquash * 28;
+        const squashLeg = landSquash * 14;
+
+        this.poseLimb('UpperLeg', 'L', walkLegL * groundWeight + jumpLegFwd + squashLeg, 0, 2.5);
+        this.poseLimb('UpperLeg', 'R', walkLegR * groundWeight + jumpLegFwd + squashLeg, 0, 2.5);
+        this.poseKnee('L', walkKneeL * groundWeight + jumpKnee + squashKnee);
+        this.poseKnee('R', walkKneeR * groundWeight + jumpKnee + squashKnee);
+        this.poseLimb('Foot', 'L', walkFootL * groundWeight - airBlend * 14 - squashLeg * 0.8, 0, 0);
+        this.poseLimb('Foot', 'R', walkFootR * groundWeight - airBlend * 14 - squashLeg * 0.8, 0, 0);
+
+        // Arms swing opposite to legs (plus playful jump lift)
+        const walkArmL = moveBlend * (-sinP * armAmp) + breath * 1.3 * (1 - moveBlend);
+        const walkArmR = moveBlend * (sinP * armAmp) + breath * 1.3 * (1 - moveBlend);
+        const walkElbowL = 10 + moveBlend * (isRunning ? 46 : 20) + Math.max(0, -sinP) * moveBlend * 14;
+        const walkElbowR = 10 + moveBlend * (isRunning ? 46 : 20) + Math.max(0, sinP) * moveBlend * 14;
+
+        const jumpArmFwd = airBlend * (28 + riseFactor * 22);
+        const jumpArmOut = airBlend * 18;
+        this.poseLimb('UpperArm', 'L', walkArmL * groundWeight + jumpArmFwd, 0, 6 + moveBlend * 4 + jumpArmOut);
+        this.poseLimb('UpperArm', 'R', walkArmR * groundWeight + jumpArmFwd, 0, 6 + moveBlend * 4 + jumpArmOut);
+        this.poseLimb('Forearm', 'L', walkElbowL * groundWeight + airBlend * 32, 0, 0);
+        this.poseLimb('Forearm', 'R', walkElbowR * groundWeight + airBlend * 32, 0, 0);
+
+        // Hips, Spine, Chest & Head counter-rotation
+        const fwdLean = moveBlend * (isRunning ? 10 : 4.2) + landSquash * 8;
+        const hipTwist = moveBlend * (sinP * (isRunning ? 6.5 : 4.2)) * groundWeight;
+        const hipTilt = moveBlend * (cosP * 2.2) * groundWeight;
+        const chestTwist = moveBlend * (-sinP * (isRunning ? 10.5 : 6.5)) * groundWeight;
+
+        this.setBoneDeg('Hips', 0, hipTwist, hipTilt);
+        this.setBoneDeg('Spine', fwdLean * 0.45 + breath * 0.7 * (1 - moveBlend), chestTwist * 0.45, -hipTilt * 0.4);
+        this.setBoneDeg('Chest', fwdLean * 0.55 + breath * 1.1 * (1 - moveBlend), chestTwist * 0.55, -hipTilt * 0.4);
+        this.setBoneDeg('Head', -fwdLean * 0.65, -chestTwist * 0.55, 0);
+
+        // Measure foot clearance strictly in ROOT-LOCAL space (root.position.y = 0)
+        // so groundY + jumpHeight are NEVER cancelled out!
+        const hips = this.bones['Hips'];
+        if (hips && this.restPos['Hips']) {
+          this.root.position.y = 0;
+          hips.position.copy(this.restPos['Hips']);
+          this.root.updateMatrixWorld(true);
+
+          const clearL = Math.min(
+            this.getBoneWorldY('Foot.L') - this.restHeelY_L,
+            this.getBoneWorldY('Toe.L') - this.restBallY_L,
+            this.getBoneLocalOffsetWorldY('Toe.L', 0, 0.085, 0) - this.restTipY_L
+          );
+          const clearR = Math.min(
+            this.getBoneWorldY('Foot.R') - this.restHeelY_R,
+            this.getBoneWorldY('Toe.R') - this.restBallY_R,
+            this.getBoneLocalOffsetWorldY('Toe.R', 0, 0.085, 0) - this.restTipY_R
+          );
+
+          // Clamp negative clearance to >= -0.004 while grounded so slight ankle flex never lifts the whole avatar up
+          const minClearance = Math.max(-0.004, Math.min(clearL, clearR));
+          hips.position.y = this.restPos['Hips'].y - minClearance * groundWeight;
+        }
+
+        // Apply true vertical position (stage groundY + actual jumpHeight)
+        this.root.position.y = groundY + jumpHeight;
+        this.root.updateMatrixWorld(true);
+      }
+    }
+
+    // -------------------------------------------------------------------------
+    // 6. Simple Colliders & Zone Detection (20m x 15m; Three.js: X=X_bl, Z=-Y_bl)
+    // -------------------------------------------------------------------------
+    const PLAYER_RADIUS = 0.28;
+    const BOX_COLLIDERS = [
+      // Glass wall left & right sides (leaving X in [-3.95, +3.95] 8m-wide passage open!)
+      { x0: -10.2, x1: -3.95, z0: 2.65, z1: 2.95 },
+      { x0: 3.95, x1: 10.2, z0: 2.65, z1: 2.95 },
+      // Wide U-Sectional Sofa (back & wings)
+      { x0: -3.56, x1: 3.56, z0: -1.96, z1: -0.92 },
+      { x0: -3.56, x1: -2.34, z0: -3.28, z1: -1.94 },
+      { x0: 2.34, x1: 3.56, z0: -3.28, z1: -1.94 },
+      // Wide Coffee Table
+      { x0: -1.26, x1: 1.26, z0: -3.56, z1: -2.64 },
+      // Stage Credenza, Speakers & Podium
+      { x0: -2.58, x1: 2.58, z0: -7.38, z1: -6.78 },
+      { x0: -3.72, x1: -3.18, z0: -7.18, z1: -6.66 },
+      { x0: 3.18, x1: 3.72, z0: -7.18, z1: -6.66 },
+      { x0: 4.00, x1: 4.50, z0: -6.66, z1: -6.24 },
+      // NW Cafe Front Bar, Back Counter, Mint Fridge
+      { x0: -8.22, x1: -7.36, z0: -5.48, z1: -2.08 },
+      { x0: -10.10, x1: -9.18, z0: -6.04, z1: -1.98 },
+      // SW Pool / Billiards Table & Corner Decor
+      { x0: -7.80, x1: -6.50, z0: -0.60, z1: 1.70 },
+      { x0: -9.90, x1: -8.50, z0: 1.15, z1: 2.60 },
+      // East Games Zone: Foosball, Ping-Pong, Vinyl Console, Dual Arcades
+      { x0: 6.02, x1: 7.18, z0: -2.48, z1: -1.02 },
+      { x0: 5.65, x1: 7.85, z0: 0.44, z1: 1.78 },
+      { x0: 9.32, x1: 10.10, z0: -2.38, z1: -0.62 },
+      { x0: 9.05, x1: 9.95, z0: 0.85, z1: 2.48 },
+      // Balcony West L-Bench & Wide Railing Bar Shelf
+      { x0: -9.72, x1: -8.78, z0: 4.16, z1: 7.25 },
+      { x0: -8.85, x1: -5.58, z0: 6.28, z1: 7.25 },
+      { x0: -2.85, x1: 2.85, z0: 6.32, z1: 7.45 }
+    ];
+
+    const CIRCLE_COLLIDERS = [
+      // Beanbags & Floor Poufs
+      { x: -4.15, z: -4.25, r: 0.49 },
+      { x: 4.15, z: -4.25, r: 0.49 },
+      { x: -1.35, z: -4.60, r: 0.38 },
+      { x: 1.35, z: -4.60, r: 0.38 },
+      // Cafe Barstools
+      { x: -6.92, z: -2.55, r: 0.22 },
+      { x: -6.92, z: -3.40, r: 0.22 },
+      { x: -6.92, z: -4.25, r: 0.22 },
+      { x: -6.92, z: -5.10, r: 0.22 },
+      // Balcony Table, Plants, Fire-Bowl & 3 Lounge Chairs
+      { x: -7.25, z: 5.35, r: 0.44 },
+      { x: -9.35, z: 3.45, r: 0.40 },
+      { x: 7.15, z: 5.45, r: 0.52 },
+      { x: 5.95, z: 4.45, r: 0.42 },
+      { x: 8.25, z: 4.55, r: 0.42 },
+      { x: 7.25, z: 6.58, r: 0.42 },
+      { x: 9.35, z: 3.45, r: 0.38 },
+      { x: 9.35, z: 6.95, r: 0.36 }
+    ];
+
+    function resolveCollisions(pos) {
+      // Room outer perimeter (20m x 15m)
+      pos.x = Math.max(-9.66, Math.min(9.66, pos.x));
+      pos.z = Math.max(-7.16, Math.min(7.12, pos.z));
+
+      for (const b of BOX_COLLIDERS) {
+        const cx = Math.max(b.x0, Math.min(b.x1, pos.x));
+        const cz = Math.max(b.z0, Math.min(b.z1, pos.z));
+        const dx = pos.x - cx;
+        const dz = pos.z - cz;
+        const d2 = dx * dx + dz * dz;
+        if (d2 < PLAYER_RADIUS * PLAYER_RADIUS) {
+          if (d2 > 1e-6) {
+            const d = Math.sqrt(d2);
+            const push = PLAYER_RADIUS - d;
+            pos.x += (dx / d) * push;
+            pos.z += (dz / d) * push;
+          } else {
+            const dl = Math.abs(pos.x - b.x0);
+            const dr = Math.abs(b.x1 - pos.x);
+            const dt = Math.abs(pos.z - b.z0);
+            const db = Math.abs(b.z1 - pos.z);
+            const m = Math.min(dl, dr, dt, db);
+            if (m === dl) pos.x = b.x0 - PLAYER_RADIUS;
+            else if (m === dr) pos.x = b.x1 + PLAYER_RADIUS;
+            else if (m === dt) pos.z = b.z0 - PLAYER_RADIUS;
+            else pos.z = b.z1 + PLAYER_RADIUS;
+          }
+        }
+      }
+
+      for (const c of CIRCLE_COLLIDERS) {
+        const dx = pos.x - c.x;
+        const dz = pos.z - c.z;
+        const minD = c.r + PLAYER_RADIUS;
+        const d2 = dx * dx + dz * dz;
+        if (d2 < minD * minD && d2 > 1e-6) {
+          const d = Math.sqrt(d2);
+          const push = minD - d;
+          pos.x += (dx / d) * push;
+          pos.z += (dz / d) * push;
+        }
+      }
+    }
+
+    function getSurfaceHeight(x, z) {
+      // Stage Deck: X in [-4.80, +4.80], Blender Y in [5.95, 7.49] => Z in [-7.49, -5.95]
+      if (x >= -4.82 && x <= 4.82 && z <= -5.93 && z >= -7.50) {
+        return 0.20;
+      }
+      return 0.0;
+    }
+
+    function getZoneLabel(x, z) {
+      if (z > 2.85) return 'Sunset Balcony';
+      if (x < -4.8 && z >= -1.2) return 'Pool & Billiards Lounge';
+      if (x < -4.8 && z < -1.2) return 'Café & Boba Bar';
+      if (x > 4.9 && z < -3.2) return 'Games Space Portal';
+      if (x > 4.9 && z >= -3.2) return 'Games Lounge (Foosball · Ping-Pong)';
+      if (z < -5.85 && Math.abs(x) <= 4.9) return 'Main Stage';
+      return 'Viewing Lounge';
+    }
+
+    // -------------------------------------------------------------------------
+    // 7. Load Hangout Space & Both Characters
+    // -------------------------------------------------------------------------
+    const cameraWallMeshes = [];
+    const avatars = {};
+    let activeAvatarKey = 'boy';
+
+    async function initScene() {
+      const statusEl = document.getElementById('loading-status');
+      try {
+        const [spaceGltf, boyGltf, girlGltf] = await Promise.all([
+          loadModel('./models/hangout_space.glb', 'hangout_space'),
+          loadModel('./models/boy.glb', 'boy'),
+          loadModel('./models/girl.glb', 'girl')
+        ]);
+
+        const envRoot = spaceGltf.scene;
+        envRoot.traverse((obj) => {
+          if (!obj.isMesh) return;
+          const n = obj.name;
+
+          if (n === 'Screen_Display') {
+            obj.castShadow = false;
+            obj.receiveShadow = false;
+            obj.material = new THREE.MeshBasicMaterial({
+              map: screenTex,
+              toneMapped: false
+            });
+            return;
+          }
+
+          const isGlass =
+            n.startsWith('GlassPane_') ||
+            n.startsWith('SlidingDoor_Pane') ||
+            n.startsWith('Balcony_Glass') ||
+            n === 'Pastry_Dome' ||
+            n === 'Grinder_Hopper';
+
+          const isEmissiveProp =
+            n.includes('Bulb') ||
+            n.includes('LED') ||
+            n.includes('Neon') ||
+            n.includes('Halo') ||
+            n.includes('Flame') ||
+            n.includes('Embers') ||
+            n === 'Games_Space_Portal' ||
+            n.endsWith('_Screen') ||
+            n.endsWith('_Marquee') ||
+            n === 'Credenza_LampOrb' ||
+            n === 'BalcLantern_Glow';
+
+          if (isGlass) {
+            obj.castShadow = false;
+            obj.receiveShadow = false;
+            if (obj.material) {
+              obj.material = obj.material.clone();
+              obj.material.transparent = true;
+              obj.material.opacity = 0.14;
+              obj.material.depthWrite = false;
+              obj.material.roughness = 0.06;
+              obj.material.needsUpdate = true;
+            }
+            registerStyledMesh(obj, { isGlass: true });
+          } else if (isEmissiveProp) {
+            obj.castShadow = false;
+            obj.receiveShadow = false;
+            registerStyledMesh(obj, { isEmissive: true });
+          } else {
+            obj.castShadow = true;
+            obj.receiveShadow = true;
+            if (n.startsWith('Wall_') || n.startsWith('Ceiling_')) {
+              cameraWallMeshes.push(obj);
+            }
+            registerStyledMesh(obj);
+          }
+        });
+        scene.add(envRoot);
+
+        avatars.boy = new WalkAvatar('Boy-1', boyGltf.scene);
+        avatars.girl = new WalkAvatar('Girl-1', girlGltf.scene);
+        avatars.boy.meshes.forEach((m) => registerStyledMesh(m, { isAvatar: true }));
+        avatars.girl.meshes.forEach((m) => registerStyledMesh(m, { isAvatar: true }));
+        avatars.boy.root.visible = true;
+
+        applyRenderStyle(celMode);
+
+        const overlay = document.getElementById('loading-overlay');
+        overlay.style.opacity = '0';
+        setTimeout(() => overlay.remove(), 400);
+      } catch (err) {
+        console.error(err);
+        statusEl.textContent = 'Error loading models. Ensure models/ files exist or serve via HTTP.';
+      }
+    }
+
+    initScene();
+
+    // -------------------------------------------------------------------------
+    // 8. Input, Player Physics, & Game-Style Free Mouse Camera (Pointer Lock)
+    // -------------------------------------------------------------------------
+    const keys = new Set();
+    let camYaw = 0.0;    // 0 = behind player looking toward -Z (Main Screen)
+    let camPitch = 0.22; // gentle overhead angle
+    let camDist = 3.8;
+    let firstPerson = false;
+
+    const lockPromptEl = document.getElementById('lock-prompt');
+    const isPointerLocked = () => document.pointerLockElement === renderer.domElement;
+
+    function applyMouseDelta(dx, dy) {
+      // Guard against occasional browser pointer-lock warp spikes
+      if (Math.abs(dx) > 250 || Math.abs(dy) > 250) return;
+      camYaw -= dx * 0.0024;
+      const minP = firstPerson ? -0.78 : -0.22;
+      const maxP = firstPerson ? 0.78 : 1.05;
+      camPitch = Math.max(minP, Math.min(maxP, camPitch + dy * 0.0022));
+    }
+
+    renderer.domElement.addEventListener('click', () => {
+      if (!isPointerLocked() && renderer.domElement.requestPointerLock) {
+        try {
+          const res = renderer.domElement.requestPointerLock();
+          if (res && typeof res.catch === 'function') res.catch(() => {});
+        } catch (_) {}
+      }
+    });
+
+    document.addEventListener('pointerlockchange', () => {
+      lockPromptEl.classList.toggle('hidden', isPointerLocked());
+    });
+
+    window.addEventListener('mousemove', (e) => {
+      if (isPointerLocked()) {
+        applyMouseDelta(e.movementX, e.movementY);
+      }
+    });
+
+    // Touch / unlocked fallback drag
+    let isDragging = false;
+    let prevX = 0;
+    let prevY = 0;
+    renderer.domElement.addEventListener('pointerdown', (e) => {
+      if (isPointerLocked()) return;
+      isDragging = true;
+      prevX = e.clientX;
+      prevY = e.clientY;
+    });
+    window.addEventListener('pointerup', () => { isDragging = false; });
+    window.addEventListener('pointermove', (e) => {
+      if (isPointerLocked() || !isDragging) return;
+      const dx = e.clientX - prevX;
+      const dy = e.clientY - prevY;
+      prevX = e.clientX;
+      prevY = e.clientY;
+      applyMouseDelta(dx * 1.8, dy * 1.8);
+    });
+
+    renderer.domElement.addEventListener('wheel', (e) => {
+      if (firstPerson) return;
+      camDist = Math.max(1.8, Math.min(6.8, camDist + e.deltaY * 0.0025));
+    }, { passive: true });
+
+    const playerPos = new THREE.Vector3(0.0, 0.0, 0.55);
+    let playerYaw = Math.PI; // Facing -Z toward the big screen
+    let groundY = 0.0;
+    let jumpHeight = 0.0;
+    let velY = 0.0;
+    let jumpQueued = false;
+    let wasAirborne = false;
+    let landSquash = 0.0;
+    let walkPhase = 0.0;
+    let moveBlend = 0.0;
+
+    // UI Buttons & Hotkeys (1/2 Avatar, V View, R Reset, C Style)
+    const btnBoy = document.getElementById('btn-boy');
+    const btnGirl = document.getElementById('btn-girl');
+    const btnCam = document.getElementById('btn-cam');
+    const btnReset = document.getElementById('btn-reset');
+    const btnStyle = document.getElementById('btn-style');
+    const styleSubtitleEl = document.getElementById('style-subtitle');
+    const zoneLabelEl = document.getElementById('zone-label');
+
+    function applyRenderStyle(isCel) {
+      celMode = isCel;
+      skyMat.uniforms.uCelMode.value = isCel ? 1.0 : 0.0;
+
+      if (isCel) {
+        hemiLight.color.setHex(0xffe0bc);
+        hemiLight.groundColor.setHex(0x3b2546);
+        hemiLight.intensity = 0.72;
+        sunLight.intensity = 2.85;
+        scene.fog.color.copy(celFogColor);
+        scene.fog.density = 0.0052;
+        renderer.toneMappingExposure = 1.02;
+      } else {
+        hemiLight.color.setHex(0xffd6b0);
+        hemiLight.groundColor.setHex(0x3b2a3c);
+        hemiLight.intensity = 0.92;
+        sunLight.intensity = 2.5;
+        scene.fog.color.copy(origFogColor);
+        scene.fog.density = 0.0085;
+        renderer.toneMappingExposure = 1.05;
+      }
+
+      for (const entry of pointLightEntries) {
+        if (!entry.animated) {
+          entry.light.intensity = entry.baseIntensity * (isCel ? 0.48 : 1.0);
+        }
+      }
+
+      for (const item of styledMeshes) {
+        item.mesh.material = isCel ? item.celMat : item.origMat;
+      }
+
+      btnStyle.textContent = isCel ? 'Cel-Shaded' : 'Original';
+      btnStyle.classList.toggle('active', isCel);
+      styleSubtitleEl.textContent = isCel
+        ? 'Cel-Shaded Walk Test \u2022 15-Avatar Social Loft'
+        : 'Golden-Hour Walk Test \u2022 15-Avatar Social Loft';
+    }
+
+    function toggleRenderStyle() {
+      applyRenderStyle(!celMode);
+    }
+
+    function setAvatar(key) {
+      activeAvatarKey = key;
+      if (avatars.boy) avatars.boy.root.visible = key === 'boy' && !firstPerson;
+      if (avatars.girl) avatars.girl.root.visible = key === 'girl' && !firstPerson;
+      btnBoy.classList.toggle('active', key === 'boy');
+      btnGirl.classList.toggle('active', key === 'girl');
+    }
+
+    function toggleCameraMode() {
+      firstPerson = !firstPerson;
+      btnCam.textContent = firstPerson ? '1st Person' : '3rd Person';
+      btnCam.classList.toggle('active', firstPerson);
+      if (firstPerson) camPitch = Math.max(-0.5, Math.min(0.5, camPitch));
+      else camPitch = Math.max(0.05, camPitch);
+      setAvatar(activeAvatarKey);
+    }
+
+    function resetPlayer() {
+      playerPos.set(0.0, 0.0, 0.55);
+      playerYaw = Math.PI;
+      groundY = 0.0;
+      jumpHeight = 0.0;
+      velY = 0.0;
+      wasAirborne = false;
+      landSquash = 0.0;
+      camYaw = 0.0;
+      camPitch = 0.22;
+    }
+
+    btnBoy.addEventListener('click', () => setAvatar('boy'));
+    btnGirl.addEventListener('click', () => setAvatar('girl'));
+    btnCam.addEventListener('click', toggleCameraMode);
+    btnReset.addEventListener('click', resetPlayer);
+    btnStyle.addEventListener('click', toggleRenderStyle);
+
+    window.addEventListener('keydown', (e) => {
+      keys.add(e.code);
+      if (e.code === 'Space') {
+        e.preventDefault();
+        if (!e.repeat) jumpQueued = true;
+      }
+      if (e.repeat) return;
+      if (e.code === 'Digit1') setAvatar('boy');
+      else if (e.code === 'Digit2') setAvatar('girl');
+      else if (e.code === 'KeyV') toggleCameraMode();
+      else if (e.code === 'KeyR') resetPlayer();
+      else if (e.code === 'KeyC') toggleRenderStyle();
+    });
+    window.addEventListener('keyup', (e) => keys.delete(e.code));
+    window.addEventListener('blur', () => keys.clear());
+
+    function shortestAngleLerp(a, b, t) {
+      let diff = ((b - a + Math.PI) % (Math.PI * 2)) - Math.PI;
+      if (diff < -Math.PI) diff += Math.PI * 2;
+      return a + diff * t;
+    }
+
+    const camRaycaster = new THREE.Raycaster();
+    const rayOrigin = new THREE.Vector3();
+    const rayDir = new THREE.Vector3();
+    const desiredCamPos = new THREE.Vector3();
+    const lookTarget = new THREE.Vector3();
+
+    // -------------------------------------------------------------------------
+    // 9. Main Frame Loop
+    // -------------------------------------------------------------------------
+    let lastTime = performance.now();
+    let screenTimer = 0;
+
+    function animate(now = performance.now()) {
+      requestAnimationFrame(animate);
+      const dt = Math.min(0.05, Math.max(0.001, (now - lastTime) / 1000));
+      lastTime = now;
+      const elapsed = now * 0.001;
+
+      // Subtle animated fire-bowl & screen canvas refresh (~20 fps)
+      const lightScale = celMode ? 0.55 : 1.0;
+      fireLight.intensity = (6.0 + Math.sin(elapsed * 9.5) * 0.65 + Math.cos(elapsed * 15.2) * 0.35) * lightScale;
+      portalLight.intensity = (6.8 + Math.sin(elapsed * 2.2) * 0.6) * lightScale;
+      screenTimer += dt;
+      if (screenTimer > 0.05) {
+        updateScreenCanvas(elapsed);
+        screenTimer = 0;
+      }
+
+      // Movement input relative to camera yaw
+      let inFwd = 0;
+      let inRight = 0;
+      if (keys.has('KeyW') || keys.has('ArrowUp')) inFwd += 1;
+      if (keys.has('KeyS') || keys.has('ArrowDown')) inFwd -= 1;
+      if (keys.has('KeyD') || keys.has('ArrowRight')) inRight += 1;
+      if (keys.has('KeyA') || keys.has('ArrowLeft')) inRight -= 1;
+
+      const fwdX = -Math.sin(camYaw);
+      const fwdZ = -Math.cos(camYaw);
+      const rightX = Math.cos(camYaw);
+      const rightZ = -Math.sin(camYaw);
+
+      let moveX = fwdX * inFwd + rightX * inRight;
+      let moveZ = fwdZ * inFwd + rightZ * inRight;
+      const moveLen = Math.hypot(moveX, moveZ);
+      const isMoving = moveLen > 0.01;
+      const isRunning = keys.has('ShiftLeft') || keys.has('ShiftRight');
+
+      if (isMoving) {
+        moveX /= moveLen;
+        moveZ /= moveLen;
+        const speed = isRunning ? 4.4 : 2.35;
+        playerPos.x += moveX * speed * dt;
+        playerPos.z += moveZ * speed * dt;
+        resolveCollisions(playerPos);
+
+        const targetYaw = Math.atan2(moveX, moveZ);
+        playerYaw = shortestAngleLerp(playerYaw, targetYaw, Math.min(1, dt * 12));
+        walkPhase += dt * (isRunning ? 12.2 : 8.2);
+      }
+
+      moveBlend += ((isMoving ? 1 : 0) - moveBlend) * Math.min(1, dt * 10);
+
+      // Smooth step-up onto stage & Jump arc
+      const targetGround = getSurfaceHeight(playerPos.x, playerPos.z);
+      groundY += (targetGround - groundY) * Math.min(1, dt * 14);
+
+      if ((keys.has('Space') || jumpQueued) && jumpHeight <= 0.001 && velY <= 0) {
+        velY = 5.4;
+        wasAirborne = true;
+      }
+      jumpQueued = false;
+      if (jumpHeight > 0 || velY > 0) {
+        jumpHeight += velY * dt;
+        velY -= 16.0 * dt;
+        if (jumpHeight <= 0) {
+          jumpHeight = 0;
+          velY = 0;
+          if (wasAirborne) {
+            wasAirborne = false;
+            landSquash = 1.0;
+          }
+        }
+      }
+      landSquash = Math.max(0, landSquash - dt * 5.8);
+
+      // Update active avatar
+      const activeAvatar = avatars[activeAvatarKey];
+      if (activeAvatar) {
+        activeAvatar.root.visible = !firstPerson;
+        activeAvatar.root.position.set(playerPos.x, groundY + jumpHeight, playerPos.z);
+        activeAvatar.root.rotation.y = playerYaw;
+        activeAvatar.applyLocomotionPose(elapsed, walkPhase, moveBlend, isRunning, jumpHeight, velY, landSquash, groundY);
+      }
+
+      // Update Zone Pill
+      zoneLabelEl.textContent = getZoneLabel(playerPos.x, playerPos.z);
+
+      // Update Camera (with wall raycast so camera never clips behind walls/ceiling)
+      if (firstPerson) {
+        const eyeY = groundY + jumpHeight + 1.56;
+        camera.position.set(playerPos.x, eyeY, playerPos.z);
+        lookTarget.set(
+          playerPos.x - Math.sin(camYaw) * Math.cos(camPitch),
+          eyeY - Math.sin(camPitch),
+          playerPos.z - Math.cos(camYaw) * Math.cos(camPitch)
+        );
+        camera.lookAt(lookTarget);
+      } else {
+        const focusY = groundY + jumpHeight + 1.32;
+        lookTarget.set(playerPos.x, focusY, playerPos.z);
+        const horiz = camDist * Math.cos(camPitch);
+        desiredCamPos.set(
+          playerPos.x + Math.sin(camYaw) * horiz,
+          focusY + Math.sin(camPitch) * camDist,
+          playerPos.z + Math.cos(camYaw) * horiz
+        );
+
+        if (cameraWallMeshes.length > 0) {
+          rayOrigin.set(playerPos.x, focusY, playerPos.z);
+          rayDir.subVectors(desiredCamPos, rayOrigin);
+          const maxD = rayDir.length();
+          if (maxD > 0.05) {
+            rayDir.divideScalar(maxD);
+            camRaycaster.set(rayOrigin, rayDir);
+            camRaycaster.far = maxD;
+            const hits = camRaycaster.intersectObjects(cameraWallMeshes, false);
+            if (hits.length > 0) {
+              const safeD = Math.max(0.55, hits[0].distance - 0.22);
+              desiredCamPos.copy(rayOrigin).addScaledVector(rayDir, safeD);
+            }
+          }
+        }
+
+        camera.position.copy(desiredCamPos);
+        camera.lookAt(lookTarget);
+      }
+
+      if (!celMode) {
+        renderer.setRenderTarget(null);
+        renderer.render(scene, camera);
+      } else {
+        renderer.setRenderTarget(colorRT);
+        renderer.render(scene, camera);
+
+        for (const m of gbufHiddenMeshes) m.visible = false;
+        const prevBg = scene.background;
+        scene.background = null;
+        scene.overrideMaterial = normalOverrideMat;
+
+        renderer.getClearColor(savedClearColor);
+        const prevClearAlpha = renderer.getClearAlpha();
+        renderer.setClearColor(0x8080ff, 0.0);
+        renderer.setRenderTarget(gbufRT);
+        renderer.clear();
+        renderer.render(scene, camera);
+
+        scene.overrideMaterial = null;
+        scene.background = prevBg;
+        renderer.setClearColor(savedClearColor, prevClearAlpha);
+        for (const m of gbufHiddenMeshes) m.visible = true;
+
+        renderer.setRenderTarget(null);
+        renderer.render(outlineScene, outlineCamera);
+      }
+    }
+
+    requestAnimationFrame(animate);
+
+    window.addEventListener('resize', () => {
+      camera.aspect = window.innerWidth / window.innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(window.innerWidth, window.innerHeight);
+
+      renderer.getDrawingBufferSize(drawSize);
+      const w = Math.max(1, drawSize.x);
+      const h = Math.max(1, drawSize.y);
+      colorRT.setSize(w, h);
+      gbufRT.setSize(w, h);
+      outlineMat.uniforms.uResolution.value.set(w, h);
+      outlineMat.uniforms.uOutlinePx.value = Math.max(1.0, Math.min(window.devicePixelRatio, 2) * 0.95);
+    });
+  </script>
+</body>
+</html>

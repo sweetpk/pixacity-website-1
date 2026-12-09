@@ -1,0 +1,216 @@
+import React from 'react';
+import { useDeviceProfile } from './hooks/useDeviceProfile.js';
+import { useRoomSession } from './hooks/useRoomSession.js';
+import { LandingView } from './components/lobby/LandingView.jsx';
+import { PreJoinLobby } from './components/lobby/PreJoinLobby.jsx';
+import { TopBar } from './components/hud/TopBar.jsx';
+import { MobileControls } from './components/hud/MobileControls.jsx';
+import { InteractionPrompt } from './components/hud/InteractionPrompt.jsx';
+import { PresentationBanner } from './components/hud/PresentationBanner.jsx';
+import { GameMenuModal } from './components/hud/GameMenuModal.jsx';
+import { ToastStack } from './components/hud/ToastStack.jsx';
+import { LoadingScreen } from './components/common/LoadingScreen.jsx';
+import { ErrorState } from './components/common/ErrorState.jsx';
+import { MobileOrientationGate } from './components/common/MobileOrientationGate.jsx';
+
+export default function App() {
+  const device = useDeviceProfile();
+  const session = useRoomSession(device);
+
+  const renderMainContent = () => {
+    if (session.errorState) {
+      return (
+        <ErrorState
+          title={session.errorState.title}
+          message={session.errorState.message}
+          onBack={() => {
+            session.setErrorState(null);
+            const url = new URL(window.location.href);
+            url.searchParams.delete('room');
+            window.history.replaceState({}, '', url.toString());
+            session.setPhase('landing');
+          }}
+        />
+      );
+    }
+
+    if (session.phase === 'landing') {
+      return (
+        <LandingView
+          onStartCreate={() => {
+            session.setLobbyError('');
+            session.setPhase('lobby_create');
+          }}
+          onStartJoin={(code) => {
+            session.setLobbyError('');
+            session.setTargetRoomId(code);
+            session.setPhase('lobby_join');
+          }}
+        />
+      );
+    }
+
+    if (session.phase === 'lobby_create' || session.phase === 'lobby_join') {
+      const isCreate = session.phase === 'lobby_create';
+      return (
+        <PreJoinLobby
+          mode={isCreate ? 'create' : 'join'}
+          roomId={session.targetRoomId}
+          voiceEngine={session.voiceEngine}
+          initialError={session.lobbyError}
+          onBack={() => {
+            const url = new URL(window.location.href);
+            url.searchParams.delete('room');
+            window.history.replaceState({}, '', url.toString());
+            session.setPhase('landing');
+          }}
+          onEnterRoom={(profile) =>
+            session.enterSession(isCreate ? 'create' : 'join', session.targetRoomId, profile)
+          }
+        />
+      );
+    }
+
+    const { roomState } = session;
+    const isLocalPresenter =
+      Boolean(roomState.presenterId) && roomState.presenterId === roomState.localPeerId;
+    const canShareScreen =
+      !device.isMobileDevice &&
+      !device.isTouchDevice &&
+      (roomState.roomSettings.allowScreenShare || roomState.isHost);
+
+    return (
+      <div className="relative w-full h-full overflow-hidden bg-[#0d7ef0]">
+        {/* 3D WebGL Canvas Mount */}
+        <div ref={session.canvasContainerRef} className="absolute inset-0 w-full h-full" />
+
+        {session.loading && (
+          <LoadingScreen
+            progress={session.loadingState.pct}
+            status={session.loadingState.text}
+          />
+        )}
+
+        {!session.loading && (
+          <>
+            <TopBar
+              roomId={roomState.roomId}
+              participantCount={roomState.participants.length}
+              isLocked={roomState.roomSettings.locked}
+              micEnabled={session.micEnabled}
+              mutedByHost={roomState.localMutedByHost}
+              isSpeaking={session.isSpeaking}
+              voiceMode={roomState.roomSettings.voiceMode || 'proximity'}
+              isMobile={device.isMobileLayout}
+              onToggleMic={session.toggleMic}
+              onOpenMenu={session.openMenu}
+            />
+
+            <PresentationBanner
+              presenterName={roomState.presenterName}
+              isLocalPresenter={isLocalPresenter}
+              isHost={roomState.isHost}
+              onStopSharing={() => {
+                if (isLocalPresenter) {
+                  session.toggleScreenShare(false);
+                } else {
+                  session.controllerRef.current?.stopPresenterAsHost();
+                }
+              }}
+            />
+
+            <ToastStack toasts={session.toasts} />
+
+            {/* Desktop subtle unlocked cursor prompt */}
+            {!device.isMobileLayout && !session.isPointerLocked && !session.menuOpen && (
+              <div className="pointer-events-none fixed top-14 left-1/2 -translate-x-1/2 z-20">
+                <div className="pix-hud-pill rounded-full px-3.5 py-1 text-[11px] font-extrabold text-[#111111]">
+                  Click anywhere to lock cursor &amp; look · <strong>ESC</strong> Menu ·{' '}
+                  <strong>M / V</strong> Mic
+                </div>
+              </div>
+            )}
+
+            {!device.isMobileLayout && !session.menuOpen && (
+              <InteractionPrompt
+                nearestSeat={session.nearestSeat}
+                nearPodium={session.nearPodium}
+                isLocalPresenter={isLocalPresenter}
+                canShareScreen={canShareScreen}
+                seatedSeat={session.seatedSeat}
+                presentationFreeLook={session.presentationFreeLook}
+                isMobile={false}
+                onSit={session.sitNearest}
+                onStand={session.standUp}
+                onShareAtPodium={() => session.toggleScreenShare(true)}
+                onToggleFreeLook={session.togglePresentationFreeLook}
+              />
+            )}
+
+            {device.isMobileLayout && !session.menuOpen && (
+              <MobileControls
+                isLandscape={device.isLandscape}
+                nearestSeat={session.nearestSeat}
+                seatedSeat={session.seatedSeat}
+                presentationFreeLook={session.presentationFreeLook}
+                onJoystickChange={(x, y) => session.engineRef.current?.setJoystick(x, y)}
+                onCameraDrag={(dx, dy) => session.engineRef.current?.rotateCamera(dx, dy)}
+                onJump={() => session.engineRef.current?.triggerJump()}
+                onSit={session.sitNearest}
+                onStand={session.standUp}
+                onToggleFreeLook={session.togglePresentationFreeLook}
+              />
+            )}
+
+            <GameMenuModal
+              isOpen={session.menuOpen}
+              device={device}
+              roomState={roomState}
+              micEnabled={session.micEnabled}
+              speakerMuted={session.speakerMuted}
+              masterVolume={session.masterVolume}
+              voiceEngine={session.voiceEngine}
+              quality={session.quality}
+              sensitivity={session.sensitivity}
+              onResume={session.resumeGameplay}
+              onToggleMic={session.toggleMic}
+              onToggleSpeaker={session.toggleSpeaker}
+              onToggleVoiceMode={session.toggleVoiceMode}
+              onStopPresenter={() => {
+                if (isLocalPresenter) {
+                  session.toggleScreenShare(false);
+                } else {
+                  session.controllerRef.current?.stopPresenterAsHost();
+                }
+              }}
+              onMasterVolumeChange={session.changeMasterVolume}
+              onMicDeviceChange={session.switchMicDevice}
+              onSpeakerDeviceChange={session.switchSpeakerDevice}
+              onQualityChange={session.setQuality}
+              onSensitivityChange={session.setSensitivity}
+              onToggleLock={(locked) =>
+                session.controllerRef.current?.setRoomSettings({ locked })
+              }
+              onToggleAllowScreenShare={(allowScreenShare) =>
+                session.controllerRef.current?.setRoomSettings({ allowScreenShare })
+              }
+              onMutePeer={(pid, muted) =>
+                session.controllerRef.current?.mutePeerAsHost(pid, muted)
+              }
+              onKickPeer={(pid) => session.controllerRef.current?.kickPeerAsHost(pid)}
+              onLeaveRoom={session.leaveRoom}
+              onCloseRoom={session.closeRoom}
+            />
+          </>
+        )}
+      </div>
+    );
+  };
+
+  return (
+    <>
+      {renderMainContent()}
+      <MobileOrientationGate device={device} />
+    </>
+  );
+}

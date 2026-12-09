@@ -1,0 +1,154 @@
+import * as THREE from 'three';
+import { SCREEN_CONFIG } from '../../config/hangoutSpaceConfig.js';
+
+export class ScreenDisplayManager {
+  constructor(isLowPower = false) {
+    this.width = isLowPower ? 960 : 1280;
+    this.height = isLowPower ? 540 : 720;
+
+    this.canvas = document.createElement('canvas');
+    this.canvas.width = this.width;
+    this.canvas.height = this.height;
+    this.ctx = this.canvas.getContext('2d');
+
+    this.texture = new THREE.CanvasTexture(this.canvas);
+    this.texture.flipY = false;
+    this.texture.colorSpace = THREE.SRGBColorSpace;
+    this.texture.minFilter = THREE.LinearFilter;
+    this.texture.magFilter = THREE.LinearFilter;
+    this.texture.generateMipmaps = false;
+
+    this.material = new THREE.MeshBasicMaterial({
+      map: this.texture,
+      toneMapped: false,
+    });
+
+    this.screenMesh = null;
+    this.videoEl = document.createElement('video');
+    this.videoEl.muted = true;
+    this.videoEl.playsInline = true;
+    this.videoEl.autoplay = true;
+
+    this.activeStream = null;
+    this.presenterName = '';
+    this.lastIdleDraw = 0;
+    this.lastVideoDraw = 0;
+
+    this._drawIdleScreen(0);
+  }
+
+  attachToEnvironment(envRoot) {
+    let found = null;
+    envRoot.traverse((obj) => {
+      if (obj.isMesh && (obj.name === SCREEN_CONFIG.meshName || obj.name.startsWith(SCREEN_CONFIG.meshName))) {
+        found = obj;
+      }
+    });
+
+    if (found) {
+      this.screenMesh = found;
+      found.material = this.material;
+    }
+  }
+
+  setStream(stream, presenterName = '') {
+    this.presenterName = presenterName || '';
+
+    if (!stream) {
+      this.activeStream = null;
+      this.videoEl.srcObject = null;
+      this._drawIdleScreen(performance.now() * 0.001);
+      return;
+    }
+
+    this.activeStream = stream;
+    this.videoEl.srcObject = stream;
+    this.videoEl.play().catch(() => {});
+  }
+
+  _drawIdleScreen(elapsed) {
+    const ctx = this.ctx;
+    const w = this.width;
+    const h = this.height;
+
+    const grad = ctx.createLinearGradient(0, 0, w, h);
+    grad.addColorStop(0, '#191430');
+    grad.addColorStop(0.55, '#35224c');
+    grad.addColorStop(1, '#c86446');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, w, h);
+
+    // Subtle glowing sun halo
+    const sunGrad = ctx.createRadialGradient(w * 0.5, h * 0.44, 15, w * 0.5, h * 0.44, w * 0.34);
+    sunGrad.addColorStop(0, 'rgba(255, 209, 102, 0.34)');
+    sunGrad.addColorStop(0.5, 'rgba(242, 140, 82, 0.14)');
+    sunGrad.addColorStop(1, 'rgba(242, 140, 82, 0)');
+    ctx.fillStyle = sunGrad;
+    ctx.fillRect(0, 0, w, h);
+
+    // Subtle animated wave horizon
+    ctx.beginPath();
+    ctx.moveTo(0, h);
+    for (let x = 0; x <= w; x += 24) {
+      const y = h * 0.72 + Math.sin(x * 0.008 + elapsed * 1.1) * 16;
+      ctx.lineTo(x, y);
+    }
+    ctx.lineTo(w, h);
+    ctx.closePath();
+    ctx.fillStyle = 'rgba(20, 15, 32, 0.45)';
+    ctx.fill();
+
+    // Title
+    ctx.fillStyle = '#fdf8f2';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.font = `800 ${Math.round(w * 0.056)}px Outfit, Inter, sans-serif`;
+    ctx.fillText('PIXACITY HANGOUT', w / 2, h * 0.42);
+
+    ctx.fillStyle = 'rgba(255, 224, 188, 0.85)';
+    ctx.font = `600 ${Math.round(w * 0.023)}px Inter, sans-serif`;
+    ctx.fillText('Sit on the couch or share your screen to present together', w / 2, h * 0.54);
+
+    this.texture.needsUpdate = true;
+  }
+
+  update(nowMs) {
+    if (this.activeStream && this.videoEl.readyState >= 2 && this.videoEl.videoWidth > 0) {
+      // Cap screen-share canvas upload around 30fps for smooth battery & GPU behavior
+      if (nowMs - this.lastVideoDraw < 32) return;
+      this.lastVideoDraw = nowMs;
+
+      const ctx = this.ctx;
+      const w = this.width;
+      const h = this.height;
+      const vw = this.videoEl.videoWidth;
+      const vh = this.videoEl.videoHeight;
+
+      ctx.fillStyle = '#0c0a12';
+      ctx.fillRect(0, 0, w, h);
+
+      // Preserve exact aspect ratio (letterbox / pillarbox)
+      const scale = Math.min(w / vw, h / vh);
+      const drawW = vw * scale;
+      const drawH = vh * scale;
+      const dx = (w - drawW) * 0.5;
+      const dy = (h - drawH) * 0.5;
+
+      ctx.drawImage(this.videoEl, dx, dy, drawW, drawH);
+      this.texture.needsUpdate = true;
+      return;
+    }
+
+    if (nowMs - this.lastIdleDraw > 90) {
+      this.lastIdleDraw = nowMs;
+      this._drawIdleScreen(nowMs * 0.001);
+    }
+  }
+
+  dispose() {
+    this.activeStream = null;
+    this.videoEl.srcObject = null;
+    this.texture.dispose();
+    this.material.dispose();
+  }
+}

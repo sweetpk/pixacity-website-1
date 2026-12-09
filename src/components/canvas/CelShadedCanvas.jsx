@@ -102,7 +102,7 @@ export default function CelShadedCanvas() {
     };
 
     const onPointerMove = (e) => {
-      if (prefersReducedMotion) return;
+      if (prefersReducedMotion || e.pointerType === 'touch') return;
       const rect = container.getBoundingClientRect();
       const w = rect.width || window.innerWidth;
       const h = rect.height || window.innerHeight;
@@ -244,10 +244,15 @@ export default function CelShadedCanvas() {
 
     // --- 5. Responsive Resize (Desktop, Tablet, Mobile Portrait & Landscape) ---
     let lastAspect = initialW / initialH;
+    let lastW = 0;
+    let lastH = 0;
     const handleResize = () => {
       if (!container) return;
       const w = Math.max(1, container.clientWidth);
       const h = Math.max(1, container.clientHeight);
+      if (w === lastW && h === lastH) return;
+      lastW = w;
+      lastH = h;
       const aspect = w / h;
 
       camera.aspect = aspect;
