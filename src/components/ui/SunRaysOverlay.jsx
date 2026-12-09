@@ -4,7 +4,7 @@
  * ROLE: Atmospheric Diagonal Sunbeam CSS Overlay Component
  * ============================================================================
  * Renders soft conic-gradient diagonal sunbeams originating from the upper-right
- * sun position over the sky backdrop.
+ * sun position over the hero sky backdrop.
  * ============================================================================
  */
 

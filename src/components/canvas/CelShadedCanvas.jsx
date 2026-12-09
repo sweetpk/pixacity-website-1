@@ -3,10 +3,11 @@
  * FILE: src/components/canvas/CelShadedCanvas.jsx
  * ROLE: Interactive 3D WebGL Scene Orchestrator
  * ============================================================================
- * Mounts the full-screen Three.js WebGL renderer, assembles the modular 3D
- * entities (Logo, Sun, Clouds, Particles) from `src/three/`, handles pointer
- * drag/click/parallax interactions, runs the animation loop, and adapts
- * camera framing across desktop, tablet, and mobile viewports.
+ * Mounts the Three.js WebGL renderer inside the hero sky, assembles the
+ * modular 3D entities (Logo, Sun, Clouds, Particles) from `src/three/`,
+ * handles non-touch orbit drag / click bounce / pointer parallax, pauses when
+ * scrolled off-screen, respects `prefers-reduced-motion`, and degrades safely
+ * to the CSS sky backdrop if WebGL initialization fails.
  * ============================================================================
  */
 
@@ -27,31 +28,36 @@ export default function CelShadedCanvas() {
     const container = containerRef.current;
     if (!container) return;
 
+    let renderer;
+    try {
+      renderer = new THREE.WebGLRenderer({
+        antialias: true,
+        alpha: true,
+        powerPreference: 'high-performance'
+      });
+    } catch {
+      return undefined;
+    }
+
     // --- 1. Scene, Camera & WebGL Renderer Setup ---
     const scene = new THREE.Scene();
     scene.background = null;
 
-    const camera = new THREE.PerspectiveCamera(
-      40,
-      container.clientWidth / container.clientHeight,
-      0.1,
-      200
-    );
-    // Start slightly further back for a subtle cinematic ease-in
+    const initialW = Math.max(1, container.clientWidth);
+    const initialH = Math.max(1, container.clientHeight);
+    const camera = new THREE.PerspectiveCamera(40, initialW / initialH, 0.1, 200);
     camera.position.set(0, 0.25, 17.5);
 
-    const renderer = new THREE.WebGLRenderer({
-      antialias: true,
-      alpha: true,
-      powerPreference: 'high-performance'
-    });
-    renderer.setSize(container.clientWidth, container.clientHeight);
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    renderer.setSize(initialW, initialH);
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     renderer.toneMapping = THREE.NoToneMapping;
+    renderer.domElement.style.display = 'block';
+    renderer.domElement.style.width = '100%';
+    renderer.domElement.style.height = '100%';
     container.appendChild(renderer.domElement);
 
     const resolutionUniform = {
-      value: new THREE.Vector2(container.clientWidth, container.clientHeight)
+      value: new THREE.Vector2(initialW, initialH)
     };
 
     // --- 2. Assemble Modular 3D Scene Entities ---
@@ -62,15 +68,16 @@ export default function CelShadedCanvas() {
 
     // Responsive layout state updated in handleResize
     let targetCamZ = 14.5;
-    let baseLogoScale = 1.06;
-    let baseLogoY = 0.35;
+    let baseLogoScale = 0.88;
+    let baseLogoY = 1.45;
 
-    // --- 3. Pointer Parallax, Drag Orbit & Gentle Click Spring ---
+    // --- 3. Pointer Parallax, Non-Touch Drag Orbit & Tap/Click Spring ---
     let pointerX = 0;
     let pointerY = 0;
     let smoothPX = 0;
     let smoothPY = 0;
     let isDragging = false;
+    let activePointerId = null;
     let dragRotY = 0;
     let dragRotX = 0;
     let prevX = 0;
@@ -78,13 +85,31 @@ export default function CelShadedCanvas() {
     let dragDist = 0;
     let bounceT = 1.0;
 
-    const onPointerMove = (e) => {
-      const w = container.clientWidth || window.innerWidth;
-      const h = container.clientHeight || window.innerHeight;
-      pointerX = (e.clientX / w) * 2 - 1;
-      pointerY = -(e.clientY / h) * 2 + 1;
+    const motionQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
+    let prefersReducedMotion = motionQuery.matches;
+    let isInViewport = true;
+    let animId = null;
+    let isMounted = true;
 
-      if (isDragging) {
+    const renderStaticFrame = () => {
+      camera.position.set(0, 0.2, targetCamZ);
+      camera.lookAt(0, 0.2, 0);
+      logoGroup.rotation.set(0.06, -0.22, 0);
+      logoGroup.position.y = baseLogoY;
+      logoGroup.scale.setScalar(baseLogoScale);
+      sunHaloRing.scale.set(1, 1, 1);
+      renderer.render(scene, camera);
+    };
+
+    const onPointerMove = (e) => {
+      if (prefersReducedMotion) return;
+      const rect = container.getBoundingClientRect();
+      const w = rect.width || window.innerWidth;
+      const h = rect.height || window.innerHeight;
+      pointerX = ((e.clientX - rect.left) / w) * 2 - 1;
+      pointerY = -((e.clientY - rect.top) / h) * 2 + 1;
+
+      if (isDragging && e.pointerId === activePointerId) {
         const dx = e.clientX - prevX;
         const dy = e.clientY - prevY;
         dragDist += Math.abs(dx) + Math.abs(dy);
@@ -97,60 +122,70 @@ export default function CelShadedCanvas() {
     };
 
     const onPointerDown = (e) => {
-      isDragging = true;
+      if (prefersReducedMotion) return;
+      activePointerId = e.pointerId;
       dragDist = 0;
       prevX = e.clientX;
       prevY = e.clientY;
+      // Preserve native vertical page scrolling on touch devices
+      isDragging = e.pointerType !== 'touch';
     };
 
-    const onPointerUp = () => {
-      if (isDragging && dragDist < 6) {
-        // Gentle refined click bounce
+    const onPointerUp = (e) => {
+      if (e.pointerId !== activePointerId) return;
+      if (!prefersReducedMotion && dragDist < 6) {
         bounceT = 0.0;
       }
       isDragging = false;
+      activePointerId = null;
     };
 
     window.addEventListener('pointermove', onPointerMove);
     container.addEventListener('pointerdown', onPointerDown);
     window.addEventListener('pointerup', onPointerUp);
+    window.addEventListener('pointercancel', onPointerUp);
 
-    // --- 4. Cinematic Animation Loop ---
+    // --- 4. Animation Loop (Paused Off-Screen or Under Reduced Motion) ---
     const clock = new THREE.Clock();
-    let animId;
+
+    const stopLoop = () => {
+      if (animId !== null) {
+        cancelAnimationFrame(animId);
+        animId = null;
+      }
+    };
 
     const animate = () => {
+      if (!isMounted || prefersReducedMotion || !isInViewport) {
+        animId = null;
+        return;
+      }
+
       animId = requestAnimationFrame(animate);
       const dt = Math.min(clock.getDelta(), 0.05);
       const t = clock.getElapsedTime();
 
-      // Smooth camera entrance toward responsive targetCamZ
       camera.position.z += (targetCamZ - camera.position.z) * 0.045;
 
-      // Smooth pointer inertia
       smoothPX += (pointerX - smoothPX) * 0.05;
       smoothPY += (pointerY - smoothPY) * 0.05;
 
-      // Subtle camera parallax
       camera.position.x = smoothPX * 0.45;
       camera.position.y = 0.2 + smoothPY * 0.25;
       camera.lookAt(0, 0.2, 0);
 
-      // Gentle return of drag rotation when released
       if (!isDragging) {
         dragRotY *= 0.94;
         dragRotX *= 0.94;
       }
 
-      // Heroic 3/4 resting tilt + smooth mouse tracking + calm levitation
       const targetY = -0.22 + smoothPX * 0.26 + dragRotY + Math.sin(t * 0.65) * 0.06;
       const targetX = 0.06 - smoothPY * 0.16 + dragRotX;
 
       logoGroup.rotation.y += (targetY - logoGroup.rotation.y) * 0.07;
       logoGroup.rotation.x += (targetX - logoGroup.rotation.x) * 0.07;
-      logoGroup.position.y = baseLogoY + Math.sin(t * 1.45) * 0.13;
+      logoGroup.position.y = baseLogoY + Math.sin(t * 1.45) * 0.11;
 
-      // Subtle squash & stretch spring on click
       if (bounceT < 1.0) {
         bounceT = Math.min(1.0, bounceT + dt * 1.8);
         const decay = Math.exp(-bounceT * 5.0);
@@ -161,9 +196,10 @@ export default function CelShadedCanvas() {
           baseLogoScale * (1 - s),
           baseLogoScale * (1 + s * 0.7)
         );
+      } else {
+        logoGroup.scale.setScalar(baseLogoScale);
       }
 
-      // Seamless frustum-aware drifting cel clouds
       clouds.forEach((c) => {
         const hw = getHalfWidthAtZ(camera, c.z) * 1.32;
         c.mesh.position.x += c.speed * dt;
@@ -174,18 +210,15 @@ export default function CelShadedCanvas() {
         }
       });
 
-      // Gentle sun halo pulse
       const haloScale = 1 + Math.sin(t * 1.1) * 0.045;
       sunHaloRing.scale.set(haloScale, haloScale, 1);
 
-      // Sparkles float & spin softly
       sparkles.forEach((sp) => {
         sp.mesh.position.y = sp.baseY + Math.sin(t * 1.3 + sp.phase) * 0.14;
         sp.mesh.rotation.y = t * 0.55 + sp.phase;
         sp.mesh.rotation.z = Math.sin(t * 0.7 + sp.phase) * 0.12;
       });
 
-      // Drift golden sunlit motes gently upward & across
       const posArr = moteGeo.attributes.position.array;
       for (let i = 0; i < moteCount; i++) {
         posArr[i * 3] += 0.004;
@@ -197,13 +230,23 @@ export default function CelShadedCanvas() {
       renderer.render(scene, camera);
     };
 
-    animate();
+    const startLoop = () => {
+      if (prefersReducedMotion) {
+        stopLoop();
+        renderStaticFrame();
+        return;
+      }
+      if (isInViewport && animId === null) {
+        clock.getDelta();
+        animate();
+      }
+    };
 
     // --- 5. Responsive Resize (Desktop, Tablet, Mobile Portrait & Landscape) ---
-    let lastAspect = container.clientWidth / Math.max(1, container.clientHeight);
+    let lastAspect = initialW / initialH;
     const handleResize = () => {
       if (!container) return;
-      const w = container.clientWidth;
+      const w = Math.max(1, container.clientWidth);
       const h = Math.max(1, container.clientHeight);
       const aspect = w / h;
 
@@ -212,29 +255,27 @@ export default function CelShadedCanvas() {
       renderer.setSize(w, h);
       resolutionUniform.value.set(w, h);
 
-      // Responsive camera distance, logo scale & vertical offset
-      targetCamZ = aspect < 0.85 ? 14.5 + (0.85 - aspect) * 7.5 : h < 500 ? 15.8 : 14.5;
-      baseLogoScale = h < 500 ? 0.72 : aspect < 0.7 ? 0.88 : aspect < 1.0 ? 0.96 : 1.06;
-      baseLogoY = h < 500 ? 0.52 : aspect < 0.7 ? 0.42 : 0.35;
+      // Keep the 3D emblem framed in the upper-middle sky above the hero card
+      const isShortLandscape = h < 540;
+      targetCamZ = aspect < 0.85 ? 14.5 + (0.85 - aspect) * 7.5 : isShortLandscape ? 16.0 : 14.5;
+      baseLogoScale = isShortLandscape ? 0.56 : aspect < 0.65 ? 0.78 : aspect < 1.0 ? 0.86 : 0.9;
+      baseLogoY = isShortLandscape ? 1.45 : aspect < 0.65 ? 1.68 : 1.42;
       logoGroup.scale.setScalar(baseLogoScale);
 
-      // Keep sun visibly framed in upper-right sky across narrow mobile & wide desktop
       const sunHW = getHalfWidthAtZ(camera, -19, targetCamZ);
       sunGroup.position.set(
         Math.min(8.4, sunHW * 0.54),
-        h < 500 ? 4.3 : aspect < 0.7 ? 5.6 : 5.1,
+        isShortLandscape ? 4.4 : aspect < 0.7 ? 5.6 : 5.1,
         -19
       );
       sunGroup.scale.setScalar(aspect < 0.7 ? 0.85 : 1.0);
 
-      // Keep sparkles framed comfortably around the logo
       sparkles.forEach((sp) => {
         const spHW = getHalfWidthAtZ(camera, sp.z, targetCamZ);
         sp.mesh.position.x =
           Math.sign(sp.nx) * Math.min(Math.abs(sp.maxX), spHW * Math.abs(sp.nx));
       });
 
-      // Scale cloud puffs proportionally on narrow portrait viewports and re-spread on big aspect shifts
       const cloudScaleMult = aspect < 0.65 ? 0.72 : aspect < 0.95 ? 0.86 : 1.0;
       const aspectChangedSignificantly = Math.abs(aspect - lastAspect) > 0.15;
       clouds.forEach((c) => {
@@ -245,19 +286,57 @@ export default function CelShadedCanvas() {
         }
       });
       lastAspect = aspect;
+
+      if (prefersReducedMotion) {
+        renderStaticFrame();
+      }
     };
 
     handleResize();
-    // Snap initial camera Z slightly further back from targetCamZ for smooth entrance
-    camera.position.z = targetCamZ + 2.8;
+    camera.position.z = prefersReducedMotion ? targetCamZ : targetCamZ + 2.6;
+    startLoop();
+
+    const onMotionChange = (e) => {
+      prefersReducedMotion = e.matches;
+      startLoop();
+    };
+    motionQuery.addEventListener('change', onMotionChange);
+
+    let observer;
+    if (typeof IntersectionObserver !== 'undefined') {
+      observer = new IntersectionObserver(
+        (entries) => {
+          const entry = entries[0];
+          isInViewport = entry ? entry.isIntersecting : true;
+          if (isInViewport) {
+            startLoop();
+          } else {
+            stopLoop();
+          }
+        },
+        { threshold: 0.05 }
+      );
+      observer.observe(container);
+    }
+
+    let resizeObserver;
+    if (typeof ResizeObserver !== 'undefined') {
+      resizeObserver = new ResizeObserver(handleResize);
+      resizeObserver.observe(container);
+    }
     window.addEventListener('resize', handleResize);
 
     return () => {
-      cancelAnimationFrame(animId);
+      isMounted = false;
+      stopLoop();
+      if (observer) observer.disconnect();
+      if (resizeObserver) resizeObserver.disconnect();
+      motionQuery.removeEventListener('change', onMotionChange);
       window.removeEventListener('resize', handleResize);
       window.removeEventListener('pointermove', onPointerMove);
       container.removeEventListener('pointerdown', onPointerDown);
       window.removeEventListener('pointerup', onPointerUp);
+      window.removeEventListener('pointercancel', onPointerUp);
       if (renderer.domElement && container.contains(renderer.domElement)) {
         container.removeChild(renderer.domElement);
       }
@@ -268,7 +347,8 @@ export default function CelShadedCanvas() {
   return (
     <div
       ref={containerRef}
-      className="fixed inset-0 w-full h-full cursor-grab active:cursor-grabbing z-0 touch-none"
+      aria-hidden="true"
+      className="absolute inset-0 w-full h-full z-0 touch-pan-y cursor-grab active:cursor-grabbing"
     />
   );
 }

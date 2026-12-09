@@ -1,7 +1,7 @@
 {
   "name": "pixacity-website-1",
   "version": "1.0.0",
-  "description": "Pixacity — Minimalist Cel-Shaded 3D Returning Soon Page",
+  "description": "Pixacity — Browser-Based 3D Social Hangout & Multiplayer Games",
   "type": "module",
   "scripts": {
     "dev": "vite",

@@ -5,4 +5,4 @@
  * ============================================================================
  */
 
-export { default as ReturningSoonPage } from './ReturningSoonPage';
+export { default as HomePage } from './HomePage';

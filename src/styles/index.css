@@ -1,31 +1,65 @@
 /**
  * ============================================================================
  * FILE: src/styles/index.css
- * ROLE: Global Stylesheet, Tailwind CSS Entry & Atmospheric Sky Classes
+ * ROLE: Global Stylesheet, Tailwind CSS Entry & Cel-Shaded Design Tokens
  * ============================================================================
  * Sections:
- *   1. Base Reset & Typography
+ *   1. Base Reset, Typography & Accessibility
  *   2. Sky Backdrop & Sunbeam Gradients
- *   3. Keyframe UI Animations
+ *   3. Cel-Shaded Card, Button & Focus Utilities
+ *   4. Keyframe UI Animations & Reduced Motion
  * ============================================================================
  */
 
 @import "tailwindcss";
 
-/* --- 1. Base Reset & Typography --- */
+/* --- 1. Base Reset, Typography & Accessibility --- */
 @layer base {
+  @media (prefers-reduced-motion: no-preference) {
+    html {
+      scroll-behavior: smooth;
+    }
+  }
+
   html,
   body,
   #root {
     width: 100%;
-    height: 100%;
-    height: 100dvh;
+    min-height: 100dvh;
     margin: 0;
     padding: 0;
-    overflow: hidden;
-    overscroll-behavior: none;
+    overflow-x: clip;
+    background-color: #0d7ef0;
+    color: #111111;
     font-family: 'Plus Jakarta Sans', 'Outfit', sans-serif;
+    -webkit-font-smoothing: antialiased;
   }
+
+  :focus-visible {
+    outline: 3px solid #0662d1;
+    outline-offset: 3px;
+  }
+}
+
+.skip-link {
+  position: fixed;
+  top: -100px;
+  left: 1rem;
+  z-index: 100;
+  padding: 0.65rem 1.1rem;
+  border-radius: 9999px;
+  background-color: #ffd500;
+  color: #111111;
+  font-weight: 800;
+  font-size: 0.875rem;
+  border: 2.5px solid #111111;
+  box-shadow: 4px 4px 0 #111111;
+  text-decoration: none;
+  transition: top 0.15s ease;
+}
+
+.skip-link:focus {
+  top: 1rem;
 }
 
 /* --- 2. Sky Backdrop & Sunbeam Gradients --- */
@@ -47,9 +81,21 @@
     );
 }
 
-/* Luminous diagonal cinematic sun rays */
+.page-sky-backdrop {
+  background:
+    linear-gradient(
+      180deg,
+      #0662d1 0%,
+      #0d7ef0 26%,
+      #2a9aff 56%,
+      #74c7ff 84%,
+      #bce5ff 100%
+    );
+}
+
+/* Luminous diagonal cinematic sun rays anchored inside the hero */
 .sun-rays {
-  position: fixed;
+  position: absolute;
   inset: 0;
   pointer-events: none;
   background: conic-gradient(
@@ -65,14 +111,61 @@
     transparent 72deg,
     transparent 360deg
   );
-  -webkit-mask-image: radial-gradient(circle at 73% 27%, rgba(0, 0, 0, 1) 0%, rgba(0, 0, 0, 0.75) 38%, rgba(0, 0, 0, 0) 80%);
-  mask-image: radial-gradient(circle at 73% 27%, rgba(0, 0, 0, 1) 0%, rgba(0, 0, 0, 0.75) 38%, rgba(0, 0, 0, 0) 80%);
+  -webkit-mask-image: radial-gradient(
+    circle at 73% 27%,
+    rgba(0, 0, 0, 1) 0%,
+    rgba(0, 0, 0, 0.75) 38%,
+    rgba(0, 0, 0, 0) 80%
+  );
+  mask-image: radial-gradient(
+    circle at 73% 27%,
+    rgba(0, 0, 0, 1) 0%,
+    rgba(0, 0, 0, 0.75) 38%,
+    rgba(0, 0, 0, 0) 80%
+  );
   filter: blur(6px);
   z-index: 1;
 }
 
-/* --- 3. Keyframe UI Animations --- */
-@keyframes pillFadeUp {
+/* --- 3. Cel-Shaded Card & Button Utilities --- */
+.cel-card {
+  border: 2.5px solid #111111;
+  box-shadow: 5px 5px 0 #111111;
+}
+
+.cel-btn {
+  border: 2.5px solid #111111;
+  box-shadow: 4px 4px 0 #111111;
+  transition: transform 0.15s cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 0.15s cubic-bezier(0.22, 1, 0.36, 1),
+    background-color 0.15s ease;
+}
+
+.cel-btn:hover {
+  transform: translate(-1px, -1px);
+  box-shadow: 5px 5px 0 #111111;
+}
+
+.cel-btn:active {
+  transform: translate(3px, 3px);
+  box-shadow: 1px 1px 0 #111111;
+}
+
+.cel-btn:focus-visible {
+  outline: none;
+  box-shadow: inset 0 0 0 2px #ffffff, inset 0 0 0 4.5px #0662d1, 4px 4px 0 #111111;
+}
+
+.cel-btn:hover:focus-visible {
+  box-shadow: inset 0 0 0 2px #ffffff, inset 0 0 0 4.5px #0662d1, 5px 5px 0 #111111;
+}
+
+.cel-btn:active:focus-visible {
+  box-shadow: inset 0 0 0 2px #ffffff, inset 0 0 0 4.5px #0662d1, 1px 1px 0 #111111;
+}
+
+/* --- 4. Keyframe UI Animations & Reduced Motion --- */
+@keyframes heroCardEnter {
   0% {
     opacity: 0;
     transform: translateY(14px);
@@ -83,6 +176,30 @@
   }
 }
 
-.animate-pill-enter {
-  animation: pillFadeUp 1.1s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+.animate-hero-enter {
+  animation: heroCardEnter 0.8s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-hero-enter {
+    animation: none;
+    opacity: 1;
+    transform: none;
+  }
+
+  .cel-btn,
+  .skip-link {
+    transition: none;
+  }
+
+  .cel-btn:hover,
+  .cel-btn:active {
+    transform: none;
+    box-shadow: 4px 4px 0 #111111;
+  }
+
+  .cel-btn:hover:focus-visible,
+  .cel-btn:active:focus-visible {
+    box-shadow: inset 0 0 0 2px #ffffff, inset 0 0 0 4.5px #0662d1, 4px 4px 0 #111111;
+  }
 }

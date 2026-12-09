@@ -4,20 +4,13 @@
  * ROLE: Central Configuration & Theme Constants
  * ============================================================================
  * Edit this file to quickly customize:
- *   - Site copy / badge text (SITE_CONTENT)
  *   - Cel-shaded color palettes for the logo, sun, clouds, and outlines (COLORS)
  *   - 3D cloud shapes & sky placements (CLOUD_ARCHETYPES, CLOUD_DEFS)
  *   - Floating star sparkles & sunlit dust motes (SPARKLE_CONFIGS, MOTE_CONFIG)
  * ============================================================================
  */
 
-// --- 1. UI Copy & Metadata ---
-export const SITE_CONTENT = {
-  title: 'Returning Soon',
-  statusText: 'RETURNING SOON'
-};
-
-// --- 2. Cel-Shaded Color Palette ---
+// --- 1. Cel-Shaded Color Palette ---
 export const COLORS = {
   inkOutline: 0x111111,
 

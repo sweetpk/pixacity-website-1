@@ -10,8 +10,8 @@
  */
 
 import React from 'react';
-import { ReturningSoonPage } from './pages';
+import { HomePage } from './pages';
 
 export default function App() {
-  return <ReturningSoonPage />;
+  return <HomePage />;
 }
