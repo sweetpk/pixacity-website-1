@@ -84,7 +84,8 @@ export const AUDIENCE_CONTENT = {
       title: 'College groups',
       description:
         'Host club meetings, quizzes, orientations, and presentations people actually enjoy.',
-      accent: '#ff6b1a'
+      accent: '#ff6b1a',
+      accentText: '#ffffff'
     },
     {
       id: 'friends',

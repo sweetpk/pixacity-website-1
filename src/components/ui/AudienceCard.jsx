@@ -71,8 +71,8 @@ export default function AudienceCard({ item }) {
     <article className="bg-white cel-card cel-card-hover rounded-[28px] p-6 sm:p-7 pb-8 flex flex-col items-start gap-4 relative overflow-hidden">
       <div className="w-full flex items-center justify-between gap-3">
         <div
-          className="w-12 h-12 rounded-2xl border-2 border-[#111111] shadow-[3px_3px_0_#111111] flex items-center justify-center shrink-0 text-[#111111]"
-          style={{ backgroundColor: item.accent }}
+          className="w-12 h-12 rounded-2xl border-2 border-[#111111] shadow-[3px_3px_0_#111111] flex items-center justify-center shrink-0"
+          style={{ backgroundColor: item.accent, color: item.accentText || '#111111' }}
         >
           <AudienceIcon id={item.id} />
         </div>

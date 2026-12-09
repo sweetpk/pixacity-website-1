@@ -127,7 +127,7 @@ export default function HomePage() {
             }`}
           >
             <div className="flex flex-col items-center sm:items-start text-center sm:text-left gap-3 mb-8 sm:mb-10">
-              <span className="inline-block bg-[#ff6b1a] border-2 border-[#111111] shadow-[2px_2px_0_#111111] px-3.5 py-1 rounded-full text-[11px] font-extrabold tracking-widest uppercase text-[#111111]">
+              <span className="inline-block bg-[#ff6b1a] border-2 border-[#111111] shadow-[2px_2px_0_#111111] px-3.5 py-1 rounded-full text-[11px] font-extrabold tracking-widest uppercase text-white">
                 {SPACES_CONTENT.eyebrow}
               </span>
               <h2
@@ -187,14 +187,14 @@ export default function HomePage() {
 
               <div className="relative z-10 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-7">
                 <div className="flex flex-col gap-5">
-                  <h2 className="font-['Outfit'] text-2xl sm:text-3xl font-black tracking-[-0.025em] text-[#111111]">
+                  <h2 className="font-['Outfit'] text-2xl sm:text-3xl font-black tracking-[-0.025em] text-white">
                     {STEPS_CONTENT.headline}
                   </h2>
 
-                  <ol className="flex flex-col sm:flex-row sm:flex-wrap items-start sm:items-center gap-3.5 sm:gap-6 text-sm sm:text-base font-extrabold text-[#111111]">
+                  <ol className="flex flex-col sm:flex-row sm:flex-wrap items-start sm:items-center gap-3.5 sm:gap-6 text-sm sm:text-base font-extrabold text-white">
                     {STEPS_CONTENT.items.map((step, index) => (
                       <li key={step} className="inline-flex items-center gap-2.5">
-                        <span className="inline-flex items-center justify-center w-8 h-8 rounded-full bg-[#ffd500] border-2 border-[#111111] shadow-[2px_2px_0_#111111] text-xs font-black shrink-0">
+                        <span className="inline-flex items-center justify-center w-8 h-8 rounded-full bg-[#ffd500] text-[#111111] border-2 border-[#111111] shadow-[2px_2px_0_#111111] text-xs font-black shrink-0">
                           {index + 1}
                         </span>
                         <span>{step}</span>
@@ -205,7 +205,7 @@ export default function HomePage() {
 
                 <div className="flex flex-col sm:flex-row lg:flex-col items-stretch sm:items-center lg:items-end gap-2.5 shrink-0">
                   <ActionButton onLaunch={openModal} variant="dark" />
-                  <span className="text-xs font-extrabold text-[#111111] text-center lg:text-right">
+                  <span className="text-xs font-extrabold text-white text-center lg:text-right">
                     {STEPS_CONTENT.caption}
                   </span>
                 </div>
@@ -237,7 +237,7 @@ export default function HomePage() {
 
               <a
                 href="#top"
-                className="cel-btn min-h-[44px] px-5 py-2 rounded-full bg-[#fff9ec] hover:bg-[#ff6b1a] text-[#111111] font-extrabold text-sm inline-flex items-center justify-center gap-1.5 no-underline shrink-0"
+                className="cel-btn min-h-[44px] px-5 py-2 rounded-full bg-[#fff9ec] hover:bg-[#ffd500] text-[#111111] font-extrabold text-sm inline-flex items-center justify-center gap-1.5 no-underline shrink-0"
               >
                 <span>Back to top</span>
                 <span aria-hidden="true">↑</span>

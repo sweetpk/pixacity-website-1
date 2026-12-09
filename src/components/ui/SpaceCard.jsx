@@ -52,8 +52,8 @@ export default function SpaceCard({ space }) {
                     onClick={() => setActiveIndex(idx)}
                     className={`min-h-[44px] px-3.5 py-1.5 rounded-full text-xs font-extrabold border-2 border-[#111111] cursor-pointer transition-colors ${
                       isSelected
-                        ? 'bg-[#ff6b1a] text-[#111111] shadow-[2px_2px_0_#111111]'
-                        : 'bg-[#fff9ec] text-[#111111] hover:bg-[#ffd500]'
+                        ? 'bg-[#ffd500] text-[#111111] shadow-[2px_2px_0_#111111]'
+                        : 'bg-[#fff9ec] text-[#111111] hover:bg-[#eaf5ff]'
                     }`}
                   >
                     {variant.label}
