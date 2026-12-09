@@ -135,7 +135,7 @@ export default function LaunchModal({ isOpen, onClose }) {
           <button
             type="button"
             onClick={handleCreateRoom}
-            className="cel-btn w-full min-h-[48px] px-5 py-3 rounded-full bg-[#ffd500] hover:bg-[#ffdf38] text-[#111111] font-extrabold text-base cursor-pointer"
+            className="cel-btn w-full min-h-[48px] px-5 py-3 rounded-full bg-[#ff6b1a] hover:bg-[#ff842e] text-[#111111] font-extrabold text-base cursor-pointer"
           >
             Create a Private Room
           </button>

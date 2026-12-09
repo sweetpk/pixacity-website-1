@@ -96,7 +96,7 @@ export default function AudienceCard({ item }) {
 
       <span
         aria-hidden="true"
-        className="absolute bottom-0 inset-x-0 h-2 border-t-[1.5px] border-[#111111]"
+        className="absolute bottom-0 inset-x-0 h-2.5 border-t-2 border-[#111111]"
         style={{ backgroundColor: item.accent }}
       />
     </article>

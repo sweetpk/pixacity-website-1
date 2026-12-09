@@ -49,7 +49,7 @@ export const SPACES_CONTENT = {
       id: 'games',
       number: '02',
       badgeLabel: 'GAMES',
-      badgeColor: '#bae3ff',
+      badgeColor: '#2a9aff',
       title: 'Games Space',
       description:
         'Step through the portal together and jump straight into multiplayer games without leaving the room.',
@@ -79,20 +79,20 @@ export const AUDIENCE_CONTENT = {
   heading: 'Who it’s for',
   items: [
     {
-      id: 'friends',
+      id: 'students',
       number: '01',
+      title: 'College groups',
+      description:
+        'Host club meetings, quizzes, orientations, and presentations people actually enjoy.',
+      accent: '#ff6b1a'
+    },
+    {
+      id: 'friends',
+      number: '02',
       title: 'Friend groups',
       description:
         'Watch videos, play games, or just chill together — like hanging out in person.',
       accent: '#ffd500'
-    },
-    {
-      id: 'students',
-      number: '02',
-      title: 'Student communities',
-      description:
-        'Host club meetings, quizzes, orientations, and presentations people actually enjoy.',
-      accent: '#bae3ff'
     },
     {
       id: 'teams',
@@ -100,7 +100,7 @@ export const AUDIENCE_CONTENT = {
       title: 'Professional groups',
       description:
         'Meetings, presentations, team hangouts, and working together in a shared space.',
-      accent: '#ffcaa3'
+      accent: '#2a9aff'
     }
   ]
 };

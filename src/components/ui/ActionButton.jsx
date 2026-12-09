@@ -46,7 +46,7 @@ export default function ActionButton({
     ? 'cel-btn-dark hover:bg-[#1e1e1e]'
     : variant === 'secondary'
       ? 'cel-btn bg-white text-[#111111] hover:bg-[#fff9ec]'
-      : 'cel-btn bg-[#ffd500] text-[#111111] hover:bg-[#ffdf38]';
+      : 'cel-btn bg-[#ff6b1a] text-[#111111] hover:bg-[#ff842e]';
 
   const sizeClasses =
     size === 'sm'
