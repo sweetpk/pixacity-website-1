@@ -14,12 +14,7 @@ export class ScreenDisplayManager {
     this.canvas.height = this.height;
     this.ctx = this.canvas.getContext('2d');
 
-    this.texture = new THREE.CanvasTexture(this.canvas);
-    this.texture.flipY = false;
-    this.texture.colorSpace = THREE.SRGBColorSpace;
-    this.texture.minFilter = THREE.LinearFilter;
-    this.texture.magFilter = THREE.LinearFilter;
-    this.texture.generateMipmaps = false;
+    this.texture = this._createCanvasTexture();
 
     this.material = new THREE.MeshBasicMaterial({
       map: this.texture,
@@ -31,6 +26,11 @@ export class ScreenDisplayManager {
     this.videoEl.muted = true;
     this.videoEl.playsInline = true;
     this.videoEl.autoplay = true;
+    this.videoEl.onloadedmetadata = () => {
+      if (this.activeStream && this.videoEl.paused) {
+        this.videoEl.play().catch(() => {});
+      }
+    };
 
     this.activeStream = null;
     this.presenterName = '';
@@ -38,6 +38,16 @@ export class ScreenDisplayManager {
     this.lastVideoDraw = 0;
 
     this._drawIdleScreen(0);
+  }
+
+  _createCanvasTexture() {
+    const tex = new THREE.CanvasTexture(this.canvas);
+    tex.flipY = false;
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.minFilter = THREE.LinearFilter;
+    tex.magFilter = THREE.LinearFilter;
+    tex.generateMipmaps = false;
+    return tex;
   }
 
   attachToEnvironment(envRoot) {
@@ -69,7 +79,16 @@ export class ScreenDisplayManager {
     this.height = h;
     this.canvas.width = w;
     this.canvas.height = h;
-    this.texture.needsUpdate = true;
+
+    // WebGL2 allocates CanvasTexture with immutable gl.texStorage2D, so changing canvas
+    // dimensions requires replacing the CanvasTexture rather than setting needsUpdate alone.
+    const oldTexture = this.texture;
+    this.texture = this._createCanvasTexture();
+    if (this.material) {
+      this.material.map = this.texture;
+      this.material.needsUpdate = true;
+    }
+    oldTexture?.dispose();
   }
 
   setStream(stream, presenterName = '') {
@@ -83,7 +102,20 @@ export class ScreenDisplayManager {
       return;
     }
 
+    if (this.activeStream === stream) {
+      if (this.videoEl.paused) {
+        this.videoEl.play().catch(() => {});
+      }
+      return;
+    }
+
     this._resizeCanvas(this.isLowPower ? 960 : 1280, this.isLowPower ? 540 : 720);
+    if (this.ctx) {
+      this.ctx.fillStyle = '#0c0a12';
+      this.ctx.fillRect(0, 0, this.width, this.height);
+      this.texture.needsUpdate = true;
+    }
+
     this.activeStream = stream;
     this.videoEl.srcObject = stream;
     this.videoEl.play().catch(() => {});
@@ -170,6 +202,7 @@ export class ScreenDisplayManager {
 
   dispose() {
     this.activeStream = null;
+    this.videoEl.onloadedmetadata = null;
     this.videoEl.srcObject = null;
     this.texture.dispose();
     this.material.dispose();
