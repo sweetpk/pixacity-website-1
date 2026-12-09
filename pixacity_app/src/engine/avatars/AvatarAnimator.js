@@ -49,8 +49,7 @@ export class AvatarAnimator {
   _getBoneWorldY(boneName, offsetY = 0) {
     const bone = this.avatar.bonesByName.get(boneName);
     if (!bone) return 0;
-    TMP_VEC.set(0, offsetY, 0);
-    bone.localToWorld(TMP_VEC);
+    TMP_VEC.set(0, offsetY, 0).applyMatrix4(bone.matrixWorld);
     return TMP_VEC.y;
   }
 
@@ -246,31 +245,41 @@ export class AvatarAnimator {
     const fm = this.avatar.footRestMetrics;
 
     if (hips && hipsRestPos) {
-      const savedRootY = this.avatar.root.position.y;
-      this.avatar.root.position.y = 0;
-      hips.position.copy(hipsRestPos);
-      this.avatar.root.updateMatrixWorld(true);
+      const needsFootIK =
+        this.moveBlend >= 0.005 ||
+        this.airBlend >= 0.005 ||
+        this.landSquash >= 0.005 ||
+        this.sitBlend >= 0.005;
 
-      let locoHipDeltaY = 0;
-      if (fm && locoWeight > 0.01) {
-        const clearL = Math.min(
-          this._getBoneWorldY('Foot.L') - fm.heelL,
-          this._getBoneWorldY('Toe.L') - fm.ballL,
-          this._getBoneWorldY('Toe.L', 0.085) - fm.tipL
-        );
-        const clearR = Math.min(
-          this._getBoneWorldY('Foot.R') - fm.heelR,
-          this._getBoneWorldY('Toe.R') - fm.ballR,
-          this._getBoneWorldY('Toe.R', 0.085) - fm.tipR
-        );
-        const minClearance = Math.max(-0.004, Math.min(clearL, clearR));
-        locoHipDeltaY = -minClearance * groundWeight;
+      if (!needsFootIK) {
+        hips.position.copy(hipsRestPos);
+      } else {
+        const savedRootY = this.avatar.root.position.y;
+        this.avatar.root.position.y = 0;
+        hips.position.copy(hipsRestPos);
+        this.avatar.root.updateMatrixWorld(true);
+
+        let locoHipDeltaY = 0;
+        if (fm && locoWeight > 0.01) {
+          const clearL = Math.min(
+            this._getBoneWorldY('Foot.L') - fm.heelL,
+            this._getBoneWorldY('Toe.L') - fm.ballL,
+            this._getBoneWorldY('Toe.L', 0.085) - fm.tipL
+          );
+          const clearR = Math.min(
+            this._getBoneWorldY('Foot.R') - fm.heelR,
+            this._getBoneWorldY('Toe.R') - fm.ballR,
+            this._getBoneWorldY('Toe.R', 0.085) - fm.tipR
+          );
+          const minClearance = Math.max(-0.004, Math.min(clearL, clearR));
+          locoHipDeltaY = -minClearance * groundWeight;
+        }
+
+        const sitHipDrop = THREE.MathUtils.lerp(-0.305, -0.22, this.barstoolBlend);
+        hips.position.y = hipsRestPos.y + locoHipDeltaY * locoWeight + sitHipDrop * this.sitBlend;
+        this.avatar.root.position.y = savedRootY;
+        this.avatar.root.updateMatrixWorld(true);
       }
-
-      const sitHipDrop = THREE.MathUtils.lerp(-0.305, -0.22, this.barstoolBlend);
-      hips.position.y = hipsRestPos.y + locoHipDeltaY * locoWeight + sitHipDrop * this.sitBlend;
-      this.avatar.root.position.y = savedRootY;
-      this.avatar.root.updateMatrixWorld(true);
     }
   }
 }

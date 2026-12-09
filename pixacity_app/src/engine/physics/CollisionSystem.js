@@ -35,6 +35,120 @@ function segmentIntersectsBox2D(ax, az, bx, bz, box) {
 export class CollisionSystem {
   constructor() {
     this.colliders = [...GLASS_DIVIDER_WALLS, ...COLLISION_BOXES];
+    this.cameraBoxes = [
+      ...GLASS_DIVIDER_WALLS.map((b) => ({
+        minX: b.minX,
+        maxX: b.maxX,
+        minY: 0,
+        maxY: b.maxY ?? 5.0,
+        minZ: b.minZ,
+        maxZ: b.maxZ,
+      })),
+      ...COLLISION_BOXES.map((b) => ({
+        minX: b.minX,
+        maxX: b.maxX,
+        minY: 0,
+        maxY: b.maxY ?? 2.0,
+        minZ: b.minZ,
+        maxZ: b.maxZ,
+      })),
+      ...ELEVATED_ZONES.map((z) => ({
+        minX: z.minX,
+        maxX: z.maxX,
+        minY: 0,
+        maxY: z.floorY,
+        minZ: z.minZ,
+        maxZ: z.maxZ,
+      })),
+    ];
+    this.extraCameraBoxes = [];
+  }
+
+  setExtraCameraBoxes(boxes) {
+    this.extraCameraBoxes = Array.isArray(boxes) ? boxes : [];
+  }
+
+  raycastCamera(ox, oy, oz, dx, dy, dz, maxDist) {
+    let bestT = maxDist;
+
+    // 1. Outer room enclosure planes (walls, floor, ceiling)
+    if (dx > 1e-6) bestT = Math.min(bestT, (9.75 - ox) / dx);
+    else if (dx < -1e-6) bestT = Math.min(bestT, (-9.75 - ox) / dx);
+
+    if (dz > 1e-6) bestT = Math.min(bestT, (7.25 - oz) / dz);
+    else if (dz < -1e-6) bestT = Math.min(bestT, (-7.3 - oz) / dz);
+
+    if (dy > 1e-6) bestT = Math.min(bestT, (4.72 - oy) / dy);
+    else if (dy < -1e-6) bestT = Math.min(bestT, (0.35 - oy) / dy);
+
+    if (bestT < 0.05) bestT = 0.05;
+
+    const testBoxes = (boxes) => {
+      for (let i = 0; i < boxes.length; i += 1) {
+        const b = boxes[i];
+        let tMin = 0.05;
+        let tMax = bestT;
+
+        if (Math.abs(dx) < 1e-8) {
+          if (ox < b.minX || ox > b.maxX) continue;
+        } else {
+          const invX = 1 / dx;
+          let t1 = (b.minX - ox) * invX;
+          let t2 = (b.maxX - ox) * invX;
+          if (t1 > t2) {
+            const tmp = t1;
+            t1 = t2;
+            t2 = tmp;
+          }
+          if (t1 > tMin) tMin = t1;
+          if (t2 < tMax) tMax = t2;
+          if (tMin > tMax) continue;
+        }
+
+        if (Math.abs(dy) < 1e-8) {
+          if (oy < b.minY || oy > b.maxY) continue;
+        } else {
+          const invY = 1 / dy;
+          let t1 = (b.minY - oy) * invY;
+          let t2 = (b.maxY - oy) * invY;
+          if (t1 > t2) {
+            const tmp = t1;
+            t1 = t2;
+            t2 = tmp;
+          }
+          if (t1 > tMin) tMin = t1;
+          if (t2 < tMax) tMax = t2;
+          if (tMin > tMax) continue;
+        }
+
+        if (Math.abs(dz) < 1e-8) {
+          if (oz < b.minZ || oz > b.maxZ) continue;
+        } else {
+          const invZ = 1 / dz;
+          let t1 = (b.minZ - oz) * invZ;
+          let t2 = (b.maxZ - oz) * invZ;
+          if (t1 > t2) {
+            const tmp = t1;
+            t1 = t2;
+            t2 = tmp;
+          }
+          if (t1 > tMin) tMin = t1;
+          if (t2 < tMax) tMax = t2;
+          if (tMin > tMax) continue;
+        }
+
+        if (tMin >= 0.05 && tMin < bestT) {
+          bestT = tMin;
+        }
+      }
+    };
+
+    testBoxes(this.cameraBoxes);
+    if (this.extraCameraBoxes.length > 0) {
+      testBoxes(this.extraCameraBoxes);
+    }
+
+    return bestT;
   }
 
   getFloorHeight(x, z) {

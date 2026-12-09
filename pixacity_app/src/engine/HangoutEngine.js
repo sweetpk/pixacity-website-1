@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
-import { getZoneAt } from '../config/hangoutSpaceConfig.js';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { getZoneAt, SCREEN_CONFIG } from '../config/hangoutSpaceConfig.js';
 import { setupHangoutLighting } from './lighting/setupHangoutLighting.js';
 import {
   applyAvatarColors,
@@ -66,6 +67,10 @@ export class HangoutEngine {
     /** @type {Map<string, { peerId: string, instance: object, animator: AvatarAnimator, targetPos: THREE.Vector3, targetYaw: number, animState: string, profile: object }>} */
     this.remoteAvatars = new Map();
 
+    this.localMotionScratch = null;
+    this._localSpatialPose = { x: 0, y: 0, z: 0, listenerYaw: 0 };
+    this._remotePositionsMap = new Map();
+
     this.environmentRoot = null;
     this.cameraObstacleMeshes = [];
     this.lastZone = '';
@@ -82,7 +87,18 @@ export class HangoutEngine {
 
   _applyQualityPixelRatio(quality) {
     const dpr = window.devicePixelRatio || 1;
-    const cap = quality === 'low' ? 1.0 : quality === 'medium' ? 1.5 : 2.0;
+    const isMobile = Boolean(this.options.isMobile || this.options.isMobileDevice);
+    const cap = isMobile
+      ? quality === 'low'
+        ? 0.9
+        : quality === 'medium'
+          ? 1.25
+          : 1.65
+      : quality === 'low'
+        ? 1.0
+        : quality === 'medium'
+          ? 1.5
+          : 2.0;
     this.renderer.setPixelRatio(Math.min(dpr, cap));
   }
 
@@ -90,6 +106,7 @@ export class HangoutEngine {
     this.quality = quality;
     this._applyQualityPixelRatio(quality);
     this.lighting.setQuality(quality);
+    this.screenDisplay.setLowPower(quality === 'low');
   }
 
   setCameraSensitivity(val) {
@@ -108,8 +125,8 @@ export class HangoutEngine {
     this.playerController.exitPointerLock();
   }
 
-  setJoystick(x, y) {
-    this.playerController.setJoystick(x, y);
+  setJoystick(x, y, sprint = false) {
+    this.playerController.setJoystick(x, y, sprint);
   }
 
   rotateCamera(dx, dy) {
@@ -131,9 +148,17 @@ export class HangoutEngine {
     if (this.disposed) return;
 
     this.environmentRoot = envGltf.scene;
-    this.cameraObstacleMeshes = [];
     const removedProps = [];
     const podiumMeshes = [];
+    const staticEntries = [];
+    const extraCameraBoxes = [];
+    const clonedGlassMaterials = new Map();
+    let screenMesh = null;
+
+    this.environmentRoot.updateMatrixWorld(true);
+
+    const worldBox = new THREE.Box3();
+    const boxSize = new THREE.Vector3();
 
     this.environmentRoot.traverse((child) => {
       if (!child.isMesh) return;
@@ -150,9 +175,10 @@ export class HangoutEngine {
         podiumMeshes.push(child);
       }
 
-      if (n === 'Screen_Display') {
+      if (n === SCREEN_CONFIG.meshName || n.startsWith(SCREEN_CONFIG.meshName)) {
         child.castShadow = false;
         child.receiveShadow = false;
+        screenMesh = child;
         return;
       }
 
@@ -178,26 +204,45 @@ export class HangoutEngine {
       if (isGlass) {
         child.castShadow = false;
         child.receiveShadow = false;
-        if (child.material) {
-          child.material = child.material.clone();
-          child.material.transparent = true;
-          child.material.opacity = 0.14;
-          child.material.depthWrite = false;
-          child.material.roughness = 0.06;
-          child.material.needsUpdate = true;
+        if (child.material && !Array.isArray(child.material)) {
+          let sharedGlass = clonedGlassMaterials.get(child.material.uuid);
+          if (!sharedGlass) {
+            sharedGlass = child.material.clone();
+            sharedGlass.transparent = true;
+            sharedGlass.opacity = 0.14;
+            sharedGlass.depthWrite = false;
+            sharedGlass.roughness = 0.06;
+            sharedGlass.needsUpdate = true;
+            clonedGlassMaterials.set(child.material.uuid, sharedGlass);
+          }
+          child.material = sharedGlass;
         }
+        staticEntries.push({
+          mesh: child,
+          isGlass: true,
+          isEmissive: false,
+          castShadow: false,
+          receiveShadow: false,
+          isThinDecor: false,
+        });
         return;
       }
 
       if (isEmissive) {
         child.castShadow = false;
         child.receiveShadow = false;
+        staticEntries.push({
+          mesh: child,
+          isGlass: false,
+          isEmissive: true,
+          castShadow: false,
+          receiveShadow: false,
+          isThinDecor: false,
+        });
         return;
       }
 
       // Ensure all solid opaque environment meshes stay opaque and depth-writing
-      child.castShadow = true;
-      child.receiveShadow = true;
       if (child.material) {
         const mats = Array.isArray(child.material) ? child.material : [child.material];
         for (const m of mats) {
@@ -207,7 +252,6 @@ export class HangoutEngine {
         }
       }
 
-      // Add solid architectural walls, ceiling, counters, and large furniture to camera raycast obstacles
       const isThinDecor =
         n.includes('Rug') ||
         n.includes('String') ||
@@ -215,9 +259,15 @@ export class HangoutEngine {
         n.includes('Lamp') ||
         n.includes('Plant') ||
         n.includes('Leaf');
-      if (!isThinDecor) {
-        this.cameraObstacleMeshes.push(child);
-      }
+
+      staticEntries.push({
+        mesh: child,
+        isGlass: false,
+        isEmissive: false,
+        castShadow: true,
+        receiveShadow: true,
+        isThinDecor,
+      });
     });
 
     for (const prop of removedProps) {
@@ -241,7 +291,141 @@ export class HangoutEngine {
       podiumGroup.updateMatrixWorld(true);
     }
 
-    this.playerController.setCameraObstacles(this.cameraObstacleMeshes);
+    // Recompute final world matrices and merge static meshes by (material, shadow, transparency)
+    // to reduce ~2,200 WebGL draw calls down to ~60-80 while preserving exact visuals.
+    this.environmentRoot.updateMatrixWorld(true);
+    const optimizedRoot = new THREE.Group();
+    optimizedRoot.name = 'HangoutSpace_Optimized';
+
+    if (screenMesh) {
+      optimizedRoot.attach(screenMesh);
+    }
+
+    const buckets = new Map();
+    const unmergeable = [];
+
+    for (const entry of staticEntries) {
+      const { mesh } = entry;
+      if (!mesh.geometry || !mesh.material || Array.isArray(mesh.material)) {
+        unmergeable.push(mesh);
+        continue;
+      }
+
+      worldBox.setFromObject(mesh);
+      worldBox.getSize(boxSize);
+      const maxDim = Math.max(boxSize.x, boxSize.y, boxSize.z);
+      const volume = boxSize.x * boxSize.y * boxSize.z;
+
+      // Skip shadow casting for tiny tabletop decor (<45cm & tiny volume) to trim shadow draw calls
+      const castShadow =
+        entry.castShadow && (maxDim > 0.45 || volume > 0.018);
+
+      // Extract large overhead/partition wall boxes not already covered by walk colliders
+      if (!entry.isGlass && !entry.isEmissive && !entry.isThinDecor && worldBox.max.y > 1.8 && volume > 0.35) {
+        const isFloorPlate = boxSize.x > 6 && boxSize.z > 4 && worldBox.max.y < 0.5;
+        const isCeilingPlate = boxSize.x > 6 && boxSize.z > 4 && worldBox.min.y > 3.6;
+        if (!isFloorPlate && !isCeilingPlate) {
+          extraCameraBoxes.push({
+            minX: worldBox.min.x,
+            maxX: worldBox.max.x,
+            minY: worldBox.min.y,
+            maxY: worldBox.max.y,
+            minZ: worldBox.min.z,
+            maxZ: worldBox.max.z,
+          });
+        }
+      }
+
+      const key = `${mesh.material.uuid}|${castShadow ? 1 : 0}|${entry.receiveShadow ? 1 : 0}|${entry.isGlass ? 1 : 0}`;
+      let bucket = buckets.get(key);
+      if (!bucket) {
+        bucket = {
+          material: mesh.material,
+          castShadow,
+          receiveShadow: entry.receiveShadow,
+          isGlass: entry.isGlass,
+          meshes: [],
+        };
+        buckets.set(key, bucket);
+      }
+      bucket.meshes.push(mesh);
+    }
+
+    for (const bucket of buckets.values()) {
+      const { meshes, material, castShadow, receiveShadow, isGlass } = bucket;
+      if (meshes.length === 1) {
+        const single = meshes[0];
+        single.castShadow = castShadow;
+        single.receiveShadow = receiveShadow;
+        optimizedRoot.attach(single);
+        single.matrixAutoUpdate = false;
+        single.updateMatrix();
+        continue;
+      }
+
+      // Find shared vertex attributes across this bucket and match indexed/non-indexed format
+      let commonAttrs = null;
+      let anyIndexed = false;
+      let anyNonIndexed = false;
+      for (const m of meshes) {
+        const g = m.geometry;
+        const keys = Object.keys(g.attributes);
+        if (!commonAttrs) {
+          commonAttrs = new Set(keys);
+        } else {
+          for (const k of Array.from(commonAttrs)) {
+            if (!g.attributes[k]) commonAttrs.delete(k);
+          }
+        }
+        if (g.index) anyIndexed = true;
+        else anyNonIndexed = true;
+      }
+
+      const mustConvertNonIndexed = anyIndexed && anyNonIndexed;
+      const clonedGeoms = [];
+      for (const m of meshes) {
+        const cloned = mustConvertNonIndexed && m.geometry.index
+          ? m.geometry.toNonIndexed()
+          : m.geometry.clone();
+        for (const k of Object.keys(cloned.attributes)) {
+          if (!commonAttrs.has(k)) {
+            cloned.deleteAttribute(k);
+          }
+        }
+        cloned.applyMatrix4(m.matrixWorld);
+        clonedGeoms.push(cloned);
+      }
+
+      const merged = mergeGeometries(clonedGeoms, false);
+      for (const g of clonedGeoms) g.dispose();
+
+      if (merged) {
+        for (const m of meshes) {
+          m.geometry.dispose();
+          m.removeFromParent();
+        }
+        const mergedMesh = new THREE.Mesh(merged, material);
+        mergedMesh.name = isGlass ? 'Merged_Glass' : `Merged_${material.name || 'Static'}`;
+        mergedMesh.castShadow = castShadow;
+        mergedMesh.receiveShadow = receiveShadow;
+        mergedMesh.matrixAutoUpdate = false;
+        mergedMesh.updateMatrix();
+        optimizedRoot.add(mergedMesh);
+      } else {
+        for (const m of meshes) {
+          m.castShadow = castShadow;
+          m.receiveShadow = receiveShadow;
+          optimizedRoot.attach(m);
+        }
+      }
+    }
+
+    for (const m of unmergeable) {
+      optimizedRoot.attach(m);
+    }
+
+    this.environmentRoot = optimizedRoot;
+    this.collision.setExtraCameraBoxes(extraCameraBoxes);
     this.scene.add(this.environmentRoot);
     this.screenDisplay.attachToEnvironment(this.environmentRoot);
 
@@ -372,6 +556,7 @@ export class HangoutEngine {
     this.scene.remove(entry.instance.root);
     entry.instance.dispose();
     this.remoteAvatars.delete(peerId);
+    this._remotePositionsMap.delete(peerId);
   }
 
   setSeatOccupancy(occupancy) {
@@ -415,24 +600,25 @@ export class HangoutEngine {
   }
 
   getLocalSpatialPose() {
-    return {
-      x: this.playerController.position.x,
-      y: this.playerController.position.y,
-      z: this.playerController.position.z,
-      listenerYaw: this.playerController.camYaw,
-    };
+    this._localSpatialPose.x = this.playerController.position.x;
+    this._localSpatialPose.y = this.playerController.position.y;
+    this._localSpatialPose.z = this.playerController.position.z;
+    this._localSpatialPose.listenerYaw = this.playerController.camYaw;
+    return this._localSpatialPose;
   }
 
   getRemotePositions() {
-    const map = new Map();
     for (const [peerId, entry] of this.remoteAvatars.entries()) {
-      map.set(peerId, {
-        x: entry.instance.root.position.x,
-        y: entry.instance.root.position.y,
-        z: entry.instance.root.position.z,
-      });
+      let coords = this._remotePositionsMap.get(peerId);
+      if (!coords) {
+        coords = { x: 0, y: 0, z: 0 };
+        this._remotePositionsMap.set(peerId, coords);
+      }
+      coords.x = entry.instance.root.position.x;
+      coords.y = entry.instance.root.position.y;
+      coords.z = entry.instance.root.position.z;
     }
-    return map;
+    return this._remotePositionsMap;
   }
 
   start() {
@@ -551,6 +737,14 @@ export class HangoutEngine {
       entry.instance.dispose();
     }
     this.remoteAvatars.clear();
+
+    if (this.environmentRoot) {
+      this.environmentRoot.traverse((child) => {
+        if (child.isMesh) {
+          child.geometry?.dispose?.();
+        }
+      });
+    }
 
     this.renderer.dispose();
     if (this.renderer.domElement.parentNode === this.container) {

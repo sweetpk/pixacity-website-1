@@ -42,16 +42,26 @@ export class PlayerController {
     this.camPos = new THREE.Vector3(0, 2.5, 4.8);
     this.camInitialized = false;
 
-    this.cameraObstacles = [];
-    this.camRaycaster = new THREE.Raycaster();
     this._rayOrigin = new THREE.Vector3();
     this._rayDir = new THREE.Vector3();
     this._raySide = new THREE.Vector3();
     this._upVec = new THREE.Vector3(0, 1, 0);
+    this._targetLook = new THREE.Vector3();
+    this._outCamPos = new THREE.Vector3();
+    this._presCam = new THREE.Vector3();
+    this._presLook = new THREE.Vector3();
+    this._seatLook = new THREE.Vector3();
+    this._motionSnapshot = {
+      animState: 'idle',
+      isMoving: false,
+      isRunning: false,
+      jumpHeight: 0,
+      velocityY: 0,
+    };
 
     // Input state
     this.keys = new Set();
-    this.joystick = { x: 0, y: 0 };
+    this.joystick = { x: 0, y: 0, sprint: false };
     this.jumpQueued = false;
     this.inputDisabled = false;
 
@@ -90,6 +100,7 @@ export class PlayerController {
       this.keys.clear();
       this.joystick.x = 0;
       this.joystick.y = 0;
+      this.joystick.sprint = false;
       this.isDragging = false;
       this.activeDragPointerId = null;
       if (document.pointerLockElement === this.domElement) {
@@ -134,9 +145,10 @@ export class PlayerController {
     this.camInitialized = false;
   }
 
-  setJoystick(x, y) {
+  setJoystick(x, y, sprint = false) {
     this.joystick.x = x;
     this.joystick.y = y;
+    this.joystick.sprint = Boolean(sprint);
   }
 
   triggerJump() {
@@ -309,7 +321,7 @@ export class PlayerController {
     this._rayDir.set(offsetX, offsetY, offsetZ).normalize();
     let maxAllowedDist = desiredDist;
 
-    if (this.cameraObstacles.length > 0 && desiredDist > 0.4) {
+    if (desiredDist > 0.4) {
       this._raySide.crossVectors(this._rayDir, this._upVec);
       if (this._raySide.lengthSq() > 1e-5) {
         this._raySide.normalize();
@@ -318,14 +330,20 @@ export class PlayerController {
       }
 
       const whiskerOffsets = [0, -0.18, 0.18];
-      for (const w of whiskerOffsets) {
-        this._rayOrigin.copy(origin).addScaledVector(this._raySide, w);
-        this.camRaycaster.set(this._rayOrigin, this._rayDir);
-        this.camRaycaster.near = 0.05;
-        this.camRaycaster.far = desiredDist + 0.25;
-        const hits = this.camRaycaster.intersectObjects(this.cameraObstacles, false);
-        if (hits.length > 0) {
-          const safe = Math.max(0.5, hits[0].distance - 0.28);
+      const maxTestDist = desiredDist + 0.25;
+      for (let i = 0; i < whiskerOffsets.length; i += 1) {
+        this._rayOrigin.copy(origin).addScaledVector(this._raySide, whiskerOffsets[i]);
+        const hitDist = this.collision.raycastCamera(
+          this._rayOrigin.x,
+          this._rayOrigin.y,
+          this._rayOrigin.z,
+          this._rayDir.x,
+          this._rayDir.y,
+          this._rayDir.z,
+          maxTestDist
+        );
+        if (hitDist < maxTestDist) {
+          const safe = Math.max(0.5, hitDist - 0.28);
           if (safe < maxAllowedDist) {
             maxAllowedDist = safe;
           }
@@ -337,10 +355,10 @@ export class PlayerController {
     const rate = maxAllowedDist < this.currentCamDist ? 32 : 10;
     this.currentCamDist += (maxAllowedDist - this.currentCamDist) * (1 - Math.exp(-rate * dt));
 
-    const outPos = new THREE.Vector3().copy(origin).addScaledVector(this._rayDir, this.currentCamDist);
-    this.collision.clampCameraPosition(outPos);
-    outPos.y = Math.max(0.4, Math.min(4.62, outPos.y));
-    return outPos;
+    this._outCamPos.copy(origin).addScaledVector(this._rayDir, this.currentCamDist);
+    this.collision.clampCameraPosition(this._outCamPos);
+    this._outCamPos.y = Math.max(0.4, Math.min(4.62, this._outCamPos.y));
+    return this._outCamPos;
   }
 
   update(dt, camera) {
@@ -372,7 +390,8 @@ export class PlayerController {
     const isMoving = clampedMag > 0.06;
 
     const keyboardSprint = this.keys.has('ShiftLeft') || this.keys.has('ShiftRight');
-    const joystickSprint = Math.hypot(this.joystick.x, this.joystick.y) > 0.86;
+    const joystickMag = Math.hypot(this.joystick.x, this.joystick.y);
+    const joystickSprint = Boolean(this.joystick.sprint) && joystickMag > 0.15;
     const isSprinting = isMoving && (keyboardSprint || joystickSprint);
 
     this.isMoving = isMoving;
@@ -390,7 +409,8 @@ export class PlayerController {
       const worldX = fwdX * normF + rightX * normR;
       const worldZ = fwdZ * normF + rightZ * normR;
 
-      const speed = (isSprinting ? RUN_SPEED : WALK_SPEED) * clampedMag;
+      const effectiveMag = isSprinting ? Math.max(clampedMag, 0.92) : clampedMag;
+      const speed = (isSprinting ? RUN_SPEED : WALK_SPEED) * effectiveMag;
       this.position.x += worldX * speed * clampedDt;
       this.position.z += worldZ * speed * clampedDt;
 
@@ -444,9 +464,9 @@ export class PlayerController {
     }
 
     // 4. Third-person camera with raycast obstacle avoidance
-    const targetLook = new THREE.Vector3(this.position.x, this.position.y + 1.34, this.position.z);
+    this._targetLook.set(this.position.x, this.position.y + 1.34, this.position.z);
     const desiredCam = this._resolveCameraWithRaycast(
-      targetLook,
+      this._targetLook,
       this.camDist,
       this.camYaw,
       this.camPitch,
@@ -455,12 +475,12 @@ export class PlayerController {
 
     if (!this.camInitialized) {
       this.camPos.copy(desiredCam);
-      this.camLookPos.copy(targetLook);
+      this.camLookPos.copy(this._targetLook);
       this.camInitialized = true;
     } else {
       const lookLerp = 1 - Math.exp(-16 * clampedDt);
       this.camPos.copy(desiredCam);
-      this.camLookPos.lerp(targetLook, lookLerp);
+      this.camLookPos.lerp(this._targetLook, lookLerp);
     }
 
     camera.position.copy(this.camPos);
@@ -495,24 +515,24 @@ export class PlayerController {
     this.yaw = normalizeAngle(this.yaw + yawDiff * (1 - Math.exp(-14 * dt)));
 
     if (seat.isPresentationSeat && !this.presentationFreeLook) {
-      const desiredCam = new THREE.Vector3(sx * 0.48, 1.88, -0.35);
-      const desiredLook = new THREE.Vector3(
+      this._presCam.set(sx * 0.48, 1.88, -0.35);
+      this._presLook.set(
         SCREEN_CONFIG.center[0],
         SCREEN_CONFIG.center[1] - 0.12,
         SCREEN_CONFIG.center[2]
       );
       const lerpRate = 1 - Math.exp(-7.5 * dt);
-      this.camPos.lerp(desiredCam, lerpRate);
-      this.camLookPos.lerp(desiredLook, lerpRate);
+      this.camPos.lerp(this._presCam, lerpRate);
+      this.camLookPos.lerp(this._presLook, lerpRate);
       camera.position.copy(this.camPos);
       camera.lookAt(this.camLookPos);
       return;
     }
 
     const seatTopY = seat.surfaceY ?? 0.42;
-    const desiredLook = new THREE.Vector3(sx, seatTopY + 0.68, sz);
+    this._seatLook.set(sx, seatTopY + 0.68, sz);
     const desiredCam = this._resolveCameraWithRaycast(
-      desiredLook,
+      this._seatLook,
       3.1,
       this.camYaw,
       this.camPitch,
@@ -520,19 +540,19 @@ export class PlayerController {
     );
     const lookLerp = 1 - Math.exp(-12 * dt);
     this.camPos.copy(desiredCam);
-    this.camLookPos.lerp(desiredLook, lookLerp);
+    this.camLookPos.lerp(this._seatLook, lookLerp);
     camera.position.copy(this.camPos);
     camera.lookAt(this.camLookPos);
   }
 
   getMotionSnapshot() {
-    return {
-      animState: this.animState,
-      isMoving: this.isMoving,
-      isRunning: this.isRunning,
-      jumpHeight: this.jumpHeight,
-      velocityY: this.velocityY,
-    };
+    const snap = this._motionSnapshot;
+    snap.animState = this.animState;
+    snap.isMoving = this.isMoving;
+    snap.isRunning = this.isRunning;
+    snap.jumpHeight = this.jumpHeight;
+    snap.velocityY = this.velocityY;
+    return snap;
   }
 
   dispose() {

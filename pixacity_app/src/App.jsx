@@ -155,7 +155,7 @@ export default function App() {
                 nearestSeat={session.nearestSeat}
                 seatedSeat={session.seatedSeat}
                 presentationFreeLook={session.presentationFreeLook}
-                onJoystickChange={(x, y) => session.engineRef.current?.setJoystick(x, y)}
+                onJoystickChange={(x, y, sprint) => session.engineRef.current?.setJoystick(x, y, sprint)}
                 onCameraDrag={(dx, dy) => session.engineRef.current?.rotateCamera(dx, dy)}
                 onJump={() => session.engineRef.current?.triggerJump()}
                 onSit={session.sitNearest}

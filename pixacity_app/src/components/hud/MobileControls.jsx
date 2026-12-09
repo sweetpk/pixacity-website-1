@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   Armchair,
   ArrowUp,
@@ -20,8 +20,10 @@ export function MobileControls({
   onToggleFreeLook,
 }) {
   const joyOuterRef = useRef(null);
+  const knobRef = useRef(null);
   const joyPointerId = useRef(null);
-  const [knobOffset, setKnobOffset] = useState({ x: 0, y: 0 });
+  const joyCenterRef = useRef({ cx: 0, cy: 0 });
+  const sprintingRef = useRef(false);
   const [isSprinting, setIsSprinting] = useState(false);
 
   const camPointerId = useRef(null);
@@ -31,40 +33,60 @@ export function MobileControls({
   const maxRadius = 50;
   const deadzone = 0.08;
 
+  const onJoystickChangeRef = useRef(onJoystickChange);
+  onJoystickChangeRef.current = onJoystickChange;
+
+  useEffect(() => {
+    return () => {
+      onJoystickChangeRef.current?.(0, 0, false);
+    };
+  }, []);
+
   const updateJoystickFromClient = (clientX, clientY) => {
-    const el = joyOuterRef.current;
-    if (!el) return;
-    const rect = el.getBoundingClientRect();
-    const cx = rect.left + rect.width / 2;
-    const cy = rect.top + rect.height / 2;
+    const { cx, cy } = joyCenterRef.current;
     let dx = clientX - cx;
     let dy = clientY - cy;
     const dist = Math.hypot(dx, dy);
 
-    if (dist > maxRadius) {
+    if (dist > maxRadius && dist > 0.001) {
       dx = (dx / dist) * maxRadius;
       dy = (dy / dist) * maxRadius;
+    }
+
+    if (knobRef.current) {
+      knobRef.current.style.transform = `translate3d(${dx}px, ${dy}px, 0)`;
     }
 
     const rawMag = Math.min(1, dist / maxRadius);
     let normX = 0;
     let normY = 0;
+    let nextSprint = false;
+
     if (rawMag > deadzone && dist > 0.001) {
       const scaled = (rawMag - deadzone) / (1 - deadzone);
       normX = (dx / dist) * scaled;
       normY = (-dy / dist) * scaled;
+      nextSprint = sprintingRef.current ? rawMag >= 0.58 : rawMag >= 0.74;
     }
 
-    setKnobOffset({ x: dx, y: dy });
-    setIsSprinting(rawMag > 0.85);
-    onJoystickChange(normX, normY);
+    if (nextSprint !== sprintingRef.current) {
+      sprintingRef.current = nextSprint;
+      setIsSprinting(nextSprint);
+    }
+
+    onJoystickChange(normX, normY, nextSprint);
   };
 
   const resetJoystick = () => {
     joyPointerId.current = null;
-    setKnobOffset({ x: 0, y: 0 });
-    setIsSprinting(false);
-    onJoystickChange(0, 0);
+    if (knobRef.current) {
+      knobRef.current.style.transform = 'translate3d(0px, 0px, 0px)';
+    }
+    if (sprintingRef.current) {
+      sprintingRef.current = false;
+      setIsSprinting(false);
+    }
+    onJoystickChange(0, 0, false);
   };
 
   return (
@@ -107,6 +129,13 @@ export function MobileControls({
           className="fixed z-20 flex items-end justify-start touch-none-strict"
           onPointerDown={(e) => {
             e.stopPropagation();
+            const outer = joyOuterRef.current;
+            if (!outer) return;
+            const rect = outer.getBoundingClientRect();
+            joyCenterRef.current = {
+              cx: rect.left + rect.width / 2,
+              cy: rect.top + rect.height / 2,
+            };
             joyPointerId.current = e.pointerId;
             e.currentTarget.setPointerCapture?.(e.pointerId);
             updateJoystickFromClient(e.clientX, e.clientY);
@@ -144,12 +173,11 @@ export function MobileControls({
 
             {/* Tactile Center Knob */}
             <div
+              ref={knobRef}
+              style={{ willChange: 'transform', transform: 'translate3d(0px, 0px, 0)' }}
               className={`w-[58px] h-[58px] rounded-full border-[2.5px] border-[#111111] shadow-[2px_2px_0_#111111] flex items-center justify-center transition-colors ${
                 isSprinting ? 'bg-[#ffd500]' : 'bg-white'
               }`}
-              style={{
-                transform: `translate(${knobOffset.x}px, ${knobOffset.y}px)`,
-              }}
             >
               <span className="w-4 h-4 rounded-full border-2 border-[#111111]/35 bg-[#eaf5ff]" />
             </div>

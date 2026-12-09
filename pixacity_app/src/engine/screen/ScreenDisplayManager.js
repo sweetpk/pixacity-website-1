@@ -3,8 +3,11 @@ import { SCREEN_CONFIG } from '../../config/hangoutSpaceConfig.js';
 
 export class ScreenDisplayManager {
   constructor(isLowPower = false) {
-    this.width = isLowPower ? 960 : 1280;
-    this.height = isLowPower ? 540 : 720;
+    this.isLowPower = Boolean(isLowPower);
+    this.idleWidth = 512;
+    this.idleHeight = 288;
+    this.width = this.idleWidth;
+    this.height = this.idleHeight;
 
     this.canvas = document.createElement('canvas');
     this.canvas.width = this.width;
@@ -51,16 +54,36 @@ export class ScreenDisplayManager {
     }
   }
 
+  setLowPower(lowPower) {
+    this.isLowPower = Boolean(lowPower);
+    if (this.activeStream) {
+      const targetW = this.isLowPower ? 960 : 1280;
+      const targetH = this.isLowPower ? 540 : 720;
+      this._resizeCanvas(targetW, targetH);
+    }
+  }
+
+  _resizeCanvas(w, h) {
+    if (this.width === w && this.height === h) return;
+    this.width = w;
+    this.height = h;
+    this.canvas.width = w;
+    this.canvas.height = h;
+    this.texture.needsUpdate = true;
+  }
+
   setStream(stream, presenterName = '') {
     this.presenterName = presenterName || '';
 
     if (!stream) {
       this.activeStream = null;
       this.videoEl.srcObject = null;
+      this._resizeCanvas(this.idleWidth, this.idleHeight);
       this._drawIdleScreen(performance.now() * 0.001);
       return;
     }
 
+    this._resizeCanvas(this.isLowPower ? 960 : 1280, this.isLowPower ? 540 : 720);
     this.activeStream = stream;
     this.videoEl.srcObject = stream;
     this.videoEl.play().catch(() => {});
@@ -139,7 +162,7 @@ export class ScreenDisplayManager {
       return;
     }
 
-    if (nowMs - this.lastIdleDraw > 90) {
+    if (nowMs - this.lastIdleDraw > 250) {
       this.lastIdleDraw = nowMs;
       this._drawIdleScreen(nowMs * 0.001);
     }
