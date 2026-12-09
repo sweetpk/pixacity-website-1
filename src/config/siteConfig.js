@@ -14,23 +14,29 @@ import obstacleRushImg from '../assets/images/obstacle-rush.jpg';
 import arenaShooterImg from '../assets/images/arena-shooter.jpg';
 
 export const APP_CONFIG = {
-  url: './pixacity_app/',
+  url: '',
   ctaLabel: 'Enter Pixacity',
   shortCtaLabel: 'Open App'
 };
 
 export const HERO_CONTENT = {
-  headline: 'Hang out. Play together.',
+  headlineStart: 'Hang out.',
+  headlineHighlight: 'Play together.',
   description:
     'Private 3D rooms in your browser — proximity voice, custom avatars, zero downloads.',
-  secondaryLabel: 'See the spaces'
+  secondaryLabel: 'See the spaces',
+  pills: ['Browser-based', 'Private rooms', 'Free']
 };
 
 export const SPACES_CONTENT = {
+  eyebrow: 'Inside Pixacity',
   heading: 'Your room. Your spaces.',
   items: [
     {
       id: 'hangout',
+      number: '01',
+      badgeLabel: 'HANGOUT',
+      badgeColor: '#ffd500',
       title: 'Hangout Space',
       description:
         'Meet as custom 3D avatars, talk with proximity voice, and share screens together.',
@@ -41,6 +47,9 @@ export const SPACES_CONTENT = {
     },
     {
       id: 'games',
+      number: '02',
+      badgeLabel: 'GAMES',
+      badgeColor: '#bae3ff',
       title: 'Games Space',
       description:
         'Step through the portal together and jump straight into multiplayer games without leaving the room.',
@@ -66,10 +75,12 @@ export const SPACES_CONTENT = {
 };
 
 export const AUDIENCE_CONTENT = {
+  eyebrow: 'Made for',
   heading: 'Who it’s for',
   items: [
     {
       id: 'friends',
+      number: '01',
       title: 'Friend groups',
       description:
         'Watch videos, play games, or just chill together — like hanging out in person.',
@@ -77,6 +88,7 @@ export const AUDIENCE_CONTENT = {
     },
     {
       id: 'students',
+      number: '02',
       title: 'Student communities',
       description:
         'Host club meetings, quizzes, orientations, and presentations people actually enjoy.',
@@ -84,6 +96,7 @@ export const AUDIENCE_CONTENT = {
     },
     {
       id: 'teams',
+      number: '03',
       title: 'Professional groups',
       description:
         'Meetings, presentations, team hangouts, and working together in a shared space.',
@@ -93,6 +106,7 @@ export const AUDIENCE_CONTENT = {
 };
 
 export const STEPS_CONTENT = {
+  headline: 'Ready to hang out?',
   items: [
     'Create a private room',
     'Share the invite link',

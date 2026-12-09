@@ -34,7 +34,7 @@
     min-height: 100svh;
     margin: 0;
     padding: 0;
-    background-color: #0d7ef0;
+    background-color: #fff9ec;
     color: #111111;
     font-family: 'Plus Jakarta Sans', 'Outfit', sans-serif;
     -webkit-font-smoothing: antialiased;
@@ -98,6 +98,12 @@
     );
 }
 
+.studio-canvas {
+  background-color: #fff9ec;
+  background-image: radial-gradient(rgba(17, 17, 17, 0.085) 1px, transparent 1px);
+  background-size: 22px 22px;
+}
+
 /* Luminous diagonal cinematic sun rays anchored inside the hero */
 .sun-rays {
   position: absolute;
@@ -138,6 +144,21 @@
   box-shadow: 5px 5px 0 #111111;
 }
 
+.cel-card-lg {
+  border: 2.5px solid #111111;
+  box-shadow: 6px 6px 0 #111111;
+}
+
+.cel-card-hover {
+  transition: transform 0.18s cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 0.18s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.cel-card-hover:hover {
+  transform: translate(-2px, -2px);
+  box-shadow: 8px 8px 0 #111111;
+}
+
 .cel-btn {
   border: 2.5px solid #111111;
   box-shadow: 4px 4px 0 #111111;
@@ -169,6 +190,39 @@
   box-shadow: inset 0 0 0 2px #ffffff, inset 0 0 0 4.5px #0662d1, 1px 1px 0 #111111;
 }
 
+.cel-btn-dark {
+  background-color: #111111;
+  color: #ffffff;
+  border: 2.5px solid #111111;
+  box-shadow: 4px 4px 0 #ff6b1a;
+  transition: transform 0.15s cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 0.15s cubic-bezier(0.22, 1, 0.36, 1),
+    background-color 0.15s ease;
+}
+
+.cel-btn-dark:hover {
+  transform: translate(-1px, -1px);
+  box-shadow: 5px 5px 0 #ff6b1a;
+}
+
+.cel-btn-dark:active {
+  transform: translate(3px, 3px);
+  box-shadow: 1px 1px 0 #ff6b1a;
+}
+
+.cel-btn-dark:focus-visible {
+  outline: none;
+  box-shadow: inset 0 0 0 2px #111111, inset 0 0 0 4.5px #ffd500, 4px 4px 0 #ff6b1a;
+}
+
+.cel-btn-dark:hover:focus-visible {
+  box-shadow: inset 0 0 0 2px #111111, inset 0 0 0 4.5px #ffd500, 5px 5px 0 #ff6b1a;
+}
+
+.cel-btn-dark:active:focus-visible {
+  box-shadow: inset 0 0 0 2px #111111, inset 0 0 0 4.5px #ffd500, 1px 1px 0 #ff6b1a;
+}
+
 /* --- 4. Keyframe UI Animations & Reduced Motion --- */
 @keyframes heroCardEnter {
   0% {
@@ -185,16 +239,42 @@
   animation: heroCardEnter 0.8s cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
 
+.reveal-section {
+  opacity: 0;
+  transform: translateY(16px);
+  transition: opacity 0.6s cubic-bezier(0.22, 1, 0.36, 1),
+    transform 0.6s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.reveal-visible {
+  opacity: 1;
+  transform: translateY(0);
+}
+
 @media (prefers-reduced-motion: reduce) {
-  .animate-hero-enter {
+  .animate-hero-enter,
+  .reveal-section {
     animation: none;
     opacity: 1;
     transform: none;
+    transition: none;
   }
 
+  .cel-card-hover,
   .cel-btn,
+  .cel-btn-dark,
   .skip-link {
     transition: none;
+  }
+
+  .cel-card-hover:hover {
+    transform: none;
+    box-shadow: 5px 5px 0 #111111;
+  }
+
+  .cel-card-lg.cel-card-hover:hover {
+    transform: none;
+    box-shadow: 6px 6px 0 #111111;
   }
 
   .cel-btn:hover,
@@ -206,5 +286,16 @@
   .cel-btn:hover:focus-visible,
   .cel-btn:active:focus-visible {
     box-shadow: inset 0 0 0 2px #ffffff, inset 0 0 0 4.5px #0662d1, 4px 4px 0 #111111;
+  }
+
+  .cel-btn-dark:hover,
+  .cel-btn-dark:active {
+    transform: none;
+    box-shadow: 4px 4px 0 #ff6b1a;
+  }
+
+  .cel-btn-dark:hover:focus-visible,
+  .cel-btn-dark:active:focus-visible {
+    box-shadow: inset 0 0 0 2px #111111, inset 0 0 0 4.5px #ffd500, 4px 4px 0 #ff6b1a;
   }
 }

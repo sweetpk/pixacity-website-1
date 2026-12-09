@@ -7,6 +7,7 @@
 
 export { default as ActionButton } from './ActionButton';
 export { default as AudienceCard } from './AudienceCard';
+export { default as CloudHorizon } from './CloudHorizon';
 export { default as Header } from './Header';
 export { default as LaunchModal } from './LaunchModal';
 export { default as SpaceCard } from './SpaceCard';

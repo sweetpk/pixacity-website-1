@@ -11,8 +11,8 @@ function AudienceIcon({ id }) {
   if (id === 'friends') {
     return (
       <svg
-        width="20"
-        height="20"
+        width="22"
+        height="22"
         viewBox="0 0 24 24"
         fill="none"
         stroke="currentColor"
@@ -32,8 +32,8 @@ function AudienceIcon({ id }) {
   if (id === 'students') {
     return (
       <svg
-        width="20"
-        height="20"
+        width="22"
+        height="22"
         viewBox="0 0 24 24"
         fill="none"
         stroke="currentColor"
@@ -50,8 +50,8 @@ function AudienceIcon({ id }) {
 
   return (
     <svg
-      width="20"
-      height="20"
+      width="22"
+      height="22"
       viewBox="0 0 24 24"
       fill="none"
       stroke="currentColor"
@@ -68,12 +68,21 @@ function AudienceIcon({ id }) {
 
 export default function AudienceCard({ item }) {
   return (
-    <article className="bg-white cel-card rounded-3xl p-5 sm:p-6 flex flex-col items-start gap-3">
-      <div
-        className="w-11 h-11 rounded-2xl border-2 border-[#111111] flex items-center justify-center shrink-0 text-[#111111]"
-        style={{ backgroundColor: item.accent }}
-      >
-        <AudienceIcon id={item.id} />
+    <article className="bg-white cel-card cel-card-hover rounded-[28px] p-6 sm:p-7 pb-8 flex flex-col items-start gap-4 relative overflow-hidden">
+      <div className="w-full flex items-center justify-between gap-3">
+        <div
+          className="w-12 h-12 rounded-2xl border-2 border-[#111111] shadow-[3px_3px_0_#111111] flex items-center justify-center shrink-0 text-[#111111]"
+          style={{ backgroundColor: item.accent }}
+        >
+          <AudienceIcon id={item.id} />
+        </div>
+
+        <span
+          aria-hidden="true"
+          className="font-['Outfit'] font-black text-2xl tracking-tight text-[#111111]/18 select-none"
+        >
+          {item.number}
+        </span>
       </div>
 
       <div className="flex flex-col gap-1.5">
@@ -84,6 +93,12 @@ export default function AudienceCard({ item }) {
           {item.description}
         </p>
       </div>
+
+      <span
+        aria-hidden="true"
+        className="absolute bottom-0 inset-x-0 h-2 border-t-[1.5px] border-[#111111]"
+        style={{ backgroundColor: item.accent }}
+      />
     </article>
   );
 }

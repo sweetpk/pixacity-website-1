@@ -36,6 +36,7 @@ pixacity-website-1/
 │   │   └── 📂 ui/                       # 2D HTML/Tailwind overlay & page components
 │   │       ├── ActionButton.jsx         # Cel-shaded primary/secondary app launch CTA
 │   │       ├── AudienceCard.jsx         # Cel-shaded "Who it’s for" audience card
+│   │       ├── CloudHorizon.jsx         # Cel-shaded cumulus cloud horizon divider
 │   │       ├── Header.jsx               # Minimal floating top bar with brand & CTA
 │   │       ├── LaunchModal.jsx          # Accessible private-room create / join code dialog
 │   │       ├── SpaceCard.jsx            # Hangout Space & Games Space showcase card
@@ -49,8 +50,9 @@ pixacity-website-1/
 │   ├── 📂 styles/                       # 🎨 Stylesheets
 │   │   └── index.css                    # Global resets, Tailwind import, sky gradients & cel tokens
 │   │
-│   ├── 📂 hooks/                        # 🪝 Custom React Hooks (ready for future hooks)
-│   │   └── index.js                     # Export custom hooks here (e.g. useAudio, useTheme)
+│   ├── 📂 hooks/                        # 🪝 Custom React Hooks
+│   │   ├── useReveal.js                 # Lightweight scroll-reveal IntersectionObserver hook
+│   │   └── index.js                     # Barrel export for custom hooks
 │   │
 │   ├── 📂 assets/                       # 🖼️ Project Media & Static Assets
 │   │   ├── 📂 images/                   # Brand emblem & optimized space renders
