@@ -14,7 +14,7 @@ import obstacleRushImg from '../assets/images/obstacle-rush.jpg';
 import arenaShooterImg from '../assets/images/arena-shooter.jpg';
 
 export const APP_CONFIG = {
-  url: '',
+  url: './pixacity_app/',
   ctaLabel: 'Enter Pixacity',
   shortCtaLabel: 'Open App'
 };

@@ -86,6 +86,7 @@ export function useRoomSession(deviceProfile) {
 
   const cleanupRoom = useCallback(() => {
     screenShareEngineRef.current?.stop(false);
+    voiceEngineRef.current?.detachScreenAudio();
     controllerRef.current?.dispose();
     controllerRef.current = null;
     signalingRef.current?.disconnect();
@@ -235,6 +236,12 @@ export function useRoomSession(deviceProfile) {
       const localName =
         roomStateRef.current.participants.find((p) => p.peerId === ctrl.localPeerId)?.name || 'You';
       eng.setScreenStream(res.stream, localName);
+      pushToast(
+        res.hasAudio
+          ? 'Screen sharing started with audio.'
+          : 'Screen sharing started (no audio track — check "Share audio" in browser picker to share sound).',
+        'info'
+      );
     },
     [pushToast]
   );
@@ -332,10 +339,12 @@ export function useRoomSession(deviceProfile) {
       onRemoteScreenStream: (peerId, stream) => {
         const pName = controllerRef.current?.participants.get(peerId)?.name || 'Presenter';
         engine.setScreenStream(stream, pName);
+        voiceEngine.attachScreenAudio(stream);
       },
       onPresenterChanged: (presenterId, presenterName) => {
         if (!presenterId) {
           engine.setScreenStream(null, '');
+          voiceEngine.detachScreenAudio();
         } else if (presenterId === controllerRef.current?.localPeerId && screenEngine.stream) {
           engine.setScreenStream(screenEngine.stream, presenterName || profile.name);
         }

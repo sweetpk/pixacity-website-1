@@ -37,6 +37,7 @@ export default function App() {
     if (session.phase === 'landing') {
       return (
         <LandingView
+          device={device}
           onStartCreate={() => {
             session.setLobbyError('');
             session.setPhase('lobby_create');
@@ -56,6 +57,7 @@ export default function App() {
         <PreJoinLobby
           mode={isCreate ? 'create' : 'join'}
           roomId={session.targetRoomId}
+          device={device}
           voiceEngine={session.voiceEngine}
           initialError={session.lobbyError}
           onBack={() => {

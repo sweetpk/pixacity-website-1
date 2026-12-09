@@ -4,7 +4,7 @@ import { AlertTriangle, RotateCcw } from 'lucide-react';
 export function ErrorState({ title = 'Session Ended', message, onBack }) {
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-5 pix-sky-bg">
-      <div className="pix-card rounded-3xl p-7 max-w-md w-full text-center flex flex-col items-center gap-4">
+      <div className="pix-card rounded-3xl p-7 [@media(max-height:500px)]:py-4 max-w-md w-full text-center flex flex-col items-center gap-4 [@media(max-height:500px)]:gap-2.5">
         <div className="w-12 h-12 rounded-2xl bg-[#fee2e2] border-2 border-[#111111] shadow-[3px_3px_0_#111111] flex items-center justify-center text-[#dc2626]">
           <AlertTriangle className="w-6 h-6" />
         </div>

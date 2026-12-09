@@ -7,7 +7,7 @@ export function ToastStack({ toasts }) {
   return (
     <div
       aria-live="polite"
-      className="fixed top-16 left-1/2 -translate-x-1/2 z-40 flex flex-col items-center gap-2 pointer-events-none w-full max-w-sm px-4"
+      className="fixed top-12 sm:top-16 left-1/2 -translate-x-1/2 z-40 flex flex-col items-center gap-2 pointer-events-none w-full max-w-sm px-3 sm:px-4"
     >
       {toasts.map((t) => {
         const Icon =

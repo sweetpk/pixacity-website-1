@@ -6,6 +6,7 @@ function readProfile() {
     return {
       isTouchDevice: false,
       isMobileLayout: false,
+      isCompactLandscape: false,
       isMobileDevice: false,
       isLandscape: true,
       isIPhone: false,
@@ -31,7 +32,7 @@ function readProfile() {
   const isIPad = /iPad/i.test(ua) || (/Macintosh/i.test(ua) && (navigator.maxTouchPoints ?? 0) > 1);
   const isIOS = isIPhone || isIPad;
   const isAndroid = /Android/i.test(ua);
-  const compactLandscape = width < 920 && height < 500;
+  const compactLandscape = width > height && height <= 560;
 
   const isMobileDevice =
     isAndroid ||
@@ -55,6 +56,7 @@ function readProfile() {
   return {
     isTouchDevice: hasTouch,
     isMobileLayout,
+    isCompactLandscape: compactLandscape,
     isMobileDevice,
     isLandscape: width > height,
     isIPhone,

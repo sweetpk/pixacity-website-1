@@ -24,14 +24,35 @@ export class ScreenShareEngine {
     }
 
     try {
-      const stream = await navigator.mediaDevices.getDisplayMedia({
-        video: {
-          frameRate: { ideal: 24, max: 30 },
-          width: { max: 1920 },
-          height: { max: 1080 },
-        },
-        audio: false,
-      });
+      const videoConstraints = {
+        frameRate: { ideal: 24, max: 30 },
+        width: { max: 1920 },
+        height: { max: 1080 },
+      };
+
+      let stream;
+      try {
+        stream = await navigator.mediaDevices.getDisplayMedia({
+          video: videoConstraints,
+          audio: {
+            echoCancellation: false,
+            noiseSuppression: false,
+            autoGainControl: false,
+          },
+          systemAudio: 'include',
+          surfaceSwitching: 'include',
+          selfBrowserSurface: 'exclude',
+        });
+      } catch (err) {
+        if (err?.name === 'TypeError' || err?.name === 'OverconstrainedError') {
+          stream = await navigator.mediaDevices.getDisplayMedia({
+            video: videoConstraints,
+            audio: true,
+          });
+        } else {
+          throw err;
+        }
+      }
 
       this.stop();
       this.stream = stream;
@@ -44,7 +65,12 @@ export class ScreenShareEngine {
         };
       }
 
-      return { stream, unsupported: false, error: null };
+      return {
+        stream,
+        hasAudio: stream.getAudioTracks().length > 0,
+        unsupported: false,
+        error: null,
+      };
     } catch (err) {
       const cancelled = err?.name === 'AbortError' || err?.name === 'NotAllowedError';
       return {

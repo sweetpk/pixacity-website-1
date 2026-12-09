@@ -34,6 +34,32 @@ export class VoiceEngine {
 
     /** @type {Map<string, { stream: MediaStream, audioEl: HTMLAudioElement, source: MediaStreamAudioSourceNode, gainNode: GainNode, pannerNode: StereoPannerNode, analyser: AnalyserNode, dataArray: Uint8Array }>} */
     this.remotePeers = new Map();
+
+    /** @type {{ stream: MediaStream, audioOnlyStream: MediaStream, audioEl: HTMLAudioElement, source: MediaStreamAudioSourceNode, gainNode: GainNode, trackId: string } | null} */
+    this.screenAudio = null;
+    this._pendingScreenStream = null;
+    this._pendingScreenAddTrack = null;
+    this._unlockHandler = null;
+  }
+
+  _bindAudioUnlock() {
+    if (typeof window === 'undefined' || this._unlockHandler) return;
+    this._unlockHandler = () => {
+      if (this.audioContext && this.audioContext.state === 'suspended') {
+        this.audioContext.resume().catch(() => {});
+      }
+    };
+    window.addEventListener('pointerdown', this._unlockHandler, { passive: true });
+    window.addEventListener('touchstart', this._unlockHandler, { passive: true });
+    window.addEventListener('keydown', this._unlockHandler, { passive: true });
+  }
+
+  _unbindAudioUnlock() {
+    if (typeof window === 'undefined' || !this._unlockHandler) return;
+    window.removeEventListener('pointerdown', this._unlockHandler);
+    window.removeEventListener('touchstart', this._unlockHandler);
+    window.removeEventListener('keydown', this._unlockHandler);
+    this._unlockHandler = null;
   }
 
   async ensureAudioContext() {
@@ -43,6 +69,7 @@ export class VoiceEngine {
       this.masterGain = this.audioContext.createGain();
       this.masterGain.gain.value = this.speakerMuted ? 0 : this.masterVolume;
       this.masterGain.connect(this.audioContext.destination);
+      this._bindAudioUnlock();
     }
     if (this.audioContext.state === 'suspended') {
       await this.audioContext.resume().catch(() => {});
@@ -158,7 +185,10 @@ export class VoiceEngine {
   }
 
   async attachRemotePeer(peerId, stream) {
-    if (!stream) return;
+    if (!stream) {
+      this.detachRemotePeer(peerId);
+      return;
+    }
     this.detachRemotePeer(peerId);
 
     const ctx = await this.ensureAudioContext();
@@ -210,6 +240,93 @@ export class VoiceEngine {
       // Ignore disconnect errors
     }
     this.remotePeers.delete(peerId);
+  }
+
+  async attachScreenAudio(stream) {
+    if (!stream) {
+      this.detachScreenAudio();
+      return;
+    }
+
+    const audioTrack =
+      typeof stream.getAudioTracks === 'function'
+        ? stream.getAudioTracks().find((t) => t.readyState !== 'ended')
+        : null;
+
+    if (!audioTrack) {
+      this.detachScreenAudio();
+      if (typeof stream.addEventListener === 'function') {
+        const onAddTrack = () => {
+          this.attachScreenAudio(stream);
+        };
+        this._pendingScreenStream = stream;
+        this._pendingScreenAddTrack = onAddTrack;
+        stream.addEventListener('addtrack', onAddTrack);
+      }
+      return;
+    }
+
+    if (
+      this.screenAudio &&
+      this.screenAudio.stream === stream &&
+      this.screenAudio.trackId === audioTrack.id
+    ) {
+      return;
+    }
+
+    this.detachScreenAudio();
+
+    const audioOnlyStream =
+      typeof MediaStream !== 'undefined' ? new MediaStream([audioTrack]) : stream;
+    const ctx = await this.ensureAudioContext();
+
+    // Critical WebRTC AudioContext workaround: keep a muted <audio> element pulling frames
+    const audioEl = typeof document !== 'undefined' ? document.createElement('audio') : null;
+    if (audioEl) {
+      audioEl.srcObject = audioOnlyStream;
+      audioEl.muted = true;
+      audioEl.playsInline = true;
+      audioEl.play?.().catch(() => {});
+    }
+
+    const source = ctx.createMediaStreamSource(audioOnlyStream);
+    const gainNode = ctx.createGain();
+    gainNode.gain.value = 1.0;
+
+    source.connect(gainNode);
+    gainNode.connect(this.masterGain);
+
+    this.screenAudio = {
+      stream,
+      audioOnlyStream,
+      audioEl,
+      source,
+      gainNode,
+      trackId: audioTrack.id,
+    };
+  }
+
+  detachScreenAudio() {
+    if (this._pendingScreenStream && this._pendingScreenAddTrack) {
+      try {
+        this._pendingScreenStream.removeEventListener('addtrack', this._pendingScreenAddTrack);
+      } catch {
+        // Ignore cleanup errors
+      }
+    }
+    this._pendingScreenStream = null;
+    this._pendingScreenAddTrack = null;
+
+    const entry = this.screenAudio;
+    if (!entry) return;
+    try {
+      if (entry.audioEl) entry.audioEl.srcObject = null;
+      entry.source?.disconnect();
+      entry.gainNode?.disconnect();
+    } catch {
+      // Ignore disconnect errors
+    }
+    this.screenAudio = null;
   }
 
   updateSpatialAudio(localPose, remotePositions, roomVoiceMode = 'proximity') {
@@ -280,6 +397,8 @@ export class VoiceEngine {
   }
 
   dispose() {
+    this._unbindAudioUnlock();
+    this.detachScreenAudio();
     for (const peerId of Array.from(this.remotePeers.keys())) {
       this.detachRemotePeer(peerId);
     }

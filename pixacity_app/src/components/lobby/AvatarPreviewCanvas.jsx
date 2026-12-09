@@ -96,6 +96,10 @@ export function AvatarPreviewCanvas({ avatarConfig }) {
     };
     window.addEventListener('resize', onResize);
 
+    const resizeObserver =
+      typeof ResizeObserver !== 'undefined' ? new ResizeObserver(onResize) : null;
+    resizeObserver?.observe(container);
+
     let rafId = null;
     let last = performance.now();
     const tick = (now) => {
@@ -112,6 +116,7 @@ export function AvatarPreviewCanvas({ avatarConfig }) {
 
     return () => {
       if (rafId !== null) cancelAnimationFrame(rafId);
+      resizeObserver?.disconnect();
       window.removeEventListener('resize', onResize);
       renderer.domElement.removeEventListener('pointerdown', onPointerDown);
       window.removeEventListener('pointermove', onPointerMove);
@@ -162,9 +167,9 @@ export function AvatarPreviewCanvas({ avatarConfig }) {
   }, [avatarConfig]);
 
   return (
-    <div className="relative w-full h-full min-h-[220px] rounded-2xl overflow-hidden bg-[linear-gradient(180deg,#0d7ef0_0%,#5db8ff_60%,#bce5ff_100%)] border-2 border-[#111111] shadow-[4px_4px_0_#111111]">
+    <div className="relative w-full h-full min-h-[140px] rounded-2xl overflow-hidden bg-[linear-gradient(180deg,#0d7ef0_0%,#5db8ff_60%,#bce5ff_100%)] border-2 border-[#111111] shadow-[4px_4px_0_#111111]">
       <div ref={containerRef} className="w-full h-full" />
-      <span className="pointer-events-none absolute bottom-2.5 left-1/2 -translate-x-1/2 text-[11px] font-bold text-[#111111] bg-white/90 border border-[#111111] px-2.5 py-0.5 rounded-full">
+      <span className="pointer-events-none absolute bottom-2 left-1/2 -translate-x-1/2 text-[10px] font-bold text-[#111111] bg-white/90 border border-[#111111] px-2 py-0.5 rounded-full whitespace-nowrap">
         Drag to rotate
       </span>
     </div>

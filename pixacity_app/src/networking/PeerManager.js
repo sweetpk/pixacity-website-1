@@ -17,7 +17,7 @@ export class PeerManager {
     this.localMicStream = null;
     this.localScreenStream = null;
 
-    /** @type {Map<string, { pc: RTCPeerConnection, polite: boolean, makingOffer: boolean, ignoreOffer: boolean, isSettingRemoteAnswerPending: boolean, controlCh: RTCDataChannel | null, stateCh: RTCDataChannel | null, micSenders: RTCRtpSender[], screenSenders: RTCRtpSender[], remoteStreamKinds: Map<string, string>, screenStream: MediaStream | null, audioStream: MediaStream | null }>} */
+    /** @type {Map<string, { pc: RTCPeerConnection, polite: boolean, makingOffer: boolean, ignoreOffer: boolean, isSettingRemoteAnswerPending: boolean, controlCh: RTCDataChannel | null, stateCh: RTCDataChannel | null, micSenders: RTCRtpSender[], screenSenders: RTCRtpSender[], remoteStreamKinds: Map<string, string>, remoteTrackKinds: Map<string, string>, remoteStreamsById: Map<string, MediaStream>, screenStream: MediaStream | null, audioStream: MediaStream | null }>} */
     this.peers = new Map();
   }
 
@@ -41,7 +41,7 @@ export class PeerManager {
   _syncMicTrackForPeer(remotePeerId, entry, audioTrack) {
     if (entry.micSenders.length > 0 && audioTrack) {
       entry.micSenders[0].replaceTrack(audioTrack).catch(() => {});
-      this._sendStreamMeta(remotePeerId, this.localMicStream.id, 'mic');
+      this._sendStreamMeta(remotePeerId, this.localMicStream, 'mic');
       return;
     }
 
@@ -58,7 +58,7 @@ export class PeerManager {
     }
 
     if (audioTrack && this.localMicStream) {
-      this._sendStreamMeta(remotePeerId, this.localMicStream.id, 'mic');
+      this._sendStreamMeta(remotePeerId, this.localMicStream, 'mic');
       const sender = entry.pc.addTrack(audioTrack, this.localMicStream);
       entry.micSenders.push(sender);
     }
@@ -76,18 +76,20 @@ export class PeerManager {
 
     if (!this.localScreenStream) return;
 
-    this._sendStreamMeta(remotePeerId, this.localScreenStream.id, 'screen');
+    this._sendStreamMeta(remotePeerId, this.localScreenStream, 'screen');
     for (const track of this.localScreenStream.getTracks()) {
       const sender = entry.pc.addTrack(track, this.localScreenStream);
       entry.screenSenders.push(sender);
     }
   }
 
-  _sendStreamMeta(remotePeerId, streamId, kind) {
+  _sendStreamMeta(remotePeerId, stream, kind) {
+    if (!stream) return;
     this.signaling.sendSignal(remotePeerId, {
       kind: 'stream-meta',
-      streamId,
+      streamId: stream.id,
       streamKind: kind,
+      trackIds: stream.getTracks().map((t) => t.id),
     });
   }
 
@@ -110,6 +112,8 @@ export class PeerManager {
       micSenders: [],
       screenSenders: [],
       remoteStreamKinds: new Map(),
+      remoteTrackKinds: new Map(),
+      remoteStreamsById: new Map(),
       screenStream: null,
       audioStream: null,
     };
@@ -189,18 +193,27 @@ export class PeerManager {
 
     pc.ontrack = (event) => {
       const stream = event.streams?.[0] || new MediaStream([event.track]);
-      const metaKind = entry.remoteStreamKinds.get(stream.id);
-      const isScreen = metaKind === 'screen' || event.track.kind === 'video';
+      entry.remoteStreamsById.set(stream.id, stream);
+
+      const metaKind =
+        entry.remoteStreamKinds.get(stream.id) || entry.remoteTrackKinds.get(event.track.id);
+      const isScreen =
+        metaKind === 'screen' ||
+        event.track.kind === 'video' ||
+        stream.getVideoTracks().length > 0 ||
+        (entry.screenStream && entry.screenStream.id === stream.id);
 
       if (isScreen) {
         entry.screenStream = stream;
         this.callbacks.onRemoteScreenStream?.(remotePeerId, stream);
-        event.track.onended = () => {
-          if (entry.screenStream === stream) {
-            entry.screenStream = null;
-            this.callbacks.onRemoteScreenStream?.(remotePeerId, null);
-          }
-        };
+        if (event.track.kind === 'video') {
+          event.track.onended = () => {
+            if (entry.screenStream === stream) {
+              entry.screenStream = null;
+              this.callbacks.onRemoteScreenStream?.(remotePeerId, null);
+            }
+          };
+        }
       } else if (event.track.kind === 'audio') {
         entry.audioStream = stream;
         this.callbacks.onRemoteAudioStream?.(remotePeerId, stream);
@@ -226,7 +239,24 @@ export class PeerManager {
     if (!entry) return;
 
     if (data.kind === 'stream-meta') {
-      entry.remoteStreamKinds.set(data.streamId, data.streamKind);
+      if (data.streamId && data.streamKind) {
+        entry.remoteStreamKinds.set(data.streamId, data.streamKind);
+      }
+      if (Array.isArray(data.trackIds) && data.streamKind) {
+        for (const tid of data.trackIds) {
+          entry.remoteTrackKinds.set(tid, data.streamKind);
+        }
+      }
+
+      if (data.streamKind === 'screen' && data.streamId) {
+        const existingStream = entry.remoteStreamsById.get(data.streamId);
+        if (existingStream && entry.audioStream?.id === data.streamId) {
+          entry.audioStream = null;
+          entry.screenStream = existingStream;
+          this.callbacks.onRemoteAudioStream?.(fromPeerId, null);
+          this.callbacks.onRemoteScreenStream?.(fromPeerId, existingStream);
+        }
+      }
       return;
     }
 

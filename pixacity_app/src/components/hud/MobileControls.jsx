@@ -27,8 +27,9 @@ export function MobileControls({
   const camPointerId = useRef(null);
   const camLast = useRef({ x: 0, y: 0 });
 
-  const joySize = isLandscape ? 102 : 114;
-  const maxRadius = joySize * 0.38;
+  const joySize = isLandscape ? 134 : 138;
+  const maxRadius = 50;
+  const deadzone = 0.08;
 
   const updateJoystickFromClient = (clientX, clientY) => {
     const el = joyOuterRef.current;
@@ -45,10 +46,17 @@ export function MobileControls({
       dy = (dy / dist) * maxRadius;
     }
 
-    const normX = dx / maxRadius;
-    const normY = -dy / maxRadius;
+    const rawMag = Math.min(1, dist / maxRadius);
+    let normX = 0;
+    let normY = 0;
+    if (rawMag > deadzone && dist > 0.001) {
+      const scaled = (rawMag - deadzone) / (1 - deadzone);
+      normX = (dx / dist) * scaled;
+      normY = (-dy / dist) * scaled;
+    }
+
     setKnobOffset({ x: dx, y: dy });
-    setIsSprinting(Math.hypot(normX, normY) > 0.86);
+    setIsSprinting(rawMag > 0.85);
     onJoystickChange(normX, normY);
   };
 
@@ -84,12 +92,19 @@ export function MobileControls({
         }}
       />
 
-      {/* Bottom-Left: Ergonomic Virtual Thumbstick */}
+      {/* Bottom-Left: Forgiving Touch Capture Zone + Ergonomic Inset Thumbstick */}
       {!seatedSeat && (
         <div
-          ref={joyOuterRef}
-          style={{ width: joySize, height: joySize }}
-          className="fixed bottom-5 left-5 z-20 rounded-full bg-white/70 backdrop-blur-sm border-2 border-[#111111] shadow-[3px_3px_0_#111111] flex items-center justify-center touch-none-strict"
+          aria-label="Movement Joystick Area"
+          style={{
+            left: 'max(14px, env(safe-area-inset-left, 0px))',
+            bottom: 'max(8px, env(safe-area-inset-bottom, 0px))',
+            width: 196,
+            height: 184,
+            paddingLeft: 26,
+            paddingBottom: 22,
+          }}
+          className="fixed z-20 flex items-end justify-start touch-none-strict"
           onPointerDown={(e) => {
             e.stopPropagation();
             joyPointerId.current = e.pointerId;
@@ -113,23 +128,49 @@ export function MobileControls({
           }}
         >
           <div
-            className={`w-11 h-11 rounded-full border-2 border-[#111111] shadow-[2px_2px_0_#111111] transition-colors ${
-              isSprinting ? 'bg-[#ffd500]' : 'bg-white'
+            ref={joyOuterRef}
+            style={{ width: joySize, height: joySize }}
+            className={`relative rounded-full backdrop-blur-sm border-[2.5px] border-[#111111] shadow-[4px_4px_0_#111111] flex items-center justify-center transition-colors ${
+              isSprinting
+                ? 'bg-[#fff9d6]/85 ring-4 ring-[#ffd500]/75'
+                : 'bg-white/75'
             }`}
-            style={{
-              transform: `translate(${knobOffset.x}px, ${knobOffset.y}px)`,
-            }}
-          />
+          >
+            {/* Subtle directional rim ticks */}
+            <span className="pointer-events-none absolute top-2 left-1/2 -translate-x-1/2 w-1.5 h-1.5 rounded-full bg-[#111111]/35" />
+            <span className="pointer-events-none absolute bottom-2 left-1/2 -translate-x-1/2 w-1.5 h-1.5 rounded-full bg-[#111111]/35" />
+            <span className="pointer-events-none absolute left-2 top-1/2 -translate-y-1/2 w-1.5 h-1.5 rounded-full bg-[#111111]/35" />
+            <span className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 w-1.5 h-1.5 rounded-full bg-[#111111]/35" />
+
+            {/* Tactile Center Knob */}
+            <div
+              className={`w-[58px] h-[58px] rounded-full border-[2.5px] border-[#111111] shadow-[2px_2px_0_#111111] flex items-center justify-center transition-colors ${
+                isSprinting ? 'bg-[#ffd500]' : 'bg-white'
+              }`}
+              style={{
+                transform: `translate(${knobOffset.x}px, ${knobOffset.y}px)`,
+              }}
+            >
+              <span className="w-4 h-4 rounded-full border-2 border-[#111111]/35 bg-[#eaf5ff]" />
+            </div>
+          </div>
         </div>
       )}
 
-      {/* Bottom-Right: Dedicated Jump & Contextual Seat Actions (Screen sharing is desktop-only) */}
-      <div className="fixed bottom-5 right-5 z-20 flex flex-col items-end gap-2.5 pointer-events-auto">
+      {/* Bottom-Right: Mirrored Inset Jump & Contextual Seat Actions */}
+      <div
+        style={{
+          right: 'max(36px, calc(env(safe-area-inset-right, 0px) + 28px))',
+          bottom: 'max(28px, calc(env(safe-area-inset-bottom, 0px) + 22px))',
+        }}
+        className="fixed z-20 flex flex-col items-end gap-2.5 pointer-events-auto"
+      >
         {seatedSeat ? (
           <>
             {seatedSeat.isPresentationSeat && (
               <button
                 type="button"
+                onPointerDown={(e) => e.stopPropagation()}
                 onClick={onToggleFreeLook}
                 className="pix-btn h-11 px-4 rounded-full bg-white text-[#111111] text-xs font-extrabold flex items-center gap-1.5 cursor-pointer"
               >
@@ -148,6 +189,7 @@ export function MobileControls({
             )}
             <button
               type="button"
+              onPointerDown={(e) => e.stopPropagation()}
               onClick={onStand}
               className="pix-btn h-12 px-5 rounded-full bg-[#ffd500] text-[#111111] text-xs font-extrabold flex items-center gap-2 cursor-pointer"
             >
@@ -160,8 +202,9 @@ export function MobileControls({
             {nearestSeat && (
               <button
                 type="button"
+                onPointerDown={(e) => e.stopPropagation()}
                 onClick={onSit}
-                className="pix-btn h-11 px-4 rounded-full bg-[#ffd500] text-[#111111] text-xs font-extrabold flex items-center gap-1.5 cursor-pointer"
+                className="pix-btn h-11 px-5 rounded-full bg-[#ffd500] text-[#111111] text-xs font-extrabold flex items-center gap-1.5 cursor-pointer"
               >
                 <Armchair className="w-4 h-4" />
                 <span>Sit</span>
@@ -175,10 +218,10 @@ export function MobileControls({
                 onJump();
               }}
               aria-label="Jump"
-              className="pix-btn w-16 h-16 rounded-full bg-white/95 active:scale-95 text-[#111111] flex flex-col items-center justify-center touch-none-strict cursor-pointer"
+              className="pix-btn w-[72px] h-[72px] rounded-full bg-white/95 active:scale-95 text-[#111111] flex flex-col items-center justify-center touch-none-strict cursor-pointer"
             >
               <ArrowUp className="w-5 h-5" />
-              <span className="text-[10px] font-extrabold uppercase tracking-wider">Jump</span>
+              <span className="text-[11px] font-extrabold uppercase tracking-wider">Jump</span>
             </button>
           </>
         )}

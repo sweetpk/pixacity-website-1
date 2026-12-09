@@ -3,7 +3,7 @@ import React from 'react';
 export function LoadingScreen({ progress = 0, status = 'Entering Pixacity...' }) {
   return (
     <div className="fixed inset-0 z-50 flex flex-col items-center justify-center px-6 pix-sky-bg">
-      <div className="pix-card rounded-3xl px-8 py-7 max-w-sm w-full text-center flex flex-col items-center gap-4">
+      <div className="pix-card rounded-3xl px-8 py-7 [@media(max-height:500px)]:py-4 max-w-sm w-full text-center flex flex-col items-center gap-4 [@media(max-height:500px)]:gap-2.5">
         <div className="w-12 h-12 rounded-2xl bg-[#ffd500] border-2 border-[#111111] shadow-[3px_3px_0_#111111] flex items-center justify-center">
           <div className="w-6 h-6 border-[3px] border-[#111111]/25 border-t-[#111111] rounded-full animate-spin" />
         </div>

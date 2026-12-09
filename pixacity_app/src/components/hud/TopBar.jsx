@@ -24,16 +24,16 @@ export function TopBar({
               type="button"
               onClick={onToggleMic}
               aria-label={micEnabled && !mutedByHost ? 'Mute mic' : 'Unmute mic'}
-              className={`w-8 h-8 rounded-full border-2 border-[#111111] flex items-center justify-center cursor-pointer transition ${
+              className={`w-9 h-9 rounded-full border-2 border-[#111111] flex items-center justify-center cursor-pointer transition ${
                 micEnabled && !mutedByHost
                   ? `bg-[#bae6fd] text-[#111111] ${isSpeaking ? 'speaking-pulse' : ''}`
                   : 'bg-[#fee2e2] text-[#b91c1c]'
               }`}
             >
               {micEnabled && !mutedByHost ? (
-                <Mic className="w-3.5 h-3.5" />
+                <Mic className="w-4 h-4" />
               ) : (
-                <MicOff className="w-3.5 h-3.5" />
+                <MicOff className="w-4 h-4" />
               )}
             </button>
           ) : (
@@ -76,7 +76,7 @@ export function TopBar({
         <button
           type="button"
           onClick={onOpenMenu}
-          className="pointer-events-auto pix-btn rounded-full px-3 py-1.5 bg-white hover:bg-[#eaf5ff] flex items-center gap-2 text-xs font-extrabold text-[#111111] cursor-pointer"
+          className="pointer-events-auto pix-btn rounded-full min-h-[38px] px-3 py-1.5 bg-white hover:bg-[#eaf5ff] flex items-center gap-2 text-xs font-extrabold text-[#111111] cursor-pointer"
           aria-label="Open Room Menu"
         >
           <Users className="w-3.5 h-3.5 text-[#ff6b1a]" />
