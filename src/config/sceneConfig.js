@@ -109,25 +109,17 @@ export const CLOUD_ARCHETYPES = [
 // --- 4. Cloud Placements Across 3 Depth Layers ---
 // `nx` is normalized horizontal position (-1.0 to +1.0 of frustum half-width at depth `z`).
 export const CLOUD_DEFS = [
-  // Far horizon atmospheric clouds (high & mid sky, spanning full width)
-  { nx: -0.92, y: 3.4, z: -18, scale: 1.55, speed: 0.14, arch: 2, layer: 'far', phase: 0.2 },
-  { nx: -0.25, y: 4.5, z: -20, scale: 1.4, speed: 0.11, arch: 3, layer: 'far', phase: 1.5 },
-  { nx: 0.38, y: 2.7, z: -17, scale: 1.5, speed: 0.13, arch: 0, layer: 'far', phase: 2.8 },
-  { nx: 0.95, y: 2.6, z: -19, scale: 1.65, speed: 0.12, arch: 1, layer: 'far', phase: 4.1 },
+  // Far horizon atmospheric clouds
+  { nx: -0.78, y: 3.4, z: -18, scale: 1.45, speed: 0.14, arch: 2, layer: 'far', phase: 0.2 },
+  { nx: 0.42, y: 2.8, z: -17, scale: 1.4, speed: 0.12, arch: 0, layer: 'far', phase: 2.8 },
 
-  // Midground sculptural clouds (evenly distributed left-to-right across sky)
-  { nx: -0.85, y: 0.8, z: -9, scale: 1.35, speed: 0.22, arch: 0, layer: 'mid', phase: 0.7 },
-  { nx: -0.45, y: 2.3, z: -11, scale: 1.15, speed: 0.19, arch: 1, layer: 'mid', phase: 2.1 },
-  { nx: 0.02, y: -2.2, z: -8, scale: 1.3, speed: 0.24, arch: 2, layer: 'mid', phase: 3.4 },
-  { nx: 0.48, y: 2.0, z: -10, scale: 1.2, speed: 0.20, arch: 3, layer: 'mid', phase: 4.9 },
-  { nx: 0.88, y: -0.3, z: -8.5, scale: 1.4, speed: 0.23, arch: 1, layer: 'mid', phase: 1.2 },
-  { nx: -0.62, y: -2.6, z: -9.5, scale: 1.25, speed: 0.21, arch: 2, layer: 'mid', phase: 5.5 },
+  // Midground sculptural clouds (well-spaced across the sky)
+  { nx: -0.48, y: 2.1, z: -11, scale: 1.15, speed: 0.19, arch: 1, layer: 'mid', phase: 2.1 },
+  { nx: 0.86, y: 0.1, z: -8.5, scale: 1.3, speed: 0.22, arch: 1, layer: 'mid', phase: 1.2 },
+  { nx: -0.82, y: -0.6, z: -9, scale: 1.25, speed: 0.21, arch: 2, layer: 'mid', phase: 4.5 },
 
-  // Foreground framing clouds (subtle bottom-left & bottom-right corners + soft depth parallax)
-  { nx: -0.88, y: -3.2, z: -3.2, scale: 1.45, speed: 0.30, arch: 0, layer: 'near', phase: 0.9 },
-  { nx: 0.86, y: -3.0, z: -2.8, scale: 1.5, speed: 0.32, arch: 1, layer: 'near', phase: 2.7 },
-  { nx: -0.28, y: -3.85, z: -4.2, scale: 1.25, speed: 0.28, arch: 2, layer: 'near', phase: 4.3 },
-  { nx: 0.36, y: -3.75, z: -3.8, scale: 1.3, speed: 0.29, arch: 3, layer: 'near', phase: 5.8 }
+  // Subtle foreground accent cloud
+  { nx: 0.72, y: -2.5, z: -4, scale: 1.2, speed: 0.27, arch: 3, layer: 'near', phase: 5.2 }
 ];
 
 // --- 5. Floating Star Sparkles & Dust Motes ---

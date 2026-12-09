@@ -10,6 +10,7 @@
  */
 
 import React, { useCallback, useState } from 'react';
+import logoImg from '../assets/images/logo_transparent.png';
 import { CelShadedCanvas } from '../components/canvas';
 import {
   ActionButton,
@@ -70,7 +71,7 @@ export default function HomePage() {
         {/* 1. Interactive 3D Sky Hero + Cloud Horizon */}
         <section
           aria-labelledby="hero-heading"
-          className="relative min-h-svh [@media(max-height:540px)]:min-h-[480px] sky-gradient flex flex-col justify-between items-center px-4 sm:px-6 pt-24 pb-10 sm:pb-14 [@media(max-height:540px)]:pt-20 [@media(max-height:540px)]:pb-6 overflow-hidden"
+          className="relative min-h-svh [@media(max-height:540px)]:min-h-[480px] sky-gradient flex flex-col justify-between items-center px-4 sm:px-6 pt-24 pb-7 sm:pb-12 [@media(max-height:540px)]:pt-20 [@media(max-height:540px)]:pb-6 overflow-hidden"
         >
           <SunRaysOverlay />
           <CelShadedCanvas />
@@ -213,22 +214,30 @@ export default function HomePage() {
           </section>
 
           <footer className="max-w-5xl w-full mx-auto px-4 sm:px-6 pb-8 pt-1">
-            <div className="bg-white cel-card rounded-2xl sm:rounded-full px-5 py-3 sm:py-2 flex flex-col sm:flex-row items-center justify-between gap-2 sm:gap-4 text-xs sm:text-sm font-bold text-[#111111] text-center sm:text-left">
-              <div className="flex flex-wrap items-center justify-center gap-2">
-                <span className="inline-flex items-center gap-2 font-['Outfit'] font-black text-sm sm:text-base">
-                  <span
-                    aria-hidden="true"
-                    className="w-2 h-2 rounded-full bg-[#ff6b1a] border border-[#111111]"
-                  />
-                  Pixacity
-                </span>
-                <span aria-hidden="true">·</span>
-                <span>© 2026 · www.pixacity.com</span>
+            <div className="bg-white cel-card-lg rounded-[28px] px-6 py-5 sm:px-8 sm:py-6 flex flex-col sm:flex-row items-center justify-between gap-5 text-center sm:text-left">
+              <div className="flex flex-col sm:flex-row items-center gap-3.5 sm:gap-4">
+                <img
+                  src={logoImg}
+                  alt="Pixacity emblem"
+                  width={1024}
+                  height={1024}
+                  loading="lazy"
+                  decoding="async"
+                  className="h-14 sm:h-16 w-auto object-contain shrink-0"
+                />
+                <div className="flex flex-col gap-0.5">
+                  <span className="font-['Outfit'] font-black text-2xl sm:text-3xl tracking-tight text-[#111111]">
+                    Pixacity
+                  </span>
+                  <span className="text-xs sm:text-sm font-bold text-[#444444]">
+                    www.pixacity.com · © 2026
+                  </span>
+                </div>
               </div>
 
               <a
                 href="#top"
-                className="inline-flex items-center justify-center gap-1 min-h-[44px] px-2 underline underline-offset-4 hover:opacity-75 text-[#111111]"
+                className="cel-btn min-h-[44px] px-5 py-2 rounded-full bg-[#fff9ec] hover:bg-[#ffd500] text-[#111111] font-extrabold text-sm inline-flex items-center justify-center gap-1.5 no-underline shrink-0"
               >
                 <span>Back to top</span>
                 <span aria-hidden="true">↑</span>
