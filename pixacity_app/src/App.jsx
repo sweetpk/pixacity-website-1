@@ -4,6 +4,7 @@ import { useRoomSession } from './hooks/useRoomSession.js';
 import { LandingView } from './components/lobby/LandingView.jsx';
 import { PreJoinLobby } from './components/lobby/PreJoinLobby.jsx';
 import { TopBar } from './components/hud/TopBar.jsx';
+import { FpsCounter } from './components/hud/FpsCounter.jsx';
 import { MobileControls } from './components/hud/MobileControls.jsx';
 import { InteractionPrompt } from './components/hud/InteractionPrompt.jsx';
 import { PresentationBanner } from './components/hud/PresentationBanner.jsx';
@@ -107,6 +108,9 @@ export default function App() {
               onToggleMic={session.toggleMic}
               onOpenMenu={session.openMenu}
             />
+
+            {/* TEMPORARY: remove later */}
+            <FpsCounter />
 
             <PresentationBanner
               presenterName={roomState.presenterName}

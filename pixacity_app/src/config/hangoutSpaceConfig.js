@@ -60,8 +60,7 @@ export const COLLISION_BOXES = [
   { id: 'SW_CornerDecor', minX: -10.0, maxX: -8.52, minZ: 1.12, maxZ: 2.68, maxY: 1.8 },
 
   // East Wing Games & Vinyl Corner
-  { id: 'FoosballTable', minX: 5.98, maxX: 7.22, minZ: -2.47, maxZ: -1.03, maxY: 0.95 },
-  { id: 'PingPongTable', minX: 5.64, maxX: 7.86, minZ: 0.43, maxZ: 1.77, maxY: 0.95 },
+  { id: 'AirHockeyTable', minX: 6.36, maxX: 7.74, minZ: -1.52, maxZ: 1.02, maxY: 0.9 },
   { id: 'VinylConsole', minX: 9.32, maxX: 10.0, minZ: -2.38, maxZ: -0.62, maxY: 1.2 },
   { id: 'ArcadeCabinets', minX: 9.12, maxX: 10.0, minZ: 0.86, maxZ: 2.48, maxY: 1.8 },
 
@@ -99,6 +98,16 @@ export const PODIUM_CONFIG = {
   pos: [4.15, 0.2, -6.18],
   interactRadius: 1.95,
   label: 'Presenter Podium',
+};
+
+// Game-ready Air Hockey table coordinates (Blender X,Y,Z -> Three.js X,Z,-Y)
+export const AIR_HOCKEY_CONFIG = {
+  meshName: 'AirHockey_Playfield',
+  center: [7.05, 0.79, -0.25],
+  surfaceY: 0.79,
+  innerBounds: { minX: 6.49, maxX: 7.61, minZ: -1.39, maxZ: 0.89 },
+  outerBounds: { minX: 6.38, maxX: 7.72, minZ: -1.5, maxZ: 1.0 },
+  goalSlot: { minX: 6.83, maxX: 7.27, northZ: -1.39, southZ: 0.89 },
 };
 
 // 15 clear, well-spaced spawn locations across the main social promenade

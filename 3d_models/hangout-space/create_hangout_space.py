@@ -11,7 +11,7 @@ Zones:
   - 04_Cafe_Bar: NW Cafe/Boba bar, mint mini-fridge, espresso machine, barstools & pendants;
     SW Pool / Billiards Lounge with emerald felt pool table, racked balls, cues & billiard lamp
   - 05_Games_And_Music: NE Games_Space_Portal archway + neon gamepad; Games Zone with
-    Foosball table, Ping-Pong / Table Tennis table, Vinyl turntable console, & Dual Arcades
+    Air Hockey table, Vinyl turntable console, & Upgraded Dual Arcades
   - 06_Balcony_Lounge: Cedar sunset deck, glass/wood railings, Edison string lights,
     West L-bench pod, 4-stool railing viewpoint bar, East fire-bowl & 3 lounge chairs
 
@@ -261,6 +261,91 @@ def add_box_bounds(name, x0, x1, y0, y1, z0, z1, material, collection, bevel=0.0
     return add_box(name, size, center, material, collection, bevel=bevel, cast_shadow=cast_shadow)
 
 
+def add_merged_boxes(name, box_specs, material, collection, loc=(0, 0, 0), rot=(0, 0, 0), bevel=0.0, cast_shadow=True):
+    bm = bmesh.new()
+    for center, size in box_specs:
+        sx, sy, sz = size
+        cx, cy, cz = center
+        ret = bmesh.ops.create_cube(bm, size=1.0)
+        verts = ret["verts"]
+        bmesh.ops.scale(bm, vec=(sx, sy, sz), verts=verts)
+        bmesh.ops.translate(bm, vec=(cx, cy, cz), verts=verts)
+    if bevel > 0.0:
+        bmesh.ops.bevel(bm, geom=list(bm.edges), offset=bevel, segments=1, affect="EDGES", clamp_overlap=True)
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    for f in bm.faces:
+        f.smooth = False
+    mesh = bpy.data.meshes.new(name + "_Mesh")
+    bm.to_mesh(mesh)
+    bm.free()
+
+    obj = bpy.data.objects.new(name, mesh)
+    obj.location = loc
+    obj.rotation_euler = rot
+    return finalize_mesh(obj, material=material, collection=collection, cast_shadow=cast_shadow)
+
+
+def add_merged_quads(name, quad_specs, material, collection, loc=(0, 0, 0), rot=(0, 0, 0), cast_shadow=False):
+    """Build flat front-facing (-Y) pixel quads in 1 mesh (2 tris per rect, guaranteed -Y normal)."""
+    bm = bmesh.new()
+    for center, size in quad_specs:
+        cx, cy, cz = center
+        sx, _, sz = size
+        hx, hz = sx * 0.5, sz * 0.5
+        v0 = bm.verts.new((cx - hx, cy, cz - hz))
+        v1 = bm.verts.new((cx + hx, cy, cz - hz))
+        v2 = bm.verts.new((cx + hx, cy, cz + hz))
+        v3 = bm.verts.new((cx - hx, cy, cz + hz))
+        f = bm.faces.new((v0, v1, v2, v3))
+        f.smooth = False
+    mesh = bpy.data.meshes.new(name + "_Mesh")
+    bm.to_mesh(mesh)
+    bm.free()
+
+    obj = bpy.data.objects.new(name, mesh)
+    obj.location = loc
+    obj.rotation_euler = rot
+    if material is not None:
+        obj.data.materials.append(material)
+    obj.visible_shadow = cast_shadow
+    if collection is not None:
+        link_to_collection(obj, collection)
+    return obj
+
+
+def add_flat_ring(name, inner_r, outer_r, z0, z1, segments, center_xy, material, collection, start_angle=0.0, end_angle=2.0 * math.pi, cast_shadow=False):
+    """Low-poly flush floor ring decal (top surface + subtle edge bevel, omitting hidden bottom)."""
+    bm = bmesh.new()
+    cx, cy = center_xy
+    is_closed = abs((end_angle - start_angle) - 2.0 * math.pi) < 1e-4
+    n_steps = segments if is_closed else segments + 1
+
+    top_in, top_out = [], []
+    for i in range(n_steps):
+        t = i / segments
+        ang = start_angle + t * (end_angle - start_angle)
+        ca, sa = math.cos(ang), math.sin(ang)
+        top_in.append(bm.verts.new((cx + inner_r * ca, cy + inner_r * sa, z1)))
+        top_out.append(bm.verts.new((cx + outer_r * ca, cy + outer_r * sa, z1)))
+
+    for i in range(segments):
+        j = (i + 1) % segments if is_closed else i + 1
+        f = bm.faces.new((top_in[i], top_out[i], top_out[j], top_in[j]))
+        f.smooth = False
+
+    mesh = bpy.data.meshes.new(name + "_Mesh")
+    bm.to_mesh(mesh)
+    bm.free()
+
+    obj = bpy.data.objects.new(name, mesh)
+    if material is not None:
+        obj.data.materials.append(material)
+    obj.visible_shadow = cast_shadow
+    if collection is not None:
+        link_to_collection(obj, collection)
+    return obj
+
+
 def add_cylinder(name, radius1, radius2, depth, segments, center, material, collection, rot=(0, 0, 0), cap_ends=True, cast_shadow=True):
     bm = bmesh.new()
     bmesh.ops.create_cone(bm, cap_ends=cap_ends, cap_tris=False, segments=segments, radius1=radius1, radius2=radius2, depth=depth)
@@ -430,9 +515,8 @@ def build_materials():
         "leaf_olive": create_matte_material("Mat_Leaf_Olive", 94, 148, 78, roughness=0.84, specular=0.10),
 
         "portal_indigo": create_matte_material("Mat_Portal_Indigo", 34, 32, 62, roughness=0.78, specular=0.15),
-        "foosball_pitch": create_matte_material("Mat_Foosball_Pitch", 56, 138, 74, roughness=0.86, specular=0.08),
+        "airhockey_ice": create_matte_material("Mat_AirHockey_Ice", 232, 244, 255, roughness=0.22, specular=0.35),
         "pool_felt": create_matte_material("Mat_Pool_Emerald", 28, 112, 86, roughness=0.92, specular=0.05),
-        "pingpong_top": create_matte_material("Mat_PingPong_Navy", 32, 62, 114, roughness=0.82, specular=0.10),
         "team_red": create_matte_material("Mat_Team_Red", 206, 58, 56, roughness=0.76, specular=0.15),
         "team_blue": create_matte_material("Mat_Team_Blue", 54, 114, 208, roughness=0.76, specular=0.15),
         "arcade_purple": create_matte_material("Mat_Arcade_Purple", 74, 52, 132, roughness=0.72, specular=0.18),
@@ -880,7 +964,7 @@ def build_cafe_bar_and_pool(mats, coll):
 
 
 # ---------------------------------------------------------------------------
-# Zone 5: East Wing — Games Space Portal + Foosball + Ping-Pong + Vinyl + Dual Arcades
+# Zone 5: East Wing — Games Space Portal + Air Hockey + Vinyl + Dual Arcades
 # ---------------------------------------------------------------------------
 def build_games_and_music(mats, coll):
     # Games_Space_Portal Archway (X: 9.60 .. 10.00, Y: 3.60 .. 6.00, Z: 0.0 .. 3.35)
@@ -912,54 +996,82 @@ def build_games_and_music(mats, coll):
     add_box_bounds("Games_Rug_Inset", 5.45, 9.40, -2.15, 2.65, 0.002, 0.017, mats["cushion_mustard"], coll)
     add_box_bounds("Games_Rug_Center", 5.56, 9.29, -2.04, 2.54, 0.003, 0.019, mats["rug_indigo"], coll)
 
-    # Game #2 — Foosball Table (X = 6.60, Y = +1.75)
-    fx, fy = 6.60, 1.75
-    add_box_bounds("Foosball_CabS", fx - 0.40, fx + 0.40, fy - 0.72, fy - 0.66, 0.62, 0.88, mats["wood_walnut"], coll)
-    add_box_bounds("Foosball_CabN", fx - 0.40, fx + 0.40, fy + 0.66, fy + 0.72, 0.62, 0.88, mats["wood_walnut"], coll)
-    add_box_bounds("Foosball_CabW", fx - 0.40, fx - 0.34, fy - 0.66, fy + 0.66, 0.62, 0.88, mats["wood_slat"], coll)
-    add_box_bounds("Foosball_CabE", fx + 0.34, fx + 0.40, fy - 0.66, fy + 0.66, 0.62, 0.88, mats["wood_slat"], coll)
-    add_box_bounds("Foosball_Pitch", fx - 0.34, fx + 0.34, fy - 0.66, fy + 0.66, 0.64, 0.70, mats["foosball_pitch"], coll)
-    add_box_bounds("Foosball_MidLine", fx - 0.33, fx + 0.33, fy - 0.012, fy + 0.012, 0.698, 0.704, mats["ceramic_white"], coll)
-    for lx in (fx - 0.35, fx + 0.35):
-        for ly in (fy - 0.65, fy + 0.65):
-            add_box_bounds(f"Foosball_Leg_{lx:.1f}_{ly:.1f}", lx - 0.04, lx + 0.04, ly - 0.04, ly + 0.04, 0.0, 0.62, mats["metal_dark"], coll)
-    for r_idx, ry_off in enumerate((-0.50, -0.30, -0.10, 0.10, 0.30, 0.50)):
-        ry = fy + ry_off
-        is_red = r_idx % 2 == 0
-        pmat = mats["team_red"] if is_red else mats["team_blue"]
-        add_cylinder(f"Foosball_Rod_{r_idx}", 0.012, 0.012, 1.20, 6, (fx, ry, 0.79), mats["metal_chrome"], coll, rot=(0, math.radians(90), 0))
-        handle_x = fx - 0.59 if is_red else fx + 0.59
-        add_cylinder(f"Foosball_Handle_{r_idx}", 0.022, 0.022, 0.11, 6, (handle_x, ry, 0.79), mats["metal_dark"], coll, rot=(0, math.radians(90), 0))
-        for p_off in (-0.18, 0.0, 0.18):
-            add_box(f"Foosball_Player_{r_idx}_{p_off:.1f}", (0.045, 0.035, 0.11), (fx + p_off, ry, 0.76), pmat, coll)
+    # Game #2 — Game-Ready Air Hockey Table (Centered in Games Zone at X = 7.05, Y = +0.25)
+    # Outer footprint: X in [6.38, 7.72] (1.34m), Y in [-1.00, +1.50] (2.50m), rail top Z = 0.835
+    # Playfield top surface: exact Z = 0.790, inner X in [6.49, 7.61], Y in [-0.89, +1.39]
+    ah_x, ah_y = 7.05, 0.25
+    add_box_bounds("AirHockey_Cabinet", ah_x - 0.61, ah_x + 0.61, ah_y - 1.19, ah_y + 1.19, 0.56, 0.745, mats["portal_indigo"], coll, bevel=0.015)
+    add_box_bounds("AirHockey_Playfield", ah_x - 0.56, ah_x + 0.56, ah_y - 1.14, ah_y + 1.14, 0.745, 0.790, mats["airhockey_ice"], coll)
 
-    # Game #3 — Ping-Pong / Table Tennis Table (X = 6.75, Y = -1.10, 2.20m x 1.32m, Z = 0.78m)
-    tx, ty = 6.75, -1.10
-    add_box_bounds("PingPong_Top", tx - 1.10, tx + 1.10, ty - 0.66, ty + 0.66, 0.74, 0.78, mats["pingpong_top"], coll, bevel=0.006)
-    add_box_bounds("PingPong_Frame", tx - 1.04, tx + 1.04, ty - 0.60, ty + 0.60, 0.68, 0.74, mats["metal_dark"], coll)
-    # Crisp white perimeter & center lines
-    add_box_bounds("PingPong_LineN", tx - 1.08, tx + 1.08, ty + 0.625, ty + 0.65, 0.778, 0.783, mats["ceramic_white"], coll)
-    add_box_bounds("PingPong_LineS", tx - 1.08, tx + 1.08, ty - 0.65, ty - 0.625, 0.778, 0.783, mats["ceramic_white"], coll)
-    add_box_bounds("PingPong_LineW", tx - 1.08, tx - 1.055, ty - 0.63, ty + 0.63, 0.778, 0.783, mats["ceramic_white"], coll)
-    add_box_bounds("PingPong_LineE", tx + 1.055, tx + 1.08, ty - 0.63, ty + 0.63, 0.778, 0.783, mats["ceramic_white"], coll)
-    add_box_bounds("PingPong_CenterLine", tx - 1.06, tx + 1.06, ty - 0.008, ty + 0.008, 0.778, 0.783, mats["ceramic_white"], coll)
-    # Folding legs & crossbars
-    for lx in (tx - 0.85, tx + 0.85):
-        for ly in (ty - 0.54, ty + 0.54):
-            add_box_bounds(f"PingPong_Leg_{lx:.1f}_{ly:.1f}", lx - 0.025, lx + 0.025, ly - 0.025, ly + 0.025, 0.0, 0.68, mats["metal_dark"], coll)
-        add_box_bounds(f"PingPong_Brace_{lx:.1f}", lx - 0.02, lx + 0.02, ty - 0.54, ty + 0.54, 0.22, 0.26, mats["metal_dark"], coll)
-    add_box_bounds("PingPong_CenterStrut", tx - 0.85, tx + 0.85, ty - 0.02, ty + 0.02, 0.22, 0.26, mats["metal_dark"], coll)
-    # Net & Posts along X = tx
-    add_box_bounds("PingPong_Net", tx - 0.012, tx + 0.012, ty - 0.70, ty + 0.70, 0.785, 0.93, mats["ceramic_white"], coll)
-    add_box_bounds("PingPong_NetTape", tx - 0.014, tx + 0.014, ty - 0.70, ty + 0.70, 0.91, 0.935, mats["emissive_cyan"], coll, cast_shadow=False)
-    for ny in (ty - 0.70, ty + 0.70):
-        add_box_bounds(f"PingPong_Post_{ny:.1f}", tx - 0.022, tx + 0.022, ny - 0.022, ny + 0.022, 0.75, 0.945, mats["metal_dark"], coll)
-    # 2 Paddles & Orange Ball
-    add_cylinder("PingPong_Paddle1_Face", 0.08, 0.08, 0.014, 10, (tx - 0.72, ty - 0.18, 0.789), mats["team_red"], coll)
-    add_box("PingPong_Paddle1_Handle", (0.10, 0.028, 0.016), (tx - 0.82, ty - 0.22, 0.789), mats["wood_cue"], coll, rot=(0, 0, 0.35))
-    add_cylinder("PingPong_Paddle2_Face", 0.08, 0.08, 0.014, 10, (tx + 0.74, ty + 0.22, 0.789), mats["team_blue"], coll)
-    add_box("PingPong_Paddle2_Handle", (0.10, 0.028, 0.016), (tx + 0.84, ty + 0.26, 0.789), mats["wood_cue"], coll, rot=(0, 0, 0.35))
-    add_icosphere("PingPong_Ball", 0.022, 1, (tx + 0.32, ty - 0.12, 0.802), (1, 1, 1), mats["snack_gold"], coll)
+    # 4 Pedestal Legs + Cross-Frame (merged into 1 matte + 1 chrome mesh)
+    ah_legs = []
+    ah_feet = []
+    for lx in (ah_x - 0.48, ah_x + 0.48):
+        for ly in (ah_y - 0.94, ah_y + 0.94):
+            ah_legs.append(((lx, ly, 0.305), (0.14, 0.18, 0.53)))
+            ah_feet.append(((lx, ly, 0.02), (0.16, 0.20, 0.04)))
+    ah_legs.append(((ah_x, ah_y, 0.17), (0.96, 0.08, 0.06)))
+    ah_legs.append(((ah_x - 0.48, ah_y, 0.17), (0.06, 1.88, 0.06)))
+    ah_legs.append(((ah_x + 0.48, ah_y, 0.17), (0.06, 1.88, 0.06)))
+    add_merged_boxes("AirHockey_Legs", ah_legs, mats["metal_dark"], coll)
+    add_merged_boxes("AirHockey_Feet", ah_feet, mats["metal_chrome"], coll)
+
+    # Side & End Rails with Real Recessed Goal Slots (X in [6.83, 7.27], width 0.44m), merged into 1 mesh
+    add_merged_boxes("AirHockey_Rails", [
+        ((ah_x - 0.615, ah_y, 0.7925), (0.11, 2.50, 0.085)),
+        ((ah_x + 0.615, ah_y, 0.7925), (0.11, 2.50, 0.085)),
+        ((ah_x - 0.39, ah_y + 1.195, 0.7925), (0.34, 0.11, 0.085)),
+        ((ah_x + 0.39, ah_y + 1.195, 0.7925), (0.34, 0.11, 0.085)),
+        ((ah_x, ah_y + 1.2025, 0.8285), (0.44, 0.095, 0.013)),
+        ((ah_x - 0.39, ah_y - 1.195, 0.7925), (0.34, 0.11, 0.085)),
+        ((ah_x + 0.39, ah_y - 1.195, 0.7925), (0.34, 0.11, 0.085)),
+        ((ah_x, ah_y - 1.2025, 0.8285), (0.44, 0.095, 0.013)),
+    ], mats["metal_dark"], coll)
+
+    # Dark Goal Pockets & Chrome Corner Caps (merged)
+    add_merged_boxes("AirHockey_GoalPockets", [
+        ((ah_x, ah_y + 1.195, 0.744), (0.44, 0.09, 0.088)),
+        ((ah_x, ah_y - 1.195, 0.744), (0.44, 0.09, 0.088)),
+    ], mats["vinyl_black"], coll, cast_shadow=False)
+    add_merged_boxes("AirHockey_CornerCaps", [
+        ((ah_x - 0.615, ah_y + 1.195, 0.797), (0.12, 0.12, 0.084)),
+        ((ah_x + 0.615, ah_y + 1.195, 0.797), (0.12, 0.12, 0.084)),
+        ((ah_x - 0.615, ah_y - 1.195, 0.797), (0.12, 0.12, 0.084)),
+        ((ah_x + 0.615, ah_y - 1.195, 0.797), (0.12, 0.12, 0.084)),
+    ], mats["metal_chrome"], coll)
+
+    # Low-Profile Rail-Mounted Scoreboard Pods (unobstructed gameplay camera)
+    add_merged_boxes("AirHockey_ScorePods", [
+        ((ah_x - 0.62, ah_y, 0.848), (0.12, 0.34, 0.028)),
+        ((ah_x + 0.62, ah_y, 0.848), (0.12, 0.34, 0.028)),
+    ], mats["screen_bezel"], coll)
+
+    # Emissive Neon Accents (North=Cyan, South=Coral — merged into 1 mesh per color)
+    add_merged_boxes("AirHockey_Neon_Cyan", [
+        ((ah_x - 0.616, ah_y + 0.58, 0.655), (0.014, 1.12, 0.028)),
+        ((ah_x + 0.616, ah_y + 0.58, 0.655), (0.014, 1.12, 0.028)),
+        ((ah_x, ah_y + 1.152, 0.822), (0.44, 0.014, 0.012)),
+        ((ah_x - 0.62, ah_y + 0.08, 0.864), (0.06, 0.10, 0.008)),
+        ((ah_x + 0.62, ah_y + 0.08, 0.864), (0.06, 0.10, 0.008)),
+    ], mats["emissive_cyan"], coll, cast_shadow=False)
+    add_merged_boxes("AirHockey_Neon_Coral", [
+        ((ah_x - 0.616, ah_y - 0.58, 0.655), (0.014, 1.12, 0.028)),
+        ((ah_x + 0.616, ah_y - 0.58, 0.655), (0.014, 1.12, 0.028)),
+        ((ah_x, ah_y - 1.152, 0.822), (0.44, 0.014, 0.012)),
+        ((ah_x - 0.62, ah_y - 0.08, 0.864), (0.06, 0.10, 0.008)),
+        ((ah_x + 0.62, ah_y - 0.08, 0.864), (0.06, 0.10, 0.008)),
+    ], mats["emissive_coral"], coll, cast_shadow=False)
+
+    # Flush Playfield Markings (Z = 0.7918; zero z-fighting, puck glides cleanly at Z >= 0.793)
+    add_box_bounds("AirHockey_CenterLine", ah_x - 0.55, ah_x + 0.55, ah_y - 0.012, ah_y + 0.012, 0.7905, 0.7920, mats["team_red"], coll, cast_shadow=False)
+    add_cylinder("AirHockey_CenterDot", 0.034, 0.034, 0.0016, 10, (ah_x, ah_y, 0.7913), mats["team_red"], coll, cast_shadow=False)
+    add_merged_boxes("AirHockey_ZoneLines", [
+        ((ah_x, ah_y + 0.42, 0.7912), (1.10, 0.016, 0.0014)),
+        ((ah_x, ah_y - 0.42, 0.7912), (1.10, 0.016, 0.0014)),
+    ], mats["team_blue"], coll, cast_shadow=False)
+    add_flat_ring("AirHockey_CenterRing", 0.175, 0.195, 0.7905, 0.7920, 14, (ah_x, ah_y), mats["team_blue"], coll, cast_shadow=False)
+    add_flat_ring("AirHockey_CreaseN", 0.22, 0.24, 0.7905, 0.7920, 8, (ah_x, ah_y + 1.14), mats["team_red"], coll, start_angle=math.pi, end_angle=2.0 * math.pi, cast_shadow=False)
+    add_flat_ring("AirHockey_CreaseS", 0.22, 0.24, 0.7905, 0.7920, 8, (ah_x, ah_y - 1.14), mats["team_red"], coll, start_angle=0.0, end_angle=math.pi, cast_shadow=False)
 
     # Vinyl Turntable Console + Posters against East Wall (X: 9.36 .. 9.98, Y: 0.65 .. 2.35)
     add_box_bounds("Vinyl_CabBody", 9.36, 9.98, 0.65, 2.35, 0.16, 0.78, mats["wood_walnut"], coll, bevel=0.01)
@@ -986,19 +1098,136 @@ def build_games_and_music(mats, coll):
         add_box_bounds(f"Poster_Art_{idx}", 9.94, 9.96, py - pw * 0.42, py + pw * 0.42, pz - ph * 0.42, pz + ph * 0.42, pmat, coll)
 
     # Dual Retro Arcade Cabinets in SE Corner (facing -X into the room)
-    for a_idx, (ay, body_mat, scr_mat, marq_mat) in enumerate((
+    # Local -Y faces world -X (toward player); local +X = player's right (-Y); local +Z = up (+Z)
+    for a_idx, (ay, body_mat, trim_mat, marq_mat) in enumerate((
         (-2.10, mats["arcade_purple"], mats["emissive_cyan"], mats["emissive_warm"]),
-        (-1.22, mats["arcade_coral"], mats["emissive_violet"], mats["emissive_cyan"]),
+        (-1.22, mats["arcade_coral"], mats["emissive_coral"], mats["emissive_cyan"]),
     )):
         ax = 9.48
-        arot = math.radians(-90)  # Local -Y faces (-1, 0, 0) = -X
+        arot = math.radians(-90)
+        scr_loc = (ax - 0.16, ay, 1.30)
+        scr_rot = (math.radians(-16), 0, arot)
+        marq_loc = (ax - 0.16, ay, 1.66)
+        marq_rot = (0, 0, arot)
+
         add_box(f"Arcade_{a_idx}_LowerCab", (0.64, 0.62, 0.94), (ax, ay, 0.47), body_mat, coll, rot=(0, 0, arot), bevel=0.015)
-        add_box(f"Arcade_{a_idx}_UpperCab", (0.64, 0.44, 0.84), (ax + 0.09, ay, 1.36), body_mat, coll, rot=(0, 0, arot), bevel=0.015)
+        add_box(f"Arcade_{a_idx}_UpperCab", (0.64, 0.42, 0.84), (ax + 0.10, ay, 1.36), body_mat, coll, rot=(0, 0, arot), bevel=0.015)
         add_box(f"Arcade_{a_idx}_CtrlDeck", (0.64, 0.28, 0.08), (ax - 0.16, ay, 0.96), mats["metal_dark"], coll, rot=(math.radians(-10), 0, arot))
-        add_cylinder(f"Arcade_{a_idx}_Joystick", 0.012, 0.012, 0.08, 6, (ax - 0.18, ay - 0.12, 1.03), mats["metal_chrome"], coll)
-        add_icosphere(f"Arcade_{a_idx}_JoyBall", 0.028, 1, (ax - 0.18, ay - 0.12, 1.075), (1, 1, 1), mats["emissive_coral"], coll, cast_shadow=False)
-        add_box(f"Arcade_{a_idx}_Screen", (0.52, 0.04, 0.42), (ax - 0.13, ay, 1.30), scr_mat, coll, rot=(math.radians(-16), 0, arot), cast_shadow=False)
-        add_box(f"Arcade_{a_idx}_Marquee", (0.58, 0.05, 0.16), (ax - 0.16, ay, 1.66), marq_mat, coll, rot=(0, 0, arot), cast_shadow=False)
+
+        # Coin Door + Recessed Coin Slots
+        add_box(f"Arcade_{a_idx}_CoinDoor", (0.26, 0.02, 0.32), (ax - 0.312, ay, 0.44), mats["metal_dark"], coll, rot=(0, 0, arot))
+        add_merged_quads(f"Arcade_{a_idx}_CoinSlots", [
+            ((-0.055, -0.012, 0.05), (0.045, 0.0, 0.065)),
+            ((0.055, -0.012, 0.05), (0.045, 0.0, 0.065)),
+        ], mats["emissive_coral"], coll, loc=(ax - 0.312, ay, 0.44), rot=(0, 0, arot))
+
+        # Neon T-Molding Edge Trim (merged)
+        add_merged_boxes(f"Arcade_{a_idx}_TMolding", [
+            ((-0.305, -0.302, 0.47), (0.018, 0.018, 0.92)),
+            ((0.305, -0.302, 0.47), (0.018, 0.018, 0.92)),
+            ((-0.305, -0.105, 1.36), (0.018, 0.018, 0.82)),
+            ((0.305, -0.105, 1.36), (0.018, 0.018, 0.82)),
+        ], trim_mat, coll, loc=(ax, ay, 0.0), rot=(0, 0, arot), cast_shadow=False)
+
+        # Joystick (left hand = +Y) + 3 Action Buttons (right hand = -Y)
+        add_cylinder(f"Arcade_{a_idx}_Joystick", 0.012, 0.012, 0.08, 6, (ax - 0.18, ay + 0.13, 1.03), mats["metal_chrome"], coll)
+        add_icosphere(f"Arcade_{a_idx}_JoyBall", 0.028, 1, (ax - 0.18, ay + 0.13, 1.075), (1, 1, 1), mats["emissive_coral"], coll, cast_shadow=False)
+        for b_idx, (by_off, bx_off, bmat) in enumerate((
+            (-0.07, -0.17, mats["emissive_cyan"]),
+            (-0.13, -0.19, mats["emissive_warm"]),
+            (-0.19, -0.16, mats["emissive_coral"]),
+        )):
+            add_cylinder(f"Arcade_{a_idx}_Btn_{b_idx}", 0.018, 0.018, 0.018, 6, (ax + bx_off, ay + by_off, 1.005), bmat, coll, rot=(0, math.radians(-10), 0), cast_shadow=False)
+
+        # Recessed CRT Bezel Housing (tucks cleanly into UpperCab) + Dark Screen Backing
+        add_merged_boxes(f"Arcade_{a_idx}_ScreenBezel", [
+            ((0.0, 0.042, 0.0), (0.54, 0.12, 0.44)),
+        ], mats["screen_bezel"], coll, loc=scr_loc, rot=scr_rot)
+        add_box(f"Arcade_{a_idx}_Screen", (0.48, 0.040, 0.38), scr_loc, mats["vinyl_black"], coll, rot=scr_rot, cast_shadow=False)
+
+        # Crisp Retro Pixel-Art Graphics on CRT Screen (flat front-facing quads: 2 tris/rect!)
+        px_y = -0.022
+        if a_idx == 0:
+            # Cabinet 0: Retro Space Invaders
+            cyan_px = [
+                ((-0.12, px_y, 0.155), (0.14, 0, 0.012)),
+                ((-0.11, px_y, -0.068), (0.065, 0, 0.024)),
+                ((0.11, px_y, -0.068), (0.065, 0, 0.024)),
+            ]
+            violet_px = []
+            for ix in (-0.13, 0.0, 0.13):
+                cyan_px.extend([
+                    ((ix, px_y, 0.095), (0.056, 0, 0.022)),
+                    ((ix - 0.018, px_y, 0.114), (0.012, 0, 0.012)),
+                    ((ix + 0.018, px_y, 0.114), (0.012, 0, 0.012)),
+                    ((ix - 0.022, px_y, 0.077), (0.012, 0, 0.012)),
+                    ((ix + 0.022, px_y, 0.077), (0.012, 0, 0.012)),
+                ])
+                violet_px.extend([
+                    ((ix, px_y, 0.028), (0.052, 0, 0.022)),
+                    ((ix - 0.020, px_y, 0.045), (0.012, 0, 0.010)),
+                    ((ix + 0.020, px_y, 0.045), (0.012, 0, 0.010)),
+                    ((ix - 0.016, px_y, 0.010), (0.012, 0, 0.010)),
+                    ((ix + 0.016, px_y, 0.010), (0.012, 0, 0.010)),
+                ])
+            warm_px = [
+                ((0.12, px_y, 0.155), (0.016, 0, 0.012)),
+                ((0.15, px_y, 0.155), (0.016, 0, 0.012)),
+                ((0.18, px_y, 0.155), (0.016, 0, 0.012)),
+                ((0.0, px_y, -0.042), (0.014, 0, 0.052)),
+            ]
+            coral_px = [
+                ((0.0, px_y, -0.132), (0.082, 0, 0.022)),
+                ((0.0, px_y, -0.114), (0.026, 0, 0.018)),
+            ]
+            add_merged_quads(f"Arcade_{a_idx}_Art_Cyan", cyan_px, mats["emissive_cyan"], coll, loc=scr_loc, rot=scr_rot)
+            add_merged_quads(f"Arcade_{a_idx}_Art_Violet", violet_px, mats["emissive_violet"], coll, loc=scr_loc, rot=scr_rot)
+            add_merged_quads(f"Arcade_{a_idx}_Art_Warm", warm_px, mats["emissive_warm"], coll, loc=scr_loc, rot=scr_rot)
+            add_merged_quads(f"Arcade_{a_idx}_Art_Coral", coral_px, mats["emissive_coral"], coll, loc=scr_loc, rot=scr_rot)
+        else:
+            # Cabinet 1: Retro Neon Brick Breaker
+            cyan_px = [
+                ((-0.12, px_y, 0.155), (0.16, 0, 0.012)),
+                ((0.03, px_y, -0.130), (0.13, 0, 0.022)),
+                ((-0.205, px_y, 0.0), (0.012, 0, 0.30)),
+                ((0.205, px_y, 0.0), (0.012, 0, 0.30)),
+            ]
+            coral_px = [
+                ((-0.14, px_y, 0.105), (0.072, 0, 0.024)),
+                ((-0.048, px_y, 0.105), (0.072, 0, 0.024)),
+                ((0.14, px_y, 0.105), (0.072, 0, 0.024)),
+            ]
+            warm_px = [
+                ((-0.14, px_y, 0.068), (0.072, 0, 0.024)),
+                ((0.048, px_y, 0.068), (0.072, 0, 0.024)),
+                ((0.14, px_y, 0.068), (0.072, 0, 0.024)),
+                ((0.055, px_y, -0.025), (0.022, 0, 0.022)),
+                ((0.040, px_y, -0.055), (0.014, 0, 0.014)),
+                ((0.15, px_y, 0.155), (0.045, 0, 0.012)),
+            ]
+            violet_px = [
+                ((-0.048, px_y, 0.031), (0.072, 0, 0.024)),
+                ((0.048, px_y, 0.031), (0.072, 0, 0.024)),
+                ((0.14, px_y, 0.031), (0.072, 0, 0.024)),
+            ]
+            add_merged_quads(f"Arcade_{a_idx}_Art_Cyan", cyan_px, mats["emissive_cyan"], coll, loc=scr_loc, rot=scr_rot)
+            add_merged_quads(f"Arcade_{a_idx}_Art_Coral", coral_px, mats["emissive_coral"], coll, loc=scr_loc, rot=scr_rot)
+            add_merged_quads(f"Arcade_{a_idx}_Art_Warm", warm_px, mats["emissive_warm"], coll, loc=scr_loc, rot=scr_rot)
+            add_merged_quads(f"Arcade_{a_idx}_Art_Violet", violet_px, mats["emissive_violet"], coll, loc=scr_loc, rot=scr_rot)
+
+        # Upgraded Framed Top Marquee with Pixel Title Emblem
+        add_box(f"Arcade_{a_idx}_Marquee", (0.58, 0.06, 0.16), marq_loc, mats["screen_bezel"], coll, rot=marq_rot, cast_shadow=False)
+        add_merged_quads(f"Arcade_{a_idx}_MarqueeTrim", [
+            ((0.0, -0.032, 0.054), (0.52, 0, 0.016)),
+            ((0.0, -0.032, -0.054), (0.52, 0, 0.016)),
+            ((-0.19, -0.032, 0.0), (0.045, 0, 0.045)),
+            ((0.19, -0.032, 0.0), (0.045, 0, 0.045)),
+        ], marq_mat, coll, loc=marq_loc, rot=marq_rot)
+        add_merged_quads(f"Arcade_{a_idx}_MarqueeTitle", [
+            ((-0.09, -0.032, 0.0), (0.06, 0, 0.044)),
+            ((-0.01, -0.032, 0.0), (0.06, 0, 0.044)),
+            ((0.07, -0.032, 0.0), (0.06, 0, 0.044)),
+        ], trim_mat, coll, loc=marq_loc, rot=marq_rot)
 
 
 # ---------------------------------------------------------------------------
@@ -1384,11 +1613,11 @@ def place_scale_check_avatars(out_dir):
         # Pool Table Lounge (SW)
         (boy_objs, boy_z_off, -5.85, -0.55, -90),
         (girl_objs, girl_z_off, -8.45, -0.45, 95),
-        # Foosball & Ping-Pong & Portal (East Wing)
-        (boy_objs, boy_z_off, 5.72, 1.75, 90),
-        (girl_objs, girl_z_off, 7.50, 1.75, -90),
-        (boy_objs, boy_z_off, 5.15, -1.10, 90),
-        (girl_objs, girl_z_off, 8.35, -1.10, -90),
+        # Air Hockey & Arcades & Portal (East Wing)
+        (boy_objs, boy_z_off, 7.05, 1.95, 180),
+        (girl_objs, girl_z_off, 7.05, -1.45, 0),
+        (boy_objs, boy_z_off, 8.68, -2.10, -90),
+        (girl_objs, girl_z_off, 8.68, -1.22, -90),
         (boy_objs, boy_z_off, 8.20, 4.80, 95),
         # Sunset Balcony
         (girl_objs, girl_z_off, -1.30, -5.20, 15),
