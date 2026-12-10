@@ -89,6 +89,7 @@ export class HangoutEngine {
     this.lastZone = '';
     this.lastNearestSeatId = null;
     this.lastNearestGameId = null;
+    this._arbitratedNearestGame = null;
     this.lastNearPodium = false;
     this.renderPaused = false;
     this.rafId = null;
@@ -693,7 +694,7 @@ export class HangoutEngine {
   }
 
   getNearestGameStation() {
-    return this.gameStations.nearestStation;
+    return this._arbitratedNearestGame;
   }
 
   setGameStationsState(gameTables, highScores, participants) {
@@ -835,7 +836,7 @@ export class HangoutEngine {
         }
       }
 
-      // Nearest seat & Podium proximity check
+      // Nearest seat, Game Station & Podium proximity check (strict mutual exclusion)
       const isSeated = Boolean(this.playerController.seatedSeat);
       const { nearestSeat, nearPodium } = this.seating.update(
         this.elapsed,
@@ -844,25 +845,55 @@ export class HangoutEngine {
         isSeated,
         this.collision
       );
-      const nextSeatId = nearestSeat?.id || null;
+      const rawGame = this.gameStations.update(
+        this.elapsed,
+        this.playerController.position,
+        isSeated
+      );
+
+      let finalSeat = nearestSeat;
+      let finalGame = rawGame;
+
+      if (nearPodium) {
+        finalSeat = null;
+        finalGame = null;
+        this.seating.setRingVisible(false);
+        this.gameStations.setRingVisible(false);
+      } else if (finalSeat && finalGame) {
+        const p = this.playerController.position;
+        const seatDistSq =
+          (p.x - finalSeat.seatPos[0]) ** 2 + (p.z - finalSeat.seatPos[2]) ** 2;
+        const gameTarget = this.gameStations.getActiveSpotFor(finalGame, p)?.spot || {
+          x: finalGame.pos[0],
+          z: finalGame.pos[2],
+        };
+        const gameDistSq = (p.x - gameTarget.x) ** 2 + (p.z - gameTarget.z) ** 2;
+
+        if (gameDistSq <= seatDistSq) {
+          finalSeat = null;
+          this.seating.setRingVisible(false);
+        } else {
+          finalGame = null;
+          this.gameStations.setRingVisible(false);
+        }
+      }
+
+      this._arbitratedNearestGame = finalGame;
+
+      const nextSeatId = finalSeat?.id || null;
       if (nextSeatId !== this.lastNearestSeatId) {
         this.lastNearestSeatId = nextSeatId;
-        this.options.onNearestSeatChanged?.(nearestSeat || null);
+        this.options.onNearestSeatChanged?.(finalSeat || null);
       }
       if (nearPodium !== this.lastNearPodium) {
         this.lastNearPodium = nearPodium;
         this.options.onNearPodiumChanged?.(nearPodium);
       }
 
-      const nearestGame = this.gameStations.update(
-        this.elapsed,
-        this.playerController.position,
-        isSeated
-      );
-      const nextGameId = nearestGame?.id || null;
+      const nextGameId = finalGame?.id || null;
       if (nextGameId !== this.lastNearestGameId) {
         this.lastNearestGameId = nextGameId;
-        this.options.onNearestGameChanged?.(nearestGame || null);
+        this.options.onNearestGameChanged?.(finalGame || null);
       }
 
       // Zone label update

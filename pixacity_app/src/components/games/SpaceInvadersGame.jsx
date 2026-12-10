@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { ArrowLeft, ArrowRight, Crosshair, RotateCcw, Trophy } from 'lucide-react';
+import { RotateCcw, Trophy } from 'lucide-react';
 
 const W = 520;
 const H = 380;
@@ -31,7 +31,7 @@ function createBunkers() {
 
 export function SpaceInvadersGame({ highScores = [], onSubmitScore }) {
   const canvasRef = useRef(null);
-  const inputRef = useRef({ left: false, right: false, fire: false });
+  const inputRef = useRef({ left: false, right: false });
   const submitRef = useRef(onSubmitScore);
   submitRef.current = onSubmitScore;
 
@@ -46,7 +46,7 @@ export function SpaceInvadersGame({ highScores = [], onSubmitScore }) {
     bunkers: createBunkers(),
     bullets: [],
     enemyBullets: [],
-    fireCooldown: 0,
+    fireCooldown: 0.12,
     enemyFireTimer: 0.9,
     gameOver: false,
     submitted: false,
@@ -74,28 +74,28 @@ export function SpaceInvadersGame({ highScores = [], onSubmitScore }) {
     g.bunkers = createBunkers();
     g.bullets = [];
     g.enemyBullets = [];
-    g.fireCooldown = 0;
+    g.fireCooldown = 0.12;
     g.enemyFireTimer = 0.9;
     g.gameOver = false;
     g.submitted = false;
     setHud({ score: 0, lives: 3, wave: 1, gameOver: false });
   };
 
+  const steerToClientX = (canvasEl, clientX) => {
+    const rect = canvasEl.getBoundingClientRect();
+    if (!rect.width) return;
+    const lx = ((clientX - rect.left) / rect.width) * W;
+    gameRef.current.px = Math.max(26, Math.min(W - 26, lx));
+  };
+
   useEffect(() => {
     const onKeyDown = (e) => {
       if (e.code === 'ArrowLeft' || e.code === 'KeyA') inputRef.current.left = true;
       if (e.code === 'ArrowRight' || e.code === 'KeyD') inputRef.current.right = true;
-      if (e.code === 'Space' || e.code === 'ArrowUp' || e.code === 'KeyW') {
-        e.preventDefault();
-        inputRef.current.fire = true;
-      }
     };
     const onKeyUp = (e) => {
       if (e.code === 'ArrowLeft' || e.code === 'KeyA') inputRef.current.left = false;
       if (e.code === 'ArrowRight' || e.code === 'KeyD') inputRef.current.right = false;
-      if (e.code === 'Space' || e.code === 'ArrowUp' || e.code === 'KeyW') {
-        inputRef.current.fire = false;
-      }
     };
     window.addEventListener('keydown', onKeyDown);
     window.addEventListener('keyup', onKeyUp);
@@ -124,10 +124,11 @@ export function SpaceInvadersGame({ highScores = [], onSubmitScore }) {
         if (inp.right) g.px += 260 * dt;
         g.px = Math.max(26, Math.min(W - 26, g.px));
 
+        // Smooth automatic firing so phone touch-drag & desktop cursor steer stay effortless
         g.fireCooldown = Math.max(0, g.fireCooldown - dt);
-        if (inp.fire && g.fireCooldown <= 0 && g.bullets.length < 3) {
+        if (g.fireCooldown <= 0 && g.bullets.length < 3) {
           g.bullets.push({ x: g.px, y: H - 46 });
-          g.fireCooldown = 0.28;
+          g.fireCooldown = 0.26;
         }
 
         // Player bullets
@@ -293,8 +294,8 @@ export function SpaceInvadersGame({ highScores = [], onSubmitScore }) {
 
   return (
     <div className="w-full flex flex-col sm:flex-row items-center sm:items-stretch justify-center gap-3">
-      {/* Left: CRT Game Screen + Mobile Touch Controls */}
-      <div className="flex flex-col items-center gap-1.5 w-full max-w-[min(520px,calc(50svh*520/380))]">
+      {/* Left: CRT Game Screen (full height without bottom control buttons) */}
+      <div className="flex flex-col items-center gap-1.5 w-full max-w-[min(560px,calc(62svh*520/380))]">
         <div className="w-full flex items-center justify-between text-xs font-extrabold text-[#111111] px-1">
           <span>Score: {hud.score}</span>
           <span>Wave {hud.wave}</span>
@@ -308,22 +309,14 @@ export function SpaceInvadersGame({ highScores = [], onSubmitScore }) {
             height={H}
             style={{ touchAction: 'none' }}
             onPointerDown={(e) => {
-              const rect = e.currentTarget.getBoundingClientRect();
-              const lx = ((e.clientX - rect.left) / rect.width) * W;
-              gameRef.current.px = Math.max(26, Math.min(W - 26, lx));
-              inputRef.current.fire = true;
+              steerToClientX(e.currentTarget, e.clientX);
             }}
             onPointerMove={(e) => {
-              if (e.buttons > 0 || e.pointerType === 'touch') {
-                const rect = e.currentTarget.getBoundingClientRect();
-                const lx = ((e.clientX - rect.left) / rect.width) * W;
-                gameRef.current.px = Math.max(26, Math.min(W - 26, lx));
+              if (e.pointerType === 'mouse' || e.pointerType === 'touch' || e.buttons > 0) {
+                steerToClientX(e.currentTarget, e.clientX);
               }
             }}
-            onPointerUp={() => {
-              inputRef.current.fire = false;
-            }}
-            className="w-full h-full block"
+            className="w-full h-full block cursor-crosshair"
           />
 
           {hud.gameOver && (
@@ -333,6 +326,9 @@ export function SpaceInvadersGame({ highScores = [], onSubmitScore }) {
               <button
                 type="button"
                 onPointerDown={(e) => {
+                  e.stopPropagation();
+                }}
+                onClick={(e) => {
                   e.preventDefault();
                   e.stopPropagation();
                   restartGame();
@@ -346,75 +342,8 @@ export function SpaceInvadersGame({ highScores = [], onSubmitScore }) {
           )}
         </div>
 
-        {/* Touch Buttons (also clickable on desktop) */}
-        <div className="w-full flex items-center justify-between gap-2 px-1">
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onPointerDown={(e) => {
-                e.preventDefault();
-                inputRef.current.left = true;
-              }}
-              onPointerUp={() => {
-                inputRef.current.left = false;
-              }}
-              onPointerLeave={() => {
-                inputRef.current.left = false;
-              }}
-              onPointerCancel={() => {
-                inputRef.current.left = false;
-              }}
-              className="pix-btn w-14 h-11 rounded-2xl bg-white text-[#111111] flex items-center justify-center touch-none-strict cursor-pointer"
-              aria-label="Move Left"
-            >
-              <ArrowLeft className="w-5 h-5" />
-            </button>
-            <button
-              type="button"
-              onPointerDown={(e) => {
-                e.preventDefault();
-                inputRef.current.right = true;
-              }}
-              onPointerUp={() => {
-                inputRef.current.right = false;
-              }}
-              onPointerLeave={() => {
-                inputRef.current.right = false;
-              }}
-              onPointerCancel={() => {
-                inputRef.current.right = false;
-              }}
-              className="pix-btn w-14 h-11 rounded-2xl bg-white text-[#111111] flex items-center justify-center touch-none-strict cursor-pointer"
-              aria-label="Move Right"
-            >
-              <ArrowRight className="w-5 h-5" />
-            </button>
-          </div>
-
-          <span className="hidden sm:inline text-[11px] font-bold text-[#555555]">
-            A/D or Arrows · Space to Fire
-          </span>
-
-          <button
-            type="button"
-            onPointerDown={(e) => {
-              e.preventDefault();
-              inputRef.current.fire = true;
-            }}
-            onPointerUp={() => {
-              inputRef.current.fire = false;
-            }}
-            onPointerLeave={() => {
-              inputRef.current.fire = false;
-            }}
-            onPointerCancel={() => {
-              inputRef.current.fire = false;
-            }}
-            className="pix-btn px-5 h-11 rounded-2xl bg-[#ffd500] text-[#111111] text-xs font-extrabold flex items-center gap-1.5 touch-none-strict cursor-pointer"
-          >
-            <Crosshair className="w-4 h-4" />
-            <span>FIRE</span>
-          </button>
+        <div className="text-[11px] font-bold text-[#555555] text-center">
+          Move cursor or drag to steer · Auto-fire active
         </div>
       </div>
 

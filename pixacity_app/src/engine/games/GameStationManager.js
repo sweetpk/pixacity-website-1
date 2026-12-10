@@ -11,13 +11,26 @@ function roundRect(ctx, x, y, w, h, r) {
   ctx.closePath();
 }
 
+function shortTitle(station) {
+  if (station.id === 'arcade_invaders') return 'Invaders';
+  if (station.id === 'arcade_breaker') return 'Breaker';
+  return station.label;
+}
+
+function clipText(str, maxLen) {
+  const s = String(str || '').trim();
+  if (s.length <= maxLen) return s;
+  return `${s.slice(0, Math.max(1, maxLen - 1))}…`;
+}
+
 export class GameStationManager {
   constructor(scene) {
     this.scene = scene;
     this.stations = GAME_STATIONS;
     this.nearestStation = null;
+    this.tablePlayers = new Map();
 
-    // Shared floor interaction ring shown beneath the closest station in range
+    // Shared floor interaction ring shown beneath the closest station spot
     const ringGeo = new THREE.RingGeometry(0.45, 0.56, 24);
     ringGeo.rotateX(-Math.PI / 2);
     const ringMat = new THREE.MeshBasicMaterial({
@@ -36,8 +49,8 @@ export class GameStationManager {
 
     for (const station of this.stations) {
       const canvas = document.createElement('canvas');
-      canvas.width = 384;
-      canvas.height = 112;
+      canvas.width = 256;
+      canvas.height = 84;
       const ctx = canvas.getContext('2d');
       const texture = new THREE.CanvasTexture(canvas);
       texture.colorSpace = THREE.SRGBColorSpace;
@@ -53,16 +66,27 @@ export class GameStationManager {
       });
       const sprite = new THREE.Sprite(mat);
       sprite.position.set(station.badgePos[0], station.badgePos[1], station.badgePos[2]);
-      sprite.scale.set(1.55, 0.45, 1);
+      // Keep arcade badge width (< 0.88m cabinet spacing) so adjacent tags never overlap
+      if (station.mode === 'singleplayer') {
+        sprite.scale.set(0.76, 0.25, 1);
+      } else {
+        sprite.scale.set(1.12, 0.34, 1);
+      }
       this.scene.add(sprite);
 
       const entry = { sprite, canvas, ctx, texture, lastSig: '' };
       this.badges.set(station.id, entry);
-      this._drawBadge(station, entry, station.label, 'Walk up to play', '#22c55e', '#ffffff');
+      this._drawBadge(
+        entry,
+        shortTitle(station),
+        station.mode === 'singleplayer' ? 'High score' : 'Play',
+        '#22c55e',
+        '#ffffff'
+      );
     }
   }
 
-  _drawBadge(station, entry, title, subtitle, pillBg, textColor) {
+  _drawBadge(entry, title, subtitle, pillBg, textColor) {
     const sig = `${title}|${subtitle}|${pillBg}|${textColor}`;
     if (entry.lastSig === sig) return;
     entry.lastSig = sig;
@@ -72,17 +96,17 @@ export class GameStationManager {
     const h = canvas.height;
     ctx.clearRect(0, 0, w, h);
 
-    // Subtle dark backing with cel border
-    roundRect(ctx, 8, 8, w - 16, h - 16, 28);
+    // Compact dark backing with cel border
+    roundRect(ctx, 6, 6, w - 12, h - 12, 20);
     ctx.fillStyle = 'rgba(17, 24, 39, 0.88)';
     ctx.fill();
-    ctx.lineWidth = 4;
+    ctx.lineWidth = 3.5;
     ctx.strokeStyle = pillBg;
     ctx.stroke();
 
     // Accent dot
     ctx.beginPath();
-    ctx.arc(38, 38, 10, 0, Math.PI * 2);
+    ctx.arc(26, 28, 7, 0, Math.PI * 2);
     ctx.fillStyle = pillBg;
     ctx.fill();
 
@@ -90,45 +114,46 @@ export class GameStationManager {
     ctx.fillStyle = textColor;
     ctx.textAlign = 'left';
     ctx.textBaseline = 'middle';
-    ctx.font = '800 26px Outfit, Inter, sans-serif';
-    ctx.fillText(title.slice(0, 22), 58, 38);
+    ctx.font = '800 20px Outfit, Inter, sans-serif';
+    ctx.fillText(clipText(title, 18), 40, 28);
 
     // Subtitle
     ctx.fillStyle = 'rgba(226, 232, 240, 0.92)';
-    ctx.font = '700 20px Inter, sans-serif';
-    ctx.fillText(subtitle.slice(0, 30), 26, 76);
+    ctx.font = '700 15px Inter, sans-serif';
+    ctx.fillText(clipText(subtitle, 24), 18, 57);
 
     texture.needsUpdate = true;
   }
 
   updateStationsState(gameTables = {}, highScores = {}, participants = []) {
     const nameOf = (peerId) =>
-      participants.find((p) => p.peerId === peerId)?.name || 'Player';
+      clipText(participants.find((p) => p.peerId === peerId)?.name || 'Player', 9);
 
     for (const station of this.stations) {
-      const entry = this.badges.get(station.id);
-      if (!entry) continue;
       const table = gameTables?.[station.id] || { players: [], spectators: [] };
       const players = table.players || [];
+      this.tablePlayers.set(station.id, [...players]);
+
+      const entry = this.badges.get(station.id);
+      if (!entry) continue;
+      const baseLabel = shortTitle(station);
 
       if (station.mode === 'multiplayer') {
         if (players.length === 0) {
-          this._drawBadge(station, entry, station.label, 'Walk up to play', '#22c55e', '#ffffff');
+          this._drawBadge(entry, baseLabel, 'Walk up to play', '#22c55e', '#ffffff');
         } else if (players.length === 1) {
           this._drawBadge(
-            station,
             entry,
-            `${station.label} (1/2)`,
-            `Waiting: ${nameOf(players[0])}`,
+            `${baseLabel} (1/2)`,
+            `Wait: ${nameOf(players[0])}`,
             '#facc15',
             '#ffffff'
           );
         } else {
           this._drawBadge(
-            station,
             entry,
-            `Playing: ${nameOf(players[0])} vs ${nameOf(players[1])}`,
-            'Walk up to watch',
+            `${nameOf(players[0])} vs ${nameOf(players[1])}`,
+            'Watch match',
             '#ff6b1a',
             '#ffffff'
           );
@@ -138,34 +163,61 @@ export class GameStationManager {
         const top = scores[0];
         if (players.length >= 1) {
           this._drawBadge(
-            station,
             entry,
-            `${station.label} · In Use`,
-            `${nameOf(players[0])} is playing`,
+            `${baseLabel} · Busy`,
+            `${nameOf(players[0])} playing`,
             '#ff6b1a',
             '#ffffff'
           );
         } else if (top) {
           this._drawBadge(
-            station,
             entry,
-            station.label,
-            `Top: ${top.name} · ${top.score}`,
+            baseLabel,
+            `Top: ${clipText(top.name, 8)} ${top.score}`,
             '#38bdf8',
             '#ffffff'
           );
         } else {
-          this._drawBadge(
-            station,
-            entry,
-            station.label,
-            'Play for high score',
-            '#38bdf8',
-            '#ffffff'
-          );
+          this._drawBadge(entry, baseLabel, 'High score', '#38bdf8', '#ffffff');
         }
       }
     }
+  }
+
+  getActiveSpotFor(station, playerPos) {
+    if (!station) return null;
+    const players = this.tablePlayers.get(station.id) || [];
+
+    if (station.mode === 'singleplayer') {
+      // Occupied arcade hides its floor ring
+      if (players.length >= 1) return null;
+      return { spot: station.playerSpots[0], color: 0x22c55e };
+    }
+
+    // Multiplayer (Pool / Air Hockey)
+    if (players.length === 1 && station.playerSpots[1]) {
+      // Player 1 is at slot 0; guide Player 2 directly to the open opposite side
+      return { spot: station.playerSpots[1], color: 0x22c55e };
+    }
+
+    if (players.length >= 2) {
+      if (station.spectateSpot) {
+        return { spot: station.spectateSpot, color: 0x0ea5e9 };
+      }
+      return null;
+    }
+
+    // 0 players: highlight the closer of the two opposing sides
+    const s0 = station.playerSpots[0];
+    const s1 = station.playerSpots[1];
+    if (!s1 || !playerPos) return { spot: s0, color: 0x22c55e };
+    const d0 = (playerPos.x - s0.x) ** 2 + (playerPos.z - s0.z) ** 2;
+    const d1 = (playerPos.x - s1.x) ** 2 + (playerPos.z - s1.z) ** 2;
+    return { spot: d0 <= d1 ? s0 : s1, color: 0x22c55e };
+  }
+
+  setRingVisible(visible) {
+    this.highlightRing.visible = Boolean(visible);
   }
 
   update(elapsed, playerPos, isSeated) {
@@ -190,12 +242,13 @@ export class GameStationManager {
     }
 
     this.nearestStation = best;
-    if (best) {
+    const activeRing = best ? this.getActiveSpotFor(best, playerPos) : null;
+    if (activeRing?.spot) {
       this.highlightRing.visible = true;
-      const spot = best.playerSpots[0];
-      this.highlightRing.position.set(spot.x, 0.025, spot.z);
+      this.highlightRing.position.set(activeRing.spot.x, 0.025, activeRing.spot.z);
       const pulse = 1.0 + Math.sin(elapsed * 4.5) * 0.07;
       this.highlightRing.scale.set(pulse, 1, pulse);
+      this.highlightRing.material.color.setHex(activeRing.color);
     } else {
       this.highlightRing.visible = false;
     }

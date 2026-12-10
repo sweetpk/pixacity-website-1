@@ -158,6 +158,10 @@ export class SeatingManager {
     return { nearestSeat: candidate, nearPodium };
   }
 
+  setRingVisible(visible) {
+    this.highlightRing.visible = Boolean(visible);
+  }
+
   dispose() {
     this.scene.remove(this.highlightRing, this.podiumRing);
     this.highlightRing.geometry.dispose();

@@ -301,12 +301,13 @@ export const GAME_STATIONS = [
     maxPlayers: 2,
     allowSpectate: true,
     pos: [-7.15, 0, 0.55],
-    interactRadius: 2.3,
+    interactRadius: 2.05,
     badgePos: [-7.15, 1.85, 0.55],
     playerSpots: [
       { x: -7.15, y: 0, z: -1.05, yaw: 0 },
       { x: -7.15, y: 0, z: 2.12, yaw: Math.PI },
     ],
+    spectateSpot: { x: -5.95, y: 0, z: 0.55 },
   },
   {
     id: 'airhockey',
@@ -322,6 +323,7 @@ export const GAME_STATIONS = [
       { x: 7.05, y: 0, z: -1.9, yaw: 0 },
       { x: 7.05, y: 0, z: 1.4, yaw: Math.PI },
     ],
+    spectateSpot: { x: 5.85, y: 0, z: -0.25 },
   },
   {
     id: 'arcade_invaders',

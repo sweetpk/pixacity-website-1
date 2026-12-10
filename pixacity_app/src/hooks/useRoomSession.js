@@ -82,6 +82,7 @@ export function useRoomSession(deviceProfile) {
   activeGameRef.current = activeGame;
   const gamePacketListenersRef = useRef(new Map());
   const snappedGameKeyRef = useRef('');
+  const lastGameClosedAtRef = useRef(0);
 
   const toggleMicRef = useRef(null);
   const toggleScreenShareRef = useRef(null);
@@ -329,11 +330,35 @@ export function useRoomSession(deviceProfile) {
   const closeActiveGame = useCallback(() => {
     const cur = activeGameRef.current;
     if (!cur) return;
-    controllerRef.current?.leaveGame(cur.stationId);
+    lastGameClosedAtRef.current = performance.now();
+    const ctrl = controllerRef.current;
+    const eng = engineRef.current;
+    const table = roomStateRef.current.gameTables?.[cur.stationId];
+    const wasPlayer = Boolean(
+      ctrl &&
+        eng &&
+        ((table?.players && table.players.includes(ctrl.localPeerId)) ||
+          cur.role === 'player')
+    );
+
+    ctrl?.leaveGame(cur.stationId);
+    if (wasPlayer && eng) {
+      const curT = eng.getLocalTransform();
+      const yaw = curT?.yaw || 0;
+      // Step slightly back along opposite facing direction so exiting players never stack
+      eng.snapLocalToSpot({
+        x: (curT?.x || 0) - Math.sin(yaw) * 0.38,
+        y: curT?.y || 0,
+        z: (curT?.z || 0) - Math.cos(yaw) * 0.38,
+        yaw,
+      });
+      ctrl?.sendTransformIfDue(eng.getLocalTransform(), performance.now() + 2000);
+    }
+
     snappedGameKeyRef.current = '';
     setActiveGame(null);
-    engineRef.current?.setRenderPaused(false);
-    engineRef.current?.setInputDisabled(menuOpen);
+    eng?.setRenderPaused(false);
+    eng?.setInputDisabled(menuOpen);
   }, [menuOpen]);
 
   // Mount and run HangoutEngine once phase === 'in_room'
@@ -545,6 +570,7 @@ export function useRoomSession(deviceProfile) {
         setLoading(false);
 
         transformTimer = window.setInterval(() => {
+          if (activeGameRef.current) return;
           const ctrl = controllerRef.current;
           const eng = engineRef.current;
           if (!ctrl || !eng) return;
@@ -632,7 +658,8 @@ export function useRoomSession(deviceProfile) {
 
     const slotIdx = (table.players || []).indexOf(roomState.localPeerId);
     if (slotIdx >= 0 && station.playerSpots?.[slotIdx]) {
-      const snapKey = `${station.id}_${slotIdx}`;
+      // Key by station ID only so P2 does not snap onto P1's spot if P1 exits first
+      const snapKey = station.id;
       if (snappedGameKeyRef.current !== snapKey) {
         snappedGameKeyRef.current = snapKey;
         eng.snapLocalToSpot(station.playerSpots[slotIdx]);
@@ -648,6 +675,7 @@ export function useRoomSession(deviceProfile) {
   ]);
 
   const openMenu = useCallback(() => {
+    if (performance.now() - lastGameClosedAtRef.current < 350) return;
     if (document.pointerLockElement) {
       suppressNextUnlockMenuRef.current = true;
       engineRef.current?.exitPointerLock();

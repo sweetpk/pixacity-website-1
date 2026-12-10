@@ -138,6 +138,9 @@ export function GameOverlayModal({
             <button
               type="button"
               onPointerDown={(e) => {
+                e.stopPropagation();
+              }}
+              onClick={(e) => {
                 e.preventDefault();
                 e.stopPropagation();
                 onToggleMic();
@@ -161,6 +164,9 @@ export function GameOverlayModal({
             <button
               type="button"
               onPointerDown={(e) => {
+                e.stopPropagation();
+              }}
+              onClick={(e) => {
                 e.preventDefault();
                 e.stopPropagation();
                 onClose();
