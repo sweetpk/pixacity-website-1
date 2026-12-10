@@ -3,6 +3,8 @@ import {
   Armchair,
   ArrowUp,
   Eye,
+  Gamepad2,
+  Lock,
   LogOut,
   Monitor,
 } from 'lucide-react';
@@ -10,6 +12,9 @@ import {
 export function MobileControls({
   isLandscape,
   nearestSeat,
+  nearestGame,
+  gameTables,
+  participants,
   seatedSeat,
   presentationFreeLook,
   onJoystickChange,
@@ -17,6 +22,7 @@ export function MobileControls({
   onJump,
   onSit,
   onStand,
+  onOpenGame,
   onToggleFreeLook,
 }) {
   const joyOuterRef = useRef(null);
@@ -233,6 +239,49 @@ export function MobileControls({
           </>
         ) : (
           <>
+            {nearestGame && (() => {
+              const players = gameTables?.[nearestGame.id]?.players || [];
+              const isFull = players.length >= nearestGame.maxPlayers;
+              const isInUse = isFull && !nearestGame.allowSpectate;
+              const getName = (pid) =>
+                participants?.find((p) => p.peerId === pid)?.name || 'Player';
+              let actionLabel = `Play ${nearestGame.label}`;
+              if (nearestGame.mode === 'multiplayer') {
+                if (players.length === 1) actionLabel = `Join ${nearestGame.label}`;
+                else if (isFull) actionLabel = `Watch ${nearestGame.label}`;
+              } else if (isInUse) {
+                actionLabel = `In Use · ${getName(players[0])}`;
+              }
+
+              return (
+                <button
+                  type="button"
+                  disabled={isInUse}
+                  onPointerDown={(e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    if (!isInUse) onOpenGame?.(nearestGame);
+                  }}
+                  className={`pix-btn h-11 px-4 rounded-full text-xs font-extrabold flex items-center gap-1.5 touch-none-strict cursor-pointer disabled:opacity-80 ${
+                    isInUse
+                      ? 'bg-[#fee2e2] text-[#b91c1c]'
+                      : isFull
+                        ? 'bg-white text-[#111111]'
+                        : 'bg-[#ffd500] text-[#111111]'
+                  }`}
+                >
+                  {isInUse ? (
+                    <Lock className="w-4 h-4" />
+                  ) : isFull ? (
+                    <Eye className="w-4 h-4 text-[#0662d1]" />
+                  ) : (
+                    <Gamepad2 className="w-4 h-4" />
+                  )}
+                  <span>{actionLabel}</span>
+                </button>
+              );
+            })()}
+
             {nearestSeat && (
               <button
                 type="button"

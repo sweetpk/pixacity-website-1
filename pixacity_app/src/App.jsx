@@ -9,6 +9,7 @@ import { MobileControls } from './components/hud/MobileControls.jsx';
 import { InteractionPrompt } from './components/hud/InteractionPrompt.jsx';
 import { PresentationBanner } from './components/hud/PresentationBanner.jsx';
 import { GameMenuModal } from './components/hud/GameMenuModal.jsx';
+import { GameOverlayModal } from './components/games/GameOverlayModal.jsx';
 import { ToastStack } from './components/hud/ToastStack.jsx';
 import { LoadingScreen } from './components/common/LoadingScreen.jsx';
 import { ErrorState } from './components/common/ErrorState.jsx';
@@ -128,7 +129,7 @@ export default function App() {
             <ToastStack toasts={session.toasts} />
 
             {/* Desktop subtle unlocked cursor prompt */}
-            {!device.isMobileLayout && !session.isPointerLocked && !session.menuOpen && (
+            {!device.isMobileLayout && !session.isPointerLocked && !session.menuOpen && !session.activeGame && (
               <div className="pointer-events-none fixed top-14 left-1/2 -translate-x-1/2 z-20">
                 <div className="pix-hud-pill rounded-full px-3.5 py-1 text-[11px] font-extrabold text-[#111111]">
                   Click anywhere to lock cursor &amp; look · <strong>ESC</strong> Menu ·{' '}
@@ -137,9 +138,12 @@ export default function App() {
               </div>
             )}
 
-            {!device.isMobileLayout && !session.menuOpen && (
+            {!device.isMobileLayout && !session.menuOpen && !session.activeGame && (
               <InteractionPrompt
                 nearestSeat={session.nearestSeat}
+                nearestGame={session.nearestGame}
+                gameTables={roomState.gameTables}
+                participants={roomState.participants}
                 nearPodium={session.nearPodium}
                 isLocalPresenter={isLocalPresenter}
                 canShareScreen={canShareScreen}
@@ -148,15 +152,19 @@ export default function App() {
                 isMobile={false}
                 onSit={session.sitNearest}
                 onStand={session.standUp}
+                onOpenGame={session.openGameStation}
                 onShareAtPodium={() => session.toggleScreenShare(true)}
                 onToggleFreeLook={session.togglePresentationFreeLook}
               />
             )}
 
-            {device.isMobileLayout && !session.menuOpen && (
+            {device.isMobileLayout && !session.menuOpen && !session.activeGame && (
               <MobileControls
                 isLandscape={device.isLandscape}
                 nearestSeat={session.nearestSeat}
+                nearestGame={session.nearestGame}
+                gameTables={roomState.gameTables}
+                participants={roomState.participants}
                 seatedSeat={session.seatedSeat}
                 presentationFreeLook={session.presentationFreeLook}
                 onJoystickChange={(x, y, sprint) => session.engineRef.current?.setJoystick(x, y, sprint)}
@@ -164,9 +172,22 @@ export default function App() {
                 onJump={() => session.engineRef.current?.triggerJump()}
                 onSit={session.sitNearest}
                 onStand={session.standUp}
+                onOpenGame={session.openGameStation}
                 onToggleFreeLook={session.togglePresentationFreeLook}
               />
             )}
+
+            <GameOverlayModal
+              activeGame={session.activeGame}
+              roomState={roomState}
+              micEnabled={session.micEnabled}
+              isMobile={device.isMobileLayout}
+              subscribeGamePackets={session.subscribeGamePackets}
+              onSendGamePacket={session.sendGamePacket}
+              onSubmitArcadeScore={session.submitArcadeScore}
+              onToggleMic={session.toggleMic}
+              onClose={session.closeActiveGame}
+            />
 
             <GameMenuModal
               isOpen={session.menuOpen}

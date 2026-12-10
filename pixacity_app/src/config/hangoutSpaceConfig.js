@@ -292,6 +292,65 @@ export const SEATS = [
 
 export const SEAT_MAP = Object.fromEntries(SEATS.map((s) => [s.id, s]));
 
+export const GAME_STATIONS = [
+  {
+    id: 'pool',
+    type: 'pool',
+    label: '8-Ball Pool',
+    mode: 'multiplayer',
+    maxPlayers: 2,
+    allowSpectate: true,
+    pos: [-7.15, 0, 0.55],
+    interactRadius: 2.3,
+    badgePos: [-7.15, 1.85, 0.55],
+    playerSpots: [
+      { x: -7.15, y: 0, z: -1.05, yaw: 0 },
+      { x: -7.15, y: 0, z: 2.12, yaw: Math.PI },
+    ],
+  },
+  {
+    id: 'airhockey',
+    type: 'airhockey',
+    label: 'Air Hockey',
+    mode: 'multiplayer',
+    maxPlayers: 2,
+    allowSpectate: true,
+    pos: [7.05, 0, -0.25],
+    interactRadius: 2.4,
+    badgePos: [7.05, 1.85, -0.25],
+    playerSpots: [
+      { x: 7.05, y: 0, z: -1.9, yaw: 0 },
+      { x: 7.05, y: 0, z: 1.4, yaw: Math.PI },
+    ],
+  },
+  {
+    id: 'arcade_invaders',
+    type: 'invaders',
+    label: 'Space Invaders',
+    mode: 'singleplayer',
+    maxPlayers: 1,
+    allowSpectate: false,
+    pos: [9.48, 0, 2.1],
+    interactRadius: 1.65,
+    badgePos: [9.32, 2.22, 2.1],
+    playerSpots: [{ x: 8.65, y: 0, z: 2.1, yaw: Math.PI / 2 }],
+  },
+  {
+    id: 'arcade_breaker',
+    type: 'breaker',
+    label: 'Brick Breaker',
+    mode: 'singleplayer',
+    maxPlayers: 1,
+    allowSpectate: false,
+    pos: [9.48, 0, 1.22],
+    interactRadius: 1.65,
+    badgePos: [9.32, 2.22, 1.22],
+    playerSpots: [{ x: 8.65, y: 0, z: 1.22, yaw: Math.PI / 2 }],
+  },
+];
+
+export const GAME_STATION_MAP = Object.fromEntries(GAME_STATIONS.map((g) => [g.id, g]));
+
 export function getZoneAt(x, z) {
   if (z > 2.8) return 'Sunset Balcony';
   if (z < -5.8 && x > -5.2 && x < 5.2) return 'Presentation Stage';

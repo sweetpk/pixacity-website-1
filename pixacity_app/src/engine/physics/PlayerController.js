@@ -145,6 +145,20 @@ export class PlayerController {
     this.camInitialized = false;
   }
 
+  snapToSpot(spot) {
+    if (!spot) return;
+    this.position.set(spot.x, spot.y ?? 0, spot.z);
+    this.collision.resolveMovement(this.position);
+    this.floorY = this.collision.getFloorHeight(this.position.x, this.position.z);
+    this.yaw = spot.yaw ?? this.yaw;
+    this.velocityY = 0;
+    this.grounded = true;
+    this.jumpHeight = 0;
+    this.animState = 'idle';
+    this.isMoving = false;
+    this.isRunning = false;
+  }
+
   setJoystick(x, y, sprint = false) {
     this.joystick.x = x;
     this.joystick.y = y;

@@ -13,6 +13,7 @@ import { CollisionSystem } from './physics/CollisionSystem.js';
 import { PlayerController } from './physics/PlayerController.js';
 import { SeatingManager } from './seating/SeatingManager.js';
 import { ScreenDisplayManager } from './screen/ScreenDisplayManager.js';
+import { GameStationManager } from './games/GameStationManager.js';
 
 export class HangoutEngine {
   constructor(container, options = {}) {
@@ -51,6 +52,7 @@ export class HangoutEngine {
     this.seating = new SeatingManager(this.scene, {
       allowPodiumShare: !options.isMobileDevice,
     });
+    this.gameStations = new GameStationManager(this.scene);
     this.screenDisplay = new ScreenDisplayManager(this.quality === 'low', isMobilePerf);
 
     this.playerController = new PlayerController(this.renderer.domElement, this.collision, {
@@ -86,7 +88,9 @@ export class HangoutEngine {
     this.environmentDrawCalls = 0;
     this.lastZone = '';
     this.lastNearestSeatId = null;
+    this.lastNearestGameId = null;
     this.lastNearPodium = false;
+    this.renderPaused = false;
     this.rafId = null;
     this.lastTime = performance.now();
     this.elapsed = 0;
@@ -688,6 +692,33 @@ export class HangoutEngine {
     return this.seating.nearPodium;
   }
 
+  getNearestGameStation() {
+    return this.gameStations.nearestStation;
+  }
+
+  setGameStationsState(gameTables, highScores, participants) {
+    this.gameStations.updateStationsState(gameTables, highScores, participants);
+  }
+
+  snapLocalToSpot(spot) {
+    this.playerController.snapToSpot(spot);
+    if (this.localAvatar) {
+      this.localAvatar.root.position.copy(this.playerController.position);
+      this.localAvatar.root.rotation.y = this.playerController.yaw;
+      this._shadowDirtyFrames = 2;
+    }
+  }
+
+  setRenderPaused(paused) {
+    const next = Boolean(paused);
+    if (this.renderPaused === next) return;
+    this.renderPaused = next;
+    if (!next) {
+      this.lastTime = performance.now();
+      this._shadowDirtyFrames = 2;
+    }
+  }
+
   setScreenStream(stream, presenterName = '') {
     this.screenDisplay.setStream(stream, presenterName);
   }
@@ -735,6 +766,19 @@ export class HangoutEngine {
 
       const rawDt = Math.min(0.05, Math.max(0.001, (now - this.lastTime) * 0.001));
       this.lastTime = now;
+
+      // Keep spatial voice chat updated even while 3D rendering is paused for a 2D mini-game
+      if (this.renderPaused) {
+        if (now - this._lastSpatialUpdateMs >= 50) {
+          this._lastSpatialUpdateMs = now;
+          this.options.onFrameSpatialUpdate?.(
+            this.getLocalSpatialPose(),
+            this.getRemotePositions()
+          );
+        }
+        return;
+      }
+
       if (rawDt > 0.045) {
         this._smoothedDt = rawDt;
       } else {
@@ -810,6 +854,17 @@ export class HangoutEngine {
         this.options.onNearPodiumChanged?.(nearPodium);
       }
 
+      const nearestGame = this.gameStations.update(
+        this.elapsed,
+        this.playerController.position,
+        isSeated
+      );
+      const nextGameId = nearestGame?.id || null;
+      if (nextGameId !== this.lastNearestGameId) {
+        this.lastNearestGameId = nextGameId;
+        this.options.onNearestGameChanged?.(nearestGame || null);
+      }
+
       // Zone label update
       const zone = getZoneAt(this.playerController.position.x, this.playerController.position.z);
       if (zone !== this.lastZone) {
@@ -860,6 +915,7 @@ export class HangoutEngine {
     window.removeEventListener('resize', this._onResize);
     this.playerController.dispose();
     this.seating.dispose();
+    this.gameStations.dispose();
     this.screenDisplay.dispose();
     this.lighting.dispose();
 

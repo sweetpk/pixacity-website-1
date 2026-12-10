@@ -1,8 +1,11 @@
 import React from 'react';
-import { Armchair, Eye, LogOut, Monitor, MonitorOff, MonitorUp } from 'lucide-react';
+import { Armchair, Eye, Gamepad2, Lock, LogOut, Monitor, MonitorOff, MonitorUp } from 'lucide-react';
 
 export function InteractionPrompt({
   nearestSeat,
+  nearestGame,
+  gameTables,
+  participants,
   nearPodium,
   isLocalPresenter,
   canShareScreen,
@@ -11,6 +14,7 @@ export function InteractionPrompt({
   isMobile,
   onSit,
   onStand,
+  onOpenGame,
   onShareAtPodium,
   onToggleFreeLook,
 }) {
@@ -87,6 +91,47 @@ export function InteractionPrompt({
               <span>Screen sharing restricted by host</span>
             </>
           )}
+        </button>
+      </div>
+    );
+  }
+
+  if (nearestGame) {
+    const table = gameTables?.[nearestGame.id] || { players: [], spectators: [] };
+    const players = table.players || [];
+    const getName = (pid) =>
+      participants?.find((p) => p.peerId === pid)?.name || 'Player';
+
+    let label = `Press E to play ${nearestGame.label}`;
+    let icon = <Gamepad2 className="w-4 h-4 text-[#ff6b1a]" />;
+    let btnClass = 'bg-[#ffd500] hover:bg-[#ffdf38] text-[#111111]';
+    let disabled = false;
+
+    if (nearestGame.mode === 'multiplayer') {
+      if (players.length === 1) {
+        label = `Press E to join ${getName(players[0])} — ${nearestGame.label}`;
+      } else if (players.length >= nearestGame.maxPlayers) {
+        label = `Press E to watch ${getName(players[0])} vs ${getName(players[1])}`;
+        icon = <Eye className="w-4 h-4 text-[#0662d1]" />;
+        btnClass = 'bg-white hover:bg-[#eaf5ff] text-[#111111]';
+      }
+    } else if (players.length >= nearestGame.maxPlayers) {
+      label = `${nearestGame.label} · In Use (${getName(players[0])})`;
+      icon = <Lock className="w-4 h-4 text-[#b91c1c]" />;
+      btnClass = 'bg-[#fee2e2] text-[#b91c1c]';
+      disabled = true;
+    }
+
+    return (
+      <div className="fixed bottom-6 left-1/2 -translate-x-1/2 z-30 pointer-events-auto">
+        <button
+          type="button"
+          onClick={() => onOpenGame?.(nearestGame)}
+          disabled={disabled}
+          className={`pix-btn rounded-full px-4 py-2 flex items-center gap-2 text-xs font-extrabold cursor-pointer disabled:opacity-80 disabled:cursor-not-allowed ${btnClass}`}
+        >
+          {icon}
+          <span>{label}</span>
         </button>
       </div>
     );

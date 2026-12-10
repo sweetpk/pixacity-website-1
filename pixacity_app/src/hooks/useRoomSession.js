@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { SEAT_MAP } from '../config/hangoutSpaceConfig.js';
+import { GAME_STATION_MAP, SEAT_MAP } from '../config/hangoutSpaceConfig.js';
 import { HangoutEngine } from '../engine/HangoutEngine.js';
 import { VoiceEngine } from '../media/VoiceEngine.js';
 import { ScreenShareEngine, isScreenShareSupported } from '../media/ScreenShareEngine.js';
@@ -23,6 +23,8 @@ export function useRoomSession(deviceProfile) {
 
   const [zone, setZone] = useState('Viewing Lounge');
   const [nearestSeat, setNearestSeat] = useState(null);
+  const [nearestGame, setNearestGame] = useState(null);
+  const [activeGame, setActiveGame] = useState(null);
   const [nearPodium, setNearPodium] = useState(false);
   const [presentationFreeLook, setPresentationFreeLook] = useState(false);
   const [isPointerLocked, setIsPointerLocked] = useState(false);
@@ -37,6 +39,8 @@ export function useRoomSession(deviceProfile) {
     participants: [],
     seats: {},
     localSeatId: null,
+    gameTables: {},
+    highScores: { arcade_invaders: [], arcade_breaker: [] },
     presenterId: null,
     presenterName: null,
     localVoiceMode: 'proximity',
@@ -74,9 +78,14 @@ export function useRoomSession(deviceProfile) {
   const lastUnlockMenuAtRef = useRef(0);
   const presentationFreeLookRef = useRef(presentationFreeLook);
   presentationFreeLookRef.current = presentationFreeLook;
+  const activeGameRef = useRef(activeGame);
+  activeGameRef.current = activeGame;
+  const gamePacketListenersRef = useRef(new Map());
+  const snappedGameKeyRef = useRef('');
 
   const toggleMicRef = useRef(null);
   const toggleScreenShareRef = useRef(null);
+  const openGameStationRef = useRef(null);
 
   const pushToast = useCallback((message, kind = 'info') => {
     const id = `${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
@@ -98,6 +107,10 @@ export function useRoomSession(deviceProfile) {
     pendingJoinRef.current = null;
 
     setNearestSeat(null);
+    setNearestGame(null);
+    setActiveGame(null);
+    snappedGameKeyRef.current = '';
+    gamePacketListenersRef.current.clear();
     setNearPodium(false);
     setPresentationFreeLook(false);
     setIsPointerLocked(false);
@@ -254,6 +267,75 @@ export function useRoomSession(deviceProfile) {
   );
   toggleScreenShareRef.current = toggleScreenShare;
 
+  const subscribeGamePackets = useCallback((stationId, handler) => {
+    if (!gamePacketListenersRef.current.has(stationId)) {
+      gamePacketListenersRef.current.set(stationId, new Set());
+    }
+    const set = gamePacketListenersRef.current.get(stationId);
+    set.add(handler);
+    return () => set.delete(handler);
+  }, []);
+
+  const sendGamePacket = useCallback((stationId, payload, channelType = 'control') => {
+    controllerRef.current?.sendGamePacket(stationId, payload, channelType);
+  }, []);
+
+  const submitArcadeScore = useCallback((stationId, score) => {
+    controllerRef.current?.submitArcadeScore(stationId, score);
+  }, []);
+
+  const openGameStation = useCallback(
+    (station) => {
+      const ctrl = controllerRef.current;
+      const eng = engineRef.current;
+      if (!station || !ctrl || !eng) return;
+
+      const table = roomStateRef.current.gameTables?.[station.id] || {
+        players: [],
+        spectators: [],
+      };
+      const players = table.players || [];
+      let role = 'player';
+      if (!players.includes(ctrl.localPeerId) && players.length >= station.maxPlayers) {
+        if (station.allowSpectate) {
+          role = 'spectator';
+        } else {
+          const occName =
+            roomStateRef.current.participants.find((p) => p.peerId === players[0])?.name ||
+            'someone else';
+          pushToast(`${station.label} is currently in use by ${occName}.`, 'warning');
+          return;
+        }
+      }
+
+      if (document.pointerLockElement) {
+        suppressNextUnlockMenuRef.current = true;
+        eng.exitPointerLock();
+      }
+      window.setTimeout(() => {
+        suppressNextUnlockMenuRef.current = false;
+      }, 200);
+
+      snappedGameKeyRef.current = '';
+      eng.setInputDisabled(true);
+      eng.setRenderPaused(true);
+      ctrl.requestJoinGame(station.id, role);
+      setActiveGame({ stationId: station.id, role });
+    },
+    [pushToast]
+  );
+  openGameStationRef.current = openGameStation;
+
+  const closeActiveGame = useCallback(() => {
+    const cur = activeGameRef.current;
+    if (!cur) return;
+    controllerRef.current?.leaveGame(cur.stationId);
+    snappedGameKeyRef.current = '';
+    setActiveGame(null);
+    engineRef.current?.setRenderPaused(false);
+    engineRef.current?.setInputDisabled(menuOpen);
+  }, [menuOpen]);
+
   // Mount and run HangoutEngine once phase === 'in_room'
   useEffect(() => {
     if (phase !== 'in_room' || !pendingJoinRef.current || !canvasContainerRef.current) {
@@ -275,6 +357,7 @@ export function useRoomSession(deviceProfile) {
       quality,
       onZoneChanged: (z) => setZone(z),
       onNearestSeatChanged: (seat) => setNearestSeat(seat),
+      onNearestGameChanged: (station) => setNearestGame(station),
       onNearPodiumChanged: (near) => setNearPodium(near),
       onFreeLookChanged: (fl) => setPresentationFreeLook(fl),
       onPointerLockChange: (locked) => {
@@ -305,6 +388,11 @@ export function useRoomSession(deviceProfile) {
           toggleScreenShareRef.current?.(true);
           return;
         }
+        const gameStation = engine.getNearestGameStation();
+        if (gameStation) {
+          openGameStationRef.current?.(gameStation);
+          return;
+        }
         const seat = engine.getNearestAvailableSeat();
         if (seat) ctrl.requestSeat(seat.id);
       },
@@ -333,6 +421,39 @@ export function useRoomSession(deviceProfile) {
       },
       onRemoteTransform: (peerId, t) => engine.updateRemoteTransform(peerId, t),
       onSeatsUpdated: (seats) => engine.setSeatOccupancy(seats),
+      onGameTablesUpdated: (tables) => {
+        engine.setGameStationsState(
+          tables,
+          controller.highScores,
+          controller.getParticipantList()
+        );
+      },
+      onHighScoresUpdated: (scores) => {
+        engine.setGameStationsState(
+          controller.gameTables,
+          scores,
+          controller.getParticipantList()
+        );
+      },
+      onGameJoinDenied: (stationId) => {
+        if (activeGameRef.current?.stationId === stationId) {
+          snappedGameKeyRef.current = '';
+          setActiveGame(null);
+          engine.setRenderPaused(false);
+          engine.setInputDisabled(false);
+        }
+      },
+      onGameEvent: (evt) => {
+        if (evt?.event === 'opponent_left' && activeGameRef.current?.stationId === evt.stationId) {
+          pushToast(`${evt.name || 'Opponent'} left the game.`, 'info');
+        }
+      },
+      onGamePacket: (fromPeerId, stationId, payload) => {
+        const set = gamePacketListenersRef.current.get(stationId);
+        if (set) {
+          for (const fn of set) fn(fromPeerId, payload);
+        }
+      },
       onLocalSeatChanged: (seatId, prevSeatId) => {
         if (seatId) {
           engine.enterSeat(seatId);
@@ -469,7 +590,7 @@ export function useRoomSession(deviceProfile) {
     };
   }, [phase]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Handle ESC key when pointer lock was not active (or toggling menu closed)
+  // Handle ESC key when pointer lock was not active (or closing active mini-game / menu)
   useEffect(() => {
     if (phase !== 'in_room' || loading) return undefined;
 
@@ -477,17 +598,54 @@ export function useRoomSession(deviceProfile) {
       if (e.key !== 'Escape' || e.repeat) return;
       if (performance.now() - lastUnlockMenuAtRef.current < 180) return;
       if (document.pointerLockElement) return;
+      if (activeGameRef.current) {
+        closeActiveGame();
+        return;
+      }
       setMenuOpen((prev) => !prev);
     };
 
     window.addEventListener('keydown', handleEsc);
     return () => window.removeEventListener('keydown', handleEsc);
-  }, [phase, loading]);
+  }, [closeActiveGame, phase, loading]);
 
-  // Disable movement/camera inputs while menu modal is open
+  // Disable movement/camera inputs while menu modal or 2D game overlay is open
   useEffect(() => {
-    engineRef.current?.setInputDisabled(menuOpen);
-  }, [menuOpen]);
+    engineRef.current?.setInputDisabled(menuOpen || Boolean(activeGame));
+  }, [activeGame, menuOpen]);
+
+  // Keep 3D game station signs updated & snap local avatar cleanly to station spot when playing
+  useEffect(() => {
+    const eng = engineRef.current;
+    if (eng) {
+      eng.setGameStationsState(roomState.gameTables, roomState.highScores, roomState.participants);
+    }
+
+    if (!activeGame) {
+      snappedGameKeyRef.current = '';
+      return;
+    }
+
+    const station = GAME_STATION_MAP[activeGame.stationId];
+    const table = roomState.gameTables?.[activeGame.stationId];
+    if (!station || !table || !eng) return;
+
+    const slotIdx = (table.players || []).indexOf(roomState.localPeerId);
+    if (slotIdx >= 0 && station.playerSpots?.[slotIdx]) {
+      const snapKey = `${station.id}_${slotIdx}`;
+      if (snappedGameKeyRef.current !== snapKey) {
+        snappedGameKeyRef.current = snapKey;
+        eng.snapLocalToSpot(station.playerSpots[slotIdx]);
+        controllerRef.current?.sendTransformIfDue(eng.getLocalTransform(), performance.now() + 2000);
+      }
+    }
+  }, [
+    activeGame,
+    roomState.gameTables,
+    roomState.highScores,
+    roomState.localPeerId,
+    roomState.participants,
+  ]);
 
   const openMenu = useCallback(() => {
     if (document.pointerLockElement) {
@@ -609,6 +767,8 @@ export function useRoomSession(deviceProfile) {
     roomState,
     zone,
     nearestSeat,
+    nearestGame,
+    activeGame,
     nearPodium,
     seatedSeat,
     presentationFreeLook,
@@ -644,6 +804,11 @@ export function useRoomSession(deviceProfile) {
     toggleScreenShare,
     sitNearest,
     standUp,
+    openGameStation,
+    closeActiveGame,
+    subscribeGamePackets,
+    sendGamePacket,
+    submitArcadeScore,
     togglePresentationFreeLook,
     leaveRoom,
     closeRoom,
