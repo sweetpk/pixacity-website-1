@@ -175,6 +175,8 @@ export default function App() {
               micEnabled={session.micEnabled}
               speakerMuted={session.speakerMuted}
               masterVolume={session.masterVolume}
+              selectedMicId={session.selectedMicId}
+              selectedSpeakerId={session.selectedSpeakerId}
               voiceEngine={session.voiceEngine}
               quality={session.quality}
               sensitivity={session.sensitivity}
@@ -192,6 +194,7 @@ export default function App() {
               onMasterVolumeChange={session.changeMasterVolume}
               onMicDeviceChange={session.switchMicDevice}
               onSpeakerDeviceChange={session.switchSpeakerDevice}
+              onRefreshAudio={session.refreshAudio}
               onQualityChange={session.setQuality}
               onSensitivityChange={session.setSensitivity}
               onToggleLock={(locked) =>

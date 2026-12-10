@@ -5,6 +5,18 @@ function smoothstep(edge0, edge1, x) {
   return t * t * (3 - 2 * t);
 }
 
+function isEarpieceLabel(label) {
+  return /\b(earpiece|handset|receiver)\b/i.test(label || '');
+}
+
+function isSpeakerphoneLabel(label) {
+  return /\b(speakerphone|speaker)\b/i.test(label || '');
+}
+
+function isHeadsetLabel(label) {
+  return /\b(headset|headphone|bluetooth|buds|airpods|earbuds|wired)\b/i.test(label || '');
+}
+
 /**
  * Web Audio + WebRTC Voice Engine
  *
@@ -40,12 +52,17 @@ export class VoiceEngine {
     this._pendingScreenStream = null;
     this._pendingScreenAddTrack = null;
     this._unlockHandler = null;
+    this._deviceChangeHandler = null;
+    this._recoveryTimers = [];
   }
 
   _bindAudioUnlock() {
     if (typeof window === 'undefined' || this._unlockHandler) return;
     this._unlockHandler = () => {
-      if (this.audioContext && this.audioContext.state === 'suspended') {
+      if (
+        this.audioContext &&
+        (this.audioContext.state === 'suspended' || this.audioContext.state === 'interrupted')
+      ) {
         this.audioContext.resume().catch(() => {});
       }
       this.screenAudio?.audioEl?.play?.().catch(() => {});
@@ -66,44 +83,160 @@ export class VoiceEngine {
     this._unlockHandler = null;
   }
 
+  _bindDeviceChange() {
+    if (
+      typeof navigator === 'undefined' ||
+      !navigator.mediaDevices?.addEventListener ||
+      this._deviceChangeHandler
+    ) {
+      return;
+    }
+    this._deviceChangeHandler = () => {
+      this._scheduleRecovery();
+    };
+    navigator.mediaDevices.addEventListener('devicechange', this._deviceChangeHandler);
+  }
+
+  _unbindDeviceChange() {
+    if (
+      typeof navigator === 'undefined' ||
+      !navigator.mediaDevices?.removeEventListener ||
+      !this._deviceChangeHandler
+    ) {
+      return;
+    }
+    navigator.mediaDevices.removeEventListener('devicechange', this._deviceChangeHandler);
+    this._deviceChangeHandler = null;
+  }
+
+  _clearRecoveryTimers() {
+    for (const tid of this._recoveryTimers) {
+      clearTimeout(tid);
+    }
+    this._recoveryTimers = [];
+  }
+
+  recoverPlayback(forceRebind = false) {
+    if (
+      this.audioContext &&
+      (this.audioContext.state === 'suspended' || this.audioContext.state === 'interrupted')
+    ) {
+      this.audioContext.resume().catch(() => {});
+    }
+
+    if (this.screenAudio?.audioEl) {
+      const el = this.screenAudio.audioEl;
+      if (forceRebind || el.paused) {
+        if (forceRebind && this.screenAudio.audioOnlyStream) {
+          el.srcObject = this.screenAudio.audioOnlyStream;
+        }
+        el.muted = this.speakerMuted;
+        el.volume = Math.max(0, Math.min(1, this.masterVolume));
+        el.play?.().catch(() => {});
+      }
+    }
+
+    for (const entry of this.remotePeers.values()) {
+      const el = entry.audioEl;
+      if (!el) continue;
+      if (forceRebind || el.paused) {
+        if (forceRebind && entry.stream) {
+          el.srcObject = entry.stream;
+        }
+        el.play?.().catch(() => {});
+      }
+    }
+  }
+
+  _scheduleRecovery() {
+    this._clearRecoveryTimers();
+    this.recoverPlayback(false);
+    if (typeof setTimeout === 'function') {
+      this._recoveryTimers.push(
+        setTimeout(() => this.recoverPlayback(true), 280),
+        setTimeout(() => this.recoverPlayback(true), 900)
+      );
+    }
+  }
+
   async ensureAudioContext() {
     if (!this.audioContext) {
       const AudioCtx = window.AudioContext || window.webkitAudioContext;
       this.audioContext = new AudioCtx();
+      this.audioContext.onstatechange = () => {
+        if (
+          this.audioContext &&
+          (this.audioContext.state === 'suspended' || this.audioContext.state === 'interrupted')
+        ) {
+          this.audioContext.resume().catch(() => {});
+        }
+      };
       this.masterGain = this.audioContext.createGain();
       this.masterGain.gain.value = this.speakerMuted ? 0 : this.masterVolume;
       this.masterGain.connect(this.audioContext.destination);
+      if (this.selectedSpeakerId && typeof this.audioContext.setSinkId === 'function') {
+        this.audioContext.setSinkId(this.selectedSpeakerId).catch(() => {});
+      }
       this._bindAudioUnlock();
+      this._bindDeviceChange();
     }
-    if (this.audioContext.state === 'suspended') {
+    if (this.audioContext.state === 'suspended' || this.audioContext.state === 'interrupted') {
       await this.audioContext.resume().catch(() => {});
     }
     return this.audioContext;
   }
 
-  async acquireMicrophone(deviceId = '') {
+  async acquireMicrophone(deviceId = '', options = {}) {
     if (!navigator.mediaDevices?.getUserMedia) {
       this.permissionStatus = 'unavailable';
       return { stream: null, error: 'Microphone API is not supported in this browser.' };
     }
 
     try {
+      let chosenId = deviceId || '';
       const constraints = {
         audio: {
           echoCancellation: true,
           noiseSuppression: true,
           autoGainControl: true,
-          ...(deviceId ? { deviceId: { exact: deviceId } } : {}),
+          ...(chosenId ? { deviceId: { exact: chosenId } } : {}),
         },
         video: false,
       };
-      const nextStream = await navigator.mediaDevices.getUserMedia(constraints);
+      let nextStream = await navigator.mediaDevices.getUserMedia(constraints);
+
+      if (!chosenId && options?.preferSpeakerphone && navigator.mediaDevices?.enumerateDevices) {
+        try {
+          const devices = await navigator.mediaDevices.enumerateDevices();
+          const audioInputs = devices.filter((d) => d.kind === 'audioinput');
+          const currentLabel = nextStream.getAudioTracks()[0]?.label || '';
+          const hasHeadset = audioInputs.some((d) => isHeadsetLabel(d.label));
+          const speakerMic = audioInputs.find((d) => isSpeakerphoneLabel(d.label));
+          if (!hasHeadset && speakerMic && !isSpeakerphoneLabel(currentLabel)) {
+            const spkStream = await navigator.mediaDevices.getUserMedia({
+              audio: {
+                echoCancellation: true,
+                noiseSuppression: true,
+                autoGainControl: true,
+                deviceId: { exact: speakerMic.deviceId },
+              },
+              video: false,
+            });
+            for (const t of nextStream.getTracks()) t.stop();
+            nextStream = spkStream;
+            chosenId = speakerMic.deviceId;
+          }
+        } catch {
+          // Keep initially acquired microphone stream if speakerphone selection fails
+        }
+      }
 
       if (this.localStream) {
         for (const t of this.localStream.getTracks()) t.stop();
       }
       this.localStream = nextStream;
-      this.selectedMicId = deviceId || nextStream.getAudioTracks()[0]?.getSettings()?.deviceId || '';
+      this.selectedMicId =
+        chosenId || nextStream.getAudioTracks()[0]?.getSettings()?.deviceId || 'default';
       this.permissionStatus = 'granted';
 
       for (const track of this.localStream.getAudioTracks()) {
@@ -117,6 +250,9 @@ export class VoiceEngine {
       this.localAnalyser.fftSize = 256;
       this.localDataArray = new Uint8Array(this.localAnalyser.frequencyBinCount);
       this.localSource.connect(this.localAnalyser);
+
+      // Recover playback across mobile OS audio route switches (e.g., Samsung OneUI HAL)
+      this._scheduleRecovery();
 
       return { stream: this.localStream, error: null };
     } catch (err) {
@@ -132,12 +268,20 @@ export class VoiceEngine {
     }
   }
 
-  async enumerateDevices() {
+  async enumerateDevices(options = {}) {
     if (!navigator.mediaDevices?.enumerateDevices) {
       return { microphones: [], speakers: [], supportsSinkId: false };
     }
     const devices = await navigator.mediaDevices.enumerateDevices();
-    const microphones = devices.filter((d) => d.kind === 'audioinput');
+    let microphones = devices.filter((d) => d.kind === 'audioinput');
+    if (options?.isMobile) {
+      const nonEarpiece = microphones.filter(
+        (d) => !(isEarpieceLabel(d.label) && !isHeadsetLabel(d.label))
+      );
+      if (nonEarpiece.length > 0) {
+        microphones = nonEarpiece;
+      }
+    }
     const speakers = devices.filter((d) => d.kind === 'audiooutput');
     const supportsSinkId =
       typeof HTMLMediaElement !== 'undefined' &&
@@ -297,6 +441,7 @@ export class VoiceEngine {
       typeof MediaStream !== 'undefined' ? new MediaStream([audioTrack]) : stream;
 
     this._bindAudioUnlock();
+    this._bindDeviceChange();
 
     // Play non-spatial screen audio directly via DOM-mounted <audio> for reliable mobile/Safari output
     const audioEl = typeof document !== 'undefined' ? document.createElement('audio') : null;
@@ -317,6 +462,15 @@ export class VoiceEngine {
       }
       audioEl.onloadedmetadata = () => {
         audioEl.play?.().catch(() => {});
+      };
+      audioEl.onpause = () => {
+        if (this.screenAudio?.audioEl === audioEl && !this.speakerMuted) {
+          setTimeout(() => {
+            if (this.screenAudio?.audioEl === audioEl && !this.speakerMuted) {
+              audioEl.play?.().catch(() => {});
+            }
+          }, 150);
+        }
       };
       audioEl.srcObject = audioOnlyStream;
       audioEl.play?.().catch(() => {});
@@ -352,6 +506,7 @@ export class VoiceEngine {
       if (entry.audioTrack) entry.audioTrack.onunmute = null;
       if (entry.audioEl) {
         entry.audioEl.onloadedmetadata = null;
+        entry.audioEl.onpause = null;
         entry.audioEl.srcObject = null;
         if (entry.audioEl.parentNode) {
           entry.audioEl.parentNode.removeChild(entry.audioEl);
@@ -432,6 +587,8 @@ export class VoiceEngine {
 
   dispose() {
     this._unbindAudioUnlock();
+    this._unbindDeviceChange();
+    this._clearRecoveryTimers();
     this.detachScreenAudio();
     for (const peerId of Array.from(this.remotePeers.keys())) {
       this.detachRemotePeer(peerId);
@@ -441,6 +598,7 @@ export class VoiceEngine {
       this.localStream = null;
     }
     if (this.audioContext) {
+      this.audioContext.onstatechange = null;
       this.audioContext.close().catch(() => {});
       this.audioContext = null;
     }

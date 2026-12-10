@@ -50,6 +50,10 @@ export function useRoomSession(deviceProfile) {
   const [quality, setQuality] = useState(deviceProfile.isMobileLayout ? 'medium' : 'high');
   const [sensitivity, setSensitivity] = useState(1.0);
   const [toasts, setToasts] = useState([]);
+  const [selectedMicId, setSelectedMicId] = useState(() => voiceEngineRef.current?.selectedMicId || '');
+  const [selectedSpeakerId, setSelectedSpeakerId] = useState(
+    () => voiceEngineRef.current?.selectedSpeakerId || ''
+  );
 
   const canvasContainerRef = useRef(null);
   const voiceEngineRef = useRef(null);
@@ -128,6 +132,8 @@ export function useRoomSession(deviceProfile) {
     signalingRef.current = signaling;
     pendingJoinRef.current = { payload, profile: enrichedProfile };
     setMicEnabled(Boolean(enrichedProfile.micEnabled));
+    setSelectedMicId(voiceEngineRef.current?.selectedMicId || '');
+    setSelectedSpeakerId(voiceEngineRef.current?.selectedSpeakerId || '');
     setLoading(true);
     setLoadingState({ pct: 10, text: 'Connecting to Hangout Space...' });
     setPhase('in_room');
@@ -144,11 +150,14 @@ export function useRoomSession(deviceProfile) {
     }
 
     if (!voice.localStream) {
-      const res = await voice.acquireMicrophone(voice.selectedMicId);
+      const res = await voice.acquireMicrophone(voice.selectedMicId, {
+        preferSpeakerphone: Boolean(deviceProfile.isMobileDevice),
+      });
       if (!res.stream) {
         pushToast(res.error || 'Microphone permission denied.', 'warning');
         return;
       }
+      setSelectedMicId(voice.selectedMicId || '');
       ctrl.peerManager?.setLocalMicStream(res.stream);
       voice.setMicEnabled(true);
       setMicEnabled(true);
@@ -159,7 +168,7 @@ export function useRoomSession(deviceProfile) {
     const next = voice.setMicEnabled(!voice.micEnabled);
     setMicEnabled(next);
     ctrl.updateLocalVoiceState({ micEnabled: next });
-  }, [pushToast]);
+  }, [deviceProfile.isMobileDevice, pushToast]);
   toggleMicRef.current = toggleMic;
 
   const toggleScreenShare = useCallback(
@@ -512,7 +521,9 @@ export function useRoomSession(deviceProfile) {
 
   const switchMicDevice = useCallback(
     async (deviceId) => {
+      setSelectedMicId(deviceId);
       const res = await voiceEngineRef.current.acquireMicrophone(deviceId);
+      setSelectedMicId(voiceEngineRef.current.selectedMicId || deviceId);
       if (res.stream && controllerRef.current) {
         controllerRef.current.peerManager?.setLocalMicStream(res.stream);
         voiceEngineRef.current.setMicEnabled(micEnabled);
@@ -522,8 +533,14 @@ export function useRoomSession(deviceProfile) {
   );
 
   const switchSpeakerDevice = useCallback(async (deviceId) => {
+    setSelectedSpeakerId(deviceId);
     await voiceEngineRef.current.setSpeakerDevice(deviceId);
   }, []);
+
+  const refreshAudio = useCallback(() => {
+    voiceEngineRef.current?.recoverPlayback(true);
+    pushToast('Audio output refreshed.', 'info');
+  }, [pushToast]);
 
   const toggleVoiceMode = useCallback(() => {
     const ctrl = controllerRef.current;
@@ -604,6 +621,8 @@ export function useRoomSession(deviceProfile) {
     micEnabled,
     speakerMuted,
     masterVolume,
+    selectedMicId,
+    selectedSpeakerId,
     isSpeaking,
     quality,
     setQuality: (q) => {
@@ -622,6 +641,7 @@ export function useRoomSession(deviceProfile) {
     changeMasterVolume,
     switchMicDevice,
     switchSpeakerDevice,
+    refreshAudio,
     toggleVoiceMode,
     toggleScreenShare,
     sitNearest,

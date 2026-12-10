@@ -38,16 +38,23 @@ export function PreJoinLobby({
     let active = true;
 
     async function initMic() {
-      const result = await voiceEngine.acquireMicrophone('');
+      const result = await voiceEngine.acquireMicrophone('', {
+        preferSpeakerphone: Boolean(device?.isMobileDevice),
+      });
       if (!active) return;
 
       if (result.stream) {
         setMicEnabled(true);
         setMicStatusText('Microphone ready');
-        const devices = await voiceEngine.enumerateDevices();
+        const devices = await voiceEngine.enumerateDevices({
+          isMobile: Boolean(device?.isMobileDevice),
+        });
         if (!active) return;
         setMicrophones(devices.microphones);
-        setSelectedMicId(voiceEngine.selectedMicId || devices.microphones[0]?.deviceId || '');
+        const resolved = devices.microphones.some((m) => m.deviceId === voiceEngine.selectedMicId)
+          ? voiceEngine.selectedMicId
+          : devices.microphones[0]?.deviceId || '';
+        setSelectedMicId(resolved);
       } else {
         setMicEnabled(false);
         setMicStatusText(result.error || 'Microphone unavailable (listen-only mode)');
@@ -65,17 +72,24 @@ export function PreJoinLobby({
       active = false;
       if (meterTimerRef.current) clearInterval(meterTimerRef.current);
     };
-  }, [voiceEngine]);
+  }, [device?.isMobileDevice, voiceEngine]);
 
   const handleToggleMic = async () => {
     if (!voiceEngine.localStream) {
-      const res = await voiceEngine.acquireMicrophone(selectedMicId);
+      const res = await voiceEngine.acquireMicrophone(selectedMicId, {
+        preferSpeakerphone: Boolean(device?.isMobileDevice),
+      });
       if (res.stream) {
         voiceEngine.setMicEnabled(true);
         setMicEnabled(true);
         setMicStatusText('Microphone ready');
-        const devices = await voiceEngine.enumerateDevices();
+        const devices = await voiceEngine.enumerateDevices({
+          isMobile: Boolean(device?.isMobileDevice),
+        });
         setMicrophones(devices.microphones);
+        if (voiceEngine.selectedMicId) {
+          setSelectedMicId(voiceEngine.selectedMicId);
+        }
       } else {
         setMicStatusText(res.error || 'Microphone permission denied.');
       }

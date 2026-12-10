@@ -52,6 +52,8 @@ export function GameMenuModal({
   micEnabled,
   speakerMuted,
   masterVolume,
+  selectedMicId,
+  selectedSpeakerId,
   voiceEngine,
   quality,
   sensitivity,
@@ -63,6 +65,7 @@ export function GameMenuModal({
   onMasterVolumeChange,
   onMicDeviceChange,
   onSpeakerDeviceChange,
+  onRefreshAudio,
   onQualityChange,
   onSensitivityChange,
   onToggleLock,
@@ -79,13 +82,26 @@ export function GameMenuModal({
   const [supportsSinkId, setSupportsSinkId] = useState(false);
 
   useEffect(() => {
-    if (!isOpen) return;
-    voiceEngine.enumerateDevices().then((res) => {
-      setMicrophones(res.microphones);
-      setSpeakers(res.speakers);
-      setSupportsSinkId(res.supportsSinkId);
-    });
-  }, [isOpen, voiceEngine]);
+    if (!isOpen) return undefined;
+    let active = true;
+    const isMob = Boolean(device?.isMobileDevice);
+
+    const loadDevices = () => {
+      voiceEngine.enumerateDevices({ isMobile: isMob }).then((res) => {
+        if (!active) return;
+        setMicrophones(res.microphones);
+        setSpeakers(res.speakers);
+        setSupportsSinkId(res.supportsSinkId);
+      });
+    };
+
+    loadDevices();
+    navigator.mediaDevices?.addEventListener?.('devicechange', loadDevices);
+    return () => {
+      active = false;
+      navigator.mediaDevices?.removeEventListener?.('devicechange', loadDevices);
+    };
+  }, [device?.isMobileDevice, isOpen, voiceEngine]);
 
   if (!isOpen) return null;
 
@@ -99,6 +115,19 @@ export function GameMenuModal({
     presenterName,
     localMutedByHost,
   } = roomState;
+
+  const activeMicId = selectedMicId ?? voiceEngine.selectedMicId ?? '';
+  const activeSpeakerId = selectedSpeakerId ?? voiceEngine.selectedSpeakerId ?? '';
+  const resolvedMicValue = microphones.some((m) => m.deviceId === activeMicId)
+    ? activeMicId
+    : microphones.some((m) => m.deviceId === 'default')
+      ? 'default'
+      : microphones[0]?.deviceId || '';
+  const resolvedSpeakerValue = speakers.some((s) => s.deviceId === activeSpeakerId)
+    ? activeSpeakerId
+    : speakers.some((s) => s.deviceId === 'default')
+      ? 'default'
+      : speakers[0]?.deviceId || '';
 
   const currentVoiceMode = roomSettings.voiceMode || 'proximity';
   const isLocalPresenter = Boolean(presenterId) && presenterId === localPeerId;
@@ -318,7 +347,7 @@ export function GameMenuModal({
             <div className="flex flex-col gap-1">
               <label className="text-[11px] font-extrabold text-[#333333]">Microphone</label>
               <select
-                value={voiceEngine.selectedMicId}
+                value={resolvedMicValue}
                 onChange={(e) => onMicDeviceChange(e.target.value)}
                 className="min-h-[38px] px-3 py-1.5 rounded-xl bg-white border-2 border-[#111111] text-xs font-bold text-[#111111] outline-none"
               >
@@ -331,11 +360,11 @@ export function GameMenuModal({
             </div>
           )}
 
-          {supportsSinkId && speakers.length > 0 && (
+          {!device?.isMobileDevice && supportsSinkId && speakers.length > 0 ? (
             <div className="flex flex-col gap-1">
               <label className="text-[11px] font-extrabold text-[#333333]">Speaker Output</label>
               <select
-                value={voiceEngine.selectedSpeakerId}
+                value={resolvedSpeakerValue}
                 onChange={(e) => onSpeakerDeviceChange(e.target.value)}
                 className="min-h-[38px] px-3 py-1.5 rounded-xl bg-white border-2 border-[#111111] text-xs font-bold text-[#111111] outline-none"
               >
@@ -345,6 +374,26 @@ export function GameMenuModal({
                   </option>
                 ))}
               </select>
+            </div>
+          ) : (
+            <div className="flex items-center justify-between gap-2 rounded-xl bg-white border-2 border-[#111111] px-3 py-2">
+              <div className="min-w-0">
+                <div className="text-[11px] font-extrabold text-[#111111]">Speaker Output</div>
+                <div className="text-[10px] font-semibold text-[#555555] truncate">
+                  {device?.isMobileDevice
+                    ? 'Speakerphone / Connected Headset (phone-managed)'
+                    : 'Default System Output'}
+                </div>
+              </div>
+              {onRefreshAudio && (
+                <button
+                  type="button"
+                  onClick={onRefreshAudio}
+                  className="px-2.5 py-1 rounded-full bg-[#ffd500] hover:bg-[#ffdf38] border border-[#111111] text-[10px] font-extrabold text-[#111111] cursor-pointer shrink-0"
+                >
+                  Refresh Audio
+                </button>
+              )}
             </div>
           )}
         </div>
