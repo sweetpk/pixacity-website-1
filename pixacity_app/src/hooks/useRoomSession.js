@@ -50,10 +50,8 @@ export function useRoomSession(deviceProfile) {
   const [quality, setQuality] = useState(deviceProfile.isMobileLayout ? 'medium' : 'high');
   const [sensitivity, setSensitivity] = useState(1.0);
   const [toasts, setToasts] = useState([]);
-  const [selectedMicId, setSelectedMicId] = useState(() => voiceEngineRef.current?.selectedMicId || '');
-  const [selectedSpeakerId, setSelectedSpeakerId] = useState(
-    () => voiceEngineRef.current?.selectedSpeakerId || ''
-  );
+  const [selectedMicId, setSelectedMicId] = useState('');
+  const [selectedSpeakerId, setSelectedSpeakerId] = useState('');
 
   const canvasContainerRef = useRef(null);
   const voiceEngineRef = useRef(null);
