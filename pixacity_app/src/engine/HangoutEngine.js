@@ -697,6 +697,10 @@ export class HangoutEngine {
     return this._arbitratedNearestGame;
   }
 
+  getNearestGameSpotIdx() {
+    return this._arbitratedNearestGame ? this.gameStations.nearestSpotIdx : null;
+  }
+
   setGameStationsState(gameTables, highScores, participants) {
     this.gameStations.updateStationsState(gameTables, highScores, participants);
   }

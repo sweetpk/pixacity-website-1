@@ -5,7 +5,7 @@ import { PeerManager } from './PeerManager.js';
 function createEmptyGameTables() {
   const tables = {};
   for (const s of GAME_STATIONS) {
-    tables[s.id] = { players: [], spectators: [] };
+    tables[s.id] = { players: [], spectators: [], playerSpots: {} };
   }
   return tables;
 }
@@ -283,10 +283,11 @@ export class RoomController {
   _cloneGameTables() {
     const out = {};
     for (const s of GAME_STATIONS) {
-      const t = this.gameTables[s.id] || { players: [], spectators: [] };
+      const t = this.gameTables[s.id] || { players: [], spectators: [], playerSpots: {} };
       out[s.id] = {
         players: [...(t.players || [])],
         spectators: [...(t.spectators || [])],
+        playerSpots: { ...(t.playerSpots || {}) },
       };
     }
     return out;
@@ -310,6 +311,9 @@ export class RoomController {
       const wasSpec = t.spectators.includes(peerId);
       if (wasPlayer) {
         t.players = t.players.filter((id) => id !== peerId);
+        if (t.playerSpots && Object.prototype.hasOwnProperty.call(t.playerSpots, peerId)) {
+          delete t.playerSpots[peerId];
+        }
         changed = true;
         if (station.mode === 'multiplayer' && t.players.length > 0) {
           lostOpponentStations.push(station.id);
@@ -505,7 +509,12 @@ export class RoomController {
 
       case 'GAME_JOIN_REQUEST': {
         if (!this.isHost) break;
-        this._processGameJoinAsHost(fromPeerId, packet.stationId, packet.role || 'player');
+        this._processGameJoinAsHost(
+          fromPeerId,
+          packet.stationId,
+          packet.role || 'player',
+          packet.spotIdx ?? null
+        );
         break;
       }
 
@@ -518,7 +527,18 @@ export class RoomController {
 
       case 'GAME_TABLES_SYNC': {
         if (fromPeerId !== this.hostId || !packet.gameTables) break;
-        this.gameTables = { ...createEmptyGameTables(), ...packet.gameTables };
+        const normalized = createEmptyGameTables();
+        for (const s of GAME_STATIONS) {
+          const incoming = packet.gameTables[s.id];
+          if (incoming) {
+            normalized[s.id] = {
+              players: [...(incoming.players || [])],
+              spectators: [...(incoming.spectators || [])],
+              playerSpots: { ...(incoming.playerSpots || {}) },
+            };
+          }
+        }
+        this.gameTables = normalized;
         this.callbacks.onGameTablesUpdated?.(this._cloneGameTables());
         this._emitSnapshot();
         break;
@@ -673,7 +693,7 @@ export class RoomController {
     }
   }
 
-  _processGameJoinAsHost(requesterId, stationId, requestedRole = 'player') {
+  _processGameJoinAsHost(requesterId, stationId, requestedRole = 'player', preferredSpotIdx = null) {
     const station = GAME_STATION_MAP[stationId];
     if (!station) return;
     const targetTable = this.gameTables[stationId];
@@ -723,7 +743,31 @@ export class RoomController {
         table.spectators.push(requesterId);
       }
     } else if (table.players.length < station.maxPlayers) {
+      if (!table.playerSpots) table.playerSpots = {};
+      const occupiedSpots = new Set();
+      for (const pid of table.players) {
+        const sIdx = table.playerSpots[pid];
+        if (Number.isInteger(sIdx)) occupiedSpots.add(sIdx);
+      }
+      const spotCount = Math.max(1, station.playerSpots?.length || 1);
+      let assignedSpot = 0;
+      if (
+        Number.isInteger(preferredSpotIdx) &&
+        preferredSpotIdx >= 0 &&
+        preferredSpotIdx < spotCount &&
+        !occupiedSpots.has(preferredSpotIdx)
+      ) {
+        assignedSpot = preferredSpotIdx;
+      } else {
+        for (let i = 0; i < spotCount; i += 1) {
+          if (!occupiedSpots.has(i)) {
+            assignedSpot = i;
+            break;
+          }
+        }
+      }
       table.players.push(requesterId);
+      table.playerSpots[requesterId] = assignedSpot;
     } else if (station.allowSpectate) {
       table.spectators.push(requesterId);
     }
@@ -781,14 +825,14 @@ export class RoomController {
     this._emitSnapshot();
   }
 
-  requestJoinGame(stationId, role = 'player') {
+  requestJoinGame(stationId, role = 'player', preferredSpotIdx = null) {
     if (!GAME_STATION_MAP[stationId]) return;
     if (this.isHost) {
-      this._processGameJoinAsHost(this.localPeerId, stationId, role);
+      this._processGameJoinAsHost(this.localPeerId, stationId, role, preferredSpotIdx);
     } else {
       this.peerManager?.sendToPeer(
         this.hostId,
-        { type: 'GAME_JOIN_REQUEST', stationId, role },
+        { type: 'GAME_JOIN_REQUEST', stationId, role, spotIdx: preferredSpotIdx },
         'control'
       );
     }

@@ -14,6 +14,7 @@ const PUCK_R = 17;
 const WIN_SCORE = 7;
 const MAX_PUCK_SPEED = 1140; // px/s
 const SERVE_VX = 270; // px/s
+const INTERP_DELAY_MS = 42;
 
 function clampSpeed(vx, vy, maxSpd = MAX_PUCK_SPEED) {
   const spd = Math.hypot(vx, vy);
@@ -22,6 +23,54 @@ function clampSpeed(vx, vy, maxSpd = MAX_PUCK_SPEED) {
     return [vx * scale, vy * scale];
   }
   return [vx, vy];
+}
+
+function pushHistory(history, t, x, y) {
+  const n = history.length;
+  if (n > 0 && t <= history[n - 1].t) {
+    history[n - 1] = { t, x, y };
+    return;
+  }
+  history.push({ t, x, y });
+  if (history.length > 6) history.shift();
+}
+
+function sampleHistory(history, renderTime, fallbackX, fallbackY, minX, maxX) {
+  const n = history.length;
+  if (n === 0) return { x: fallbackX, y: fallbackY, vx: 0, vy: 0 };
+  if (n === 1 || renderTime <= history[0].t) {
+    return { x: history[0].x, y: history[0].y, vx: 0, vy: 0 };
+  }
+
+  for (let i = 0; i < n - 1; i += 1) {
+    const a = history[i];
+    const b = history[i + 1];
+    if (renderTime <= b.t) {
+      const span = Math.max(1, b.t - a.t);
+      const u = (renderTime - a.t) / span;
+      return {
+        x: a.x + (b.x - a.x) * u,
+        y: a.y + (b.y - a.y) * u,
+        vx: ((b.x - a.x) / span) * 1000,
+        vy: ((b.y - a.y) / span) * 1000,
+      };
+    }
+  }
+
+  // Slightly past newest packet: gently damped extrapolation up to 50 ms
+  const prev = history[n - 2];
+  const last = history[n - 1];
+  const span = Math.max(8, last.t - prev.t);
+  const extMs = Math.min(50, Math.max(0, renderTime - last.t));
+  const rawVx = ((last.x - prev.x) / span) * 1000;
+  const rawVy = ((last.y - prev.y) / span) * 1000;
+  const ex = Math.max(minX, Math.min(maxX, last.x + rawVx * (extMs * 0.001) * 0.45));
+  const ey = Math.max(
+    RINK_T + STRIKER_R,
+    Math.min(RINK_B - STRIKER_R, last.y + rawVy * (extMs * 0.001) * 0.45)
+  );
+  const vFade = extMs < 48 ? 0.45 : 0;
+  return { x: ex, y: ey, vx: rawVx * vFade, vy: rawVy * vFade };
 }
 
 function stepCollideStriker(st, sx, sy, svx, svy) {
@@ -84,16 +133,20 @@ export function AirHockeyGame({
     s1y: H * 0.5,
     s1vx: 0,
     s1vy: 0,
-    targetS0: { x: 120, y: H * 0.5, vx: 0, vy: 0 },
-    targetS1: { x: W - 120, y: H * 0.5 },
+    s0History: [],
+    s1History: [],
+    s1OverrideUntil: 0,
     scores: [0, 0],
     winner: null,
-    goalTimer: 0, // seconds
+    goalTimer: 0,
     seq: 0,
     lastRemoteSeq: 0,
     localHitUntil: 0,
     lastHitSentAt: 0,
+    lastHitBroadcastAt: 0,
     lastSendAt: 0,
+    lastSentS1X: W - 120,
+    lastSentS1Y: H * 0.5,
     lastMoveAt: 0,
     prevPlayerCount: playerCount,
   });
@@ -114,8 +167,9 @@ export function AirHockeyGame({
     st.s1y = H * 0.5;
     st.s1vx = 0;
     st.s1vy = 0;
-    st.targetS0 = { x: 120, y: H * 0.5, vx: 0, vy: 0 };
-    st.targetS1 = { x: W - 120, y: H * 0.5 };
+    st.s0History = [];
+    st.s1History = [];
+    st.s1OverrideUntil = 0;
     st.scores = [0, 0];
     st.winner = null;
     st.goalTimer = 0;
@@ -137,8 +191,6 @@ export function AirHockeyGame({
           vy: st.vy,
           s0x: st.s0x,
           s0y: st.s0y,
-          s0vx: 0,
-          s0vy: 0,
           s1x: st.s1x,
           s1y: st.s1y,
           scores: [0, 0],
@@ -162,21 +214,19 @@ export function AirHockeyGame({
       if (payload.kind === 'AH_STRIKER' && isAuthoritative) {
         const nextX = Math.max(W * 0.5 + STRIKER_R, Math.min(RINK_R - STRIKER_R, payload.x));
         const nextY = Math.max(RINK_T + STRIKER_R, Math.min(RINK_B - STRIKER_R, payload.y));
-        st.s1x = nextX;
-        st.s1y = nextY;
-        st.s1vx = typeof payload.vx === 'number' ? payload.vx : (nextX - st.s1x) * 20;
-        st.s1vy = typeof payload.vy === 'number' ? payload.vy : (nextY - st.s1y) * 20;
+        pushHistory(st.s1History, now, nextX, nextY);
       } else if (payload.kind === 'AH_HIT' && isAuthoritative) {
-        // Accept Player 2's predicted hit when puck is genuinely near P2's right half
         const nextX = Math.max(W * 0.5 + STRIKER_R, Math.min(RINK_R - STRIKER_R, payload.sx));
         const nextY = Math.max(RINK_T + STRIKER_R, Math.min(RINK_B - STRIKER_R, payload.sy));
         st.s1x = nextX;
         st.s1y = nextY;
         st.s1vx = Math.max(-1400, Math.min(1400, payload.svx || 0));
         st.s1vy = Math.max(-1400, Math.min(1400, payload.svy || 0));
+        st.s1OverrideUntil = now + 55;
+        pushHistory(st.s1History, now, nextX, nextY);
 
         const puckDist = Math.hypot((payload.px ?? st.px) - nextX, (payload.py ?? st.py) - nextY);
-        if (puckDist < 110 && (payload.px ?? st.px) >= W * 0.42) {
+        if (puckDist < 115 && (payload.px ?? st.px) >= W * 0.42) {
           st.px = Math.max(W * 0.42, Math.min(RINK_R - PUCK_R, payload.px));
           st.py = Math.max(RINK_T + PUCK_R, Math.min(RINK_B - PUCK_R, payload.py));
           const [cvx, cvy] = clampSpeed(payload.vx || 0, payload.vy || 0, MAX_PUCK_SPEED);
@@ -189,15 +239,11 @@ export function AirHockeyGame({
         if (seq > 0 && seq < st.lastRemoteSeq) return;
         st.lastRemoteSeq = seq;
 
-        if (typeof payload.s0x === 'number') {
-          st.targetS0.x = payload.s0x;
-          st.targetS0.y = payload.s0y;
-          st.targetS0.vx = payload.s0vx || 0;
-          st.targetS0.vy = payload.s0vy || 0;
+        if (typeof payload.s0x === 'number' && typeof payload.s0y === 'number') {
+          pushHistory(st.s0History, now, payload.s0x, payload.s0y);
         }
-        if (isSpectator && typeof payload.s1x === 'number') {
-          st.targetS1.x = payload.s1x;
-          st.targetS1.y = payload.s1y;
+        if (isSpectator && typeof payload.s1x === 'number' && typeof payload.s1y === 'number') {
+          pushHistory(st.s1History, now, payload.s1x, payload.s1y);
         }
 
         if (Array.isArray(payload.scores)) {
@@ -215,21 +261,37 @@ export function AirHockeyGame({
         const remoteGoalTimer = typeof payload.goalTimer === 'number' ? payload.goalTimer : 0;
         const posErr = Math.hypot((payload.px ?? st.px) - st.px, (payload.py ?? st.py) - st.py);
 
-        // Snap cleanly on goal/serve reset or large desync; otherwise softly reconcile so P2 never jitters
-        if (remoteGoalTimer > 0.05 || posErr > 140) {
+        if (remoteGoalTimer > 0.05 || posErr > 120) {
           st.px = payload.px;
           st.py = payload.py;
           st.vx = payload.vx || 0;
           st.vy = payload.vy || 0;
           st.goalTimer = remoteGoalTimer;
         } else if (isSpectator || now >= st.localHitUntil) {
-          const posAlpha = posErr > 12 ? 0.35 : 0.14;
-          const velAlpha = posErr > 12 ? 0.6 : 0.35;
-          st.px += (payload.px - st.px) * posAlpha;
-          st.py += (payload.py - st.py) * posAlpha;
-          if (typeof payload.vx === 'number' && typeof payload.vy === 'number') {
-            st.vx += (payload.vx - st.vx) * velAlpha;
-            st.vy += (payload.vy - st.vy) * velAlpha;
+          const rvx = payload.vx || 0;
+          const rvy = payload.vy || 0;
+          const reversed = rvx * st.vx + rvy * st.vy < 0;
+          const velDelta = Math.hypot(rvx - st.vx, rvy - st.vy);
+
+          // On P1 striker hits or sudden bounces, adopt velocity immediately so puck never stalls mid-air
+          if (payload.hit || reversed || velDelta > 260) {
+            st.vx = rvx;
+            st.vy = rvy;
+            const projX = Math.max(
+              RINK_L + PUCK_R,
+              Math.min(RINK_R - PUCK_R, payload.px + rvx * 0.016)
+            );
+            const projY = Math.max(
+              RINK_T + PUCK_R,
+              Math.min(RINK_B - PUCK_R, payload.py + rvy * 0.016)
+            );
+            st.px += (projX - st.px) * 0.55;
+            st.py += (projY - st.py) * 0.55;
+          } else {
+            st.px += (payload.px - st.px) * 0.16;
+            st.py += (payload.py - st.py) * 0.16;
+            st.vx += (rvx - st.vx) * 0.5;
+            st.vy += (rvy - st.vy) * 0.5;
           }
         }
       } else if (payload.kind === 'AH_REMATCH') {
@@ -239,7 +301,7 @@ export function AirHockeyGame({
     return unsub;
   }, [stationId, isAuthoritative, isSpectator, subscribeGamePackets]);
 
-  // 60Hz+ Local Physics Simulation + Render Loop (all participants simulate locally)
+  // 60Hz+ Local Physics Simulation + Smooth Interpolated Rendering
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return undefined;
@@ -247,7 +309,6 @@ export function AirHockeyGame({
     let rafId = 0;
     let lastNow = performance.now();
 
-    // Give initial gentle serve if stationary
     if (isAuthoritative && stateRef.current.vx === 0 && stateRef.current.vy === 0) {
       stateRef.current.vx = 240;
       stateRef.current.vy = 150;
@@ -257,21 +318,55 @@ export function AirHockeyGame({
       const dt = Math.min(0.035, Math.max(0.001, (now - lastNow) * 0.001));
       lastNow = now;
       const st = stateRef.current;
+      const renderTime = now - INTERP_DELAY_MS;
 
-      // Smooth remote striker positions (frame-rate independent)
+      // Sample timestamped interpolation buffers for remote strikers (eliminates stop-motion jump/freeze)
       if (!isAuthoritative) {
-        const sAlpha = 1 - Math.exp(-26 * dt);
-        st.s0x += (st.targetS0.x - st.s0x) * sAlpha;
-        st.s0y += (st.targetS0.y - st.s0y) * sAlpha;
-        st.s0vx = st.targetS0.vx;
-        st.s0vy = st.targetS0.vy;
-        if (isSpectator) {
-          st.s1x += (st.targetS1.x - st.s1x) * sAlpha;
-          st.s1y += (st.targetS1.y - st.s1y) * sAlpha;
+        if (st.s0History.length > 0) {
+          const s0Sample = sampleHistory(
+            st.s0History,
+            renderTime,
+            st.s0x,
+            st.s0y,
+            RINK_L + STRIKER_R,
+            W * 0.5 - STRIKER_R
+          );
+          st.s0x = s0Sample.x;
+          st.s0y = s0Sample.y;
+          st.s0vx = s0Sample.vx;
+          st.s0vy = s0Sample.vy;
         }
+        if (isSpectator && st.s1History.length > 0) {
+          const s1Sample = sampleHistory(
+            st.s1History,
+            renderTime,
+            st.s1x,
+            st.s1y,
+            W * 0.5 + STRIKER_R,
+            RINK_R - STRIKER_R
+          );
+          st.s1x = s1Sample.x;
+          st.s1y = s1Sample.y;
+          st.s1vx = s1Sample.vx;
+          st.s1vy = s1Sample.vy;
+        }
+      } else if (playerCount >= 2 && st.s1History.length > 0 && now >= st.s1OverrideUntil) {
+        const s1Sample = sampleHistory(
+          st.s1History,
+          renderTime,
+          st.s1x,
+          st.s1y,
+          W * 0.5 + STRIKER_R,
+          RINK_R - STRIKER_R
+        );
+        st.s1x = s1Sample.x;
+        st.s1y = s1Sample.y;
+        st.s1vx = s1Sample.vx;
+        st.s1vy = s1Sample.vy;
       }
 
-      // Unified dt-based 4-substep physics on BOTH P1 and P2 (and spectators for smooth glide)
+      // Unified dt-based 4-substep physics on P1, P2 & spectators
+      let localP1Hit = false;
       if (st.winner === null) {
         if (st.goalTimer > 0) {
           st.goalTimer = Math.max(0, st.goalTimer - dt);
@@ -287,7 +382,6 @@ export function AirHockeyGame({
 
             const inGoalBand = st.py > GOAL_TOP + PUCK_R * 0.4 && st.py < GOAL_BOT - PUCK_R * 0.4;
 
-            // Top & Bottom Walls
             if (st.py - PUCK_R < RINK_T) {
               st.py = RINK_T + PUCK_R;
               st.vy = Math.abs(st.vy) * 0.96;
@@ -296,7 +390,6 @@ export function AirHockeyGame({
               st.vy = -Math.abs(st.vy) * 0.96;
             }
 
-            // Left & Right Walls or Goals
             if (!inGoalBand) {
               if (st.px - PUCK_R < RINK_L) {
                 st.px = RINK_L + PUCK_R;
@@ -330,8 +423,6 @@ export function AirHockeyGame({
                     vy: st.vy,
                     s0x: st.s0x,
                     s0y: st.s0y,
-                    s0vx: st.s0vx,
-                    s0vy: st.s0vy,
                     s1x: st.s1x,
                     s1y: st.s1y,
                     scores: [...st.scores],
@@ -343,15 +434,20 @@ export function AirHockeyGame({
                 );
                 break;
               } else {
-                // Clamp non-authoritative prediction at goal line while awaiting P1 goal confirmation
                 st.px = Math.max(RINK_L - 3, Math.min(RINK_R + 3, st.px));
                 st.vx *= 0.25;
               }
             }
 
-            stepCollideStriker(st, st.s0x, st.s0y, st.s0vx, st.s0vy);
+            if (stepCollideStriker(st, st.s0x, st.s0y, st.s0vx, st.s0vy) && isAuthoritative) {
+              localP1Hit = true;
+            }
             if (playerCount >= 2 || isSpectator) {
-              if (stepCollideStriker(st, st.s1x, st.s1y, st.s1vx, st.s1vy) && !isAuthoritative && !isSpectator) {
+              if (
+                stepCollideStriker(st, st.s1x, st.s1y, st.s1vx, st.s1vy) &&
+                !isAuthoritative &&
+                !isSpectator
+              ) {
                 localP2Hit = true;
               }
             }
@@ -380,19 +476,25 @@ export function AirHockeyGame({
             }
           }
 
-          // Frame-rate independent striker velocity decay
+          // Decay local striker velocity cleanly
           const vDecay = Math.pow(0.001, dt);
-          st.s0vx *= vDecay;
-          st.s0vy *= vDecay;
-          st.s1vx *= vDecay;
-          st.s1vy *= vDecay;
+          if (isAuthoritative) {
+            st.s0vx *= vDecay;
+            st.s0vy *= vDecay;
+          } else if (!isSpectator) {
+            st.s1vx *= vDecay;
+            st.s1vy *= vDecay;
+          }
         }
       }
 
-      // Network state sync: P1 sends 20Hz authoritative snapshot with velocity; P2 sends 25Hz striker
+      // Network sync: 30Hz steady + immediate AH_STATE on Player 1 striker hit
       if (isAuthoritative) {
-        if (playerCount >= 2 && now - st.lastSendAt >= 50) {
+        const hitDue = localP1Hit && now - st.lastHitBroadcastAt >= 25;
+        const periodicDue = now - st.lastSendAt >= 33;
+        if (playerCount >= 2 && (hitDue || periodicDue)) {
           st.lastSendAt = now;
+          if (hitDue) st.lastHitBroadcastAt = now;
           st.seq += 1;
           onSendPacket(
             {
@@ -403,30 +505,32 @@ export function AirHockeyGame({
               vy: Math.round(st.vy),
               s0x: Math.round(st.s0x * 10) / 10,
               s0y: Math.round(st.s0y * 10) / 10,
-              s0vx: Math.round(st.s0vx),
-              s0vy: Math.round(st.s0vy),
               s1x: Math.round(st.s1x * 10) / 10,
               s1y: Math.round(st.s1y * 10) / 10,
               scores: st.scores,
               winner: st.winner,
               goalTimer: Math.round(st.goalTimer * 100) / 100,
+              hit: hitDue || undefined,
               seq: st.seq,
+            },
+            hitDue ? 'control' : 'state'
+          );
+        }
+      } else if (!isSpectator && now - st.lastSendAt >= 33) {
+        const moved = Math.hypot(st.s1x - st.lastSentS1X, st.s1y - st.lastSentS1Y);
+        if (moved >= 0.4 || now - st.lastSendAt >= 150) {
+          st.lastSendAt = now;
+          st.lastSentS1X = st.s1x;
+          st.lastSentS1Y = st.s1y;
+          onSendPacket(
+            {
+              kind: 'AH_STRIKER',
+              x: Math.round(st.s1x * 10) / 10,
+              y: Math.round(st.s1y * 10) / 10,
             },
             'state'
           );
         }
-      } else if (!isSpectator && now - st.lastSendAt >= 40) {
-        st.lastSendAt = now;
-        onSendPacket(
-          {
-            kind: 'AH_STRIKER',
-            x: Math.round(st.s1x * 10) / 10,
-            y: Math.round(st.s1y * 10) / 10,
-            vx: Math.round(st.s1vx),
-            vy: Math.round(st.s1vy),
-          },
-          'state'
-        );
       }
 
       // Draw Rink (matching our 3D Hangout Air Hockey table)
