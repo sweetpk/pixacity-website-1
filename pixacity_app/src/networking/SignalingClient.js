@@ -1,10 +1,20 @@
 import { getSignalingUrl, isServerlessSignalingMode } from '../config/networkConfig.js';
 import { PeerJSSignalingAdapter } from './PeerJSSignalingAdapter.js';
 
+const BUFFERED_EVENTS = new Set([
+  'SIGNAL',
+  'RELAY_PACKET',
+  'PEER_JOINED',
+  'PEER_LEFT',
+  'HOST_CHANGED',
+  'ROOM_SETTINGS_UPDATED',
+]);
+
 export class SignalingClient {
   constructor() {
     this.ws = null;
     this.listeners = new Map();
+    this._earlyBuffers = new Map();
     this.connected = false;
     this.peerAdapter = isServerlessSignalingMode() ? new PeerJSSignalingAdapter() : null;
   }
@@ -17,17 +27,42 @@ export class SignalingClient {
       this.listeners.set(type, new Set());
     }
     this.listeners.get(type).add(fn);
+
+    if (this._earlyBuffers.has(type)) {
+      const queued = this._earlyBuffers.get(type);
+      this._earlyBuffers.delete(type);
+      if (queued.length > 0) {
+        queueMicrotask(() => {
+          for (const item of queued) {
+            this._emit(type, item);
+          }
+        });
+      }
+    }
+
     return () => this.listeners.get(type)?.delete(fn);
   }
 
   _emit(type, payload) {
     const set = this.listeners.get(type);
-    if (!set) return;
-    for (const fn of set) {
-      try {
-        fn(payload);
-      } catch (err) {
-        console.error('[SignalingClient listener error]', err);
+    if (set && set.size > 0) {
+      for (const fn of set) {
+        try {
+          fn(payload);
+        } catch (err) {
+          console.error('[SignalingClient listener error]', err);
+        }
+      }
+      return;
+    }
+    if (BUFFERED_EVENTS.has(type)) {
+      let buf = this._earlyBuffers.get(type);
+      if (!buf) {
+        buf = [];
+        this._earlyBuffers.set(type, buf);
+      }
+      if (buf.length < 200) {
+        buf.push(payload);
       }
     }
   }
@@ -175,6 +210,7 @@ export class SignalingClient {
   }
 
   disconnect() {
+    this._earlyBuffers.clear();
     if (this.peerAdapter) {
       this.peerAdapter.disconnect();
       this.connected = false;

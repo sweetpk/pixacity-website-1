@@ -27,6 +27,13 @@ export class ScreenDisplayManager {
     this.videoEl.muted = true;
     this.videoEl.playsInline = true;
     this.videoEl.autoplay = true;
+    this.videoEl.setAttribute('playsinline', '');
+    this.videoEl.setAttribute('webkit-playsinline', '');
+    this.videoEl.style.cssText =
+      'position:fixed;width:1px;height:1px;opacity:0.001;pointer-events:none;left:-9999px;top:-9999px;';
+    if (typeof document !== 'undefined' && document.body) {
+      document.body.appendChild(this.videoEl);
+    }
     this.videoEl.onloadedmetadata = () => {
       if (this.activeStream && this.videoEl.paused) {
         this.videoEl.play().catch(() => {});
@@ -37,8 +44,44 @@ export class ScreenDisplayManager {
     this.presenterName = '';
     this.lastIdleDraw = 0;
     this.lastVideoDraw = 0;
+    this._boundStream = null;
+    this._onStreamAddTrack = null;
+    this._unlockHandler = null;
+    this._bindUnlockListeners();
 
     this._drawIdleScreen(0);
+  }
+
+  _bindUnlockListeners() {
+    if (typeof window === 'undefined' || this._unlockHandler) return;
+    this._unlockHandler = () => {
+      if (this.activeStream && this.videoEl.paused) {
+        this.videoEl.play().catch(() => {});
+      }
+    };
+    window.addEventListener('pointerdown', this._unlockHandler, { passive: true });
+    window.addEventListener('touchstart', this._unlockHandler, { passive: true });
+    window.addEventListener('keydown', this._unlockHandler, { passive: true });
+  }
+
+  _unbindUnlockListeners() {
+    if (typeof window === 'undefined' || !this._unlockHandler) return;
+    window.removeEventListener('pointerdown', this._unlockHandler);
+    window.removeEventListener('touchstart', this._unlockHandler);
+    window.removeEventListener('keydown', this._unlockHandler);
+    this._unlockHandler = null;
+  }
+
+  _unbindStreamListener() {
+    if (this._boundStream && this._onStreamAddTrack) {
+      try {
+        this._boundStream.removeEventListener('addtrack', this._onStreamAddTrack);
+      } catch {
+        // Ignore cleanup errors
+      }
+    }
+    this._boundStream = null;
+    this._onStreamAddTrack = null;
   }
 
   _createCanvasTexture() {
@@ -106,6 +149,7 @@ export class ScreenDisplayManager {
     this.presenterName = presenterName || '';
 
     if (!stream) {
+      this._unbindStreamListener();
       this.activeStream = null;
       this.videoEl.srcObject = null;
       this._resizeCanvas(this.idleWidth, this.idleHeight);
@@ -114,11 +158,18 @@ export class ScreenDisplayManager {
     }
 
     if (this.activeStream === stream) {
+      const hasVideo =
+        typeof stream.getVideoTracks === 'function' && stream.getVideoTracks().length > 0;
+      if (this.videoEl.videoWidth === 0 && hasVideo) {
+        this.videoEl.srcObject = stream;
+      }
       if (this.videoEl.paused) {
         this.videoEl.play().catch(() => {});
       }
       return;
     }
+
+    this._unbindStreamListener();
 
     const { width, height } = this._getActiveVideoProfile();
     this._resizeCanvas(width, height);
@@ -129,6 +180,19 @@ export class ScreenDisplayManager {
     }
 
     this.activeStream = stream;
+    if (typeof stream.addEventListener === 'function') {
+      const onAddTrack = (ev) => {
+        if (this.activeStream !== stream) return;
+        if (this.videoEl.videoWidth === 0 || ev?.track?.kind === 'video') {
+          this.videoEl.srcObject = stream;
+          this.videoEl.play().catch(() => {});
+        }
+      };
+      this._boundStream = stream;
+      this._onStreamAddTrack = onAddTrack;
+      stream.addEventListener('addtrack', onAddTrack);
+    }
+
     this.videoEl.srcObject = stream;
     this.videoEl.play().catch(() => {});
   }
@@ -213,9 +277,14 @@ export class ScreenDisplayManager {
   }
 
   dispose() {
+    this._unbindStreamListener();
+    this._unbindUnlockListeners();
     this.activeStream = null;
     this.videoEl.onloadedmetadata = null;
     this.videoEl.srcObject = null;
+    if (this.videoEl.parentNode) {
+      this.videoEl.parentNode.removeChild(this.videoEl);
+    }
     this.texture.dispose();
     this.material.dispose();
   }

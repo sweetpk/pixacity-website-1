@@ -4,6 +4,14 @@ import { getIceServers, MAX_ROOM_PARTICIPANTS } from '../config/networkConfig.js
 const ROOM_WORDS = ['SUN', 'SKY', 'LOFT', 'CHAI', 'GLOW', 'WAVE', 'STAR', 'COZY', 'NOVA', 'PIXA'];
 const PEER_PREFIX = 'pixacity-v1-';
 const OPEN_TIMEOUT_MS = 12000;
+const BUFFERED_EVENTS = new Set([
+  'SIGNAL',
+  'RELAY_PACKET',
+  'PEER_JOINED',
+  'PEER_LEFT',
+  'HOST_CHANGED',
+  'ROOM_SETTINGS_UPDATED',
+]);
 
 function randomInt(max) {
   if (typeof crypto !== 'undefined' && crypto.getRandomValues) {
@@ -84,6 +92,7 @@ export class PeerJSSignalingAdapter {
     this.closedCleanly = false;
     this.joinedAsGuest = false;
     this._unloadHandler = null;
+    this._earlyBuffers = new Map();
   }
 
   on(type, fn) {
@@ -91,18 +100,40 @@ export class PeerJSSignalingAdapter {
       this.listeners.set(type, new Set());
     }
     this.listeners.get(type).add(fn);
+
+    if (this._earlyBuffers.has(type)) {
+      const queued = this._earlyBuffers.get(type);
+      this._earlyBuffers.delete(type);
+      if (queued.length > 0) {
+        queueMicrotask(() => {
+          for (const item of queued) {
+            this._emit(type, item);
+          }
+        });
+      }
+    }
+
     return () => this.listeners.get(type)?.delete(fn);
   }
 
   _emit(type, payload) {
     const set = this.listeners.get(type);
-    if (set) {
+    if (set && set.size > 0) {
       for (const fn of set) {
         try {
           fn(payload);
         } catch (err) {
           console.error('[PeerJSSignalingAdapter listener error]', err);
         }
+      }
+    } else if (BUFFERED_EVENTS.has(type)) {
+      let buf = this._earlyBuffers.get(type);
+      if (!buf) {
+        buf = [];
+        this._earlyBuffers.set(type, buf);
+      }
+      if (buf.length < 200) {
+        buf.push(payload);
       }
     }
     if (type !== '*') {
@@ -694,6 +725,7 @@ export class PeerJSSignalingAdapter {
 
   disconnect() {
     this._unbindUnloadCleanup();
+    this._earlyBuffers.clear();
     this.closedCleanly = true;
 
     if (this.hostConn) {

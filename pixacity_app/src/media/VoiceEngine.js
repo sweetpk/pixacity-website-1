@@ -48,6 +48,10 @@ export class VoiceEngine {
       if (this.audioContext && this.audioContext.state === 'suspended') {
         this.audioContext.resume().catch(() => {});
       }
+      this.screenAudio?.audioEl?.play?.().catch(() => {});
+      for (const entry of this.remotePeers.values()) {
+        entry.audioEl?.play?.().catch(() => {});
+      }
     };
     window.addEventListener('pointerdown', this._unlockHandler, { passive: true });
     window.addEventListener('touchstart', this._unlockHandler, { passive: true });
@@ -296,12 +300,18 @@ export class VoiceEngine {
     source.connect(gainNode);
     gainNode.connect(this.masterGain);
 
+    audioTrack.onunmute = () => {
+      this.ensureAudioContext().catch(() => {});
+      audioEl?.play?.().catch(() => {});
+    };
+
     this.screenAudio = {
       stream,
       audioOnlyStream,
       audioEl,
       source,
       gainNode,
+      audioTrack,
       trackId: audioTrack.id,
     };
   }
@@ -320,6 +330,7 @@ export class VoiceEngine {
     const entry = this.screenAudio;
     if (!entry) return;
     try {
+      if (entry.audioTrack) entry.audioTrack.onunmute = null;
       if (entry.audioEl) entry.audioEl.srcObject = null;
       entry.source?.disconnect();
       entry.gainNode?.disconnect();

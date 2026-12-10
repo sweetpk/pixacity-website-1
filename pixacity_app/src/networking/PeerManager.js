@@ -1,5 +1,19 @@
 import { getIceServers } from '../config/networkConfig.js';
 
+function serializeDescription(desc) {
+  return desc ? { type: desc.type, sdp: desc.sdp } : null;
+}
+
+function serializeCandidate(cand) {
+  if (!cand) return null;
+  if (typeof cand.toJSON === 'function') return cand.toJSON();
+  return {
+    candidate: cand.candidate,
+    sdpMid: cand.sdpMid,
+    sdpMLineIndex: cand.sdpMLineIndex,
+  };
+}
+
 /**
  * WebRTC Peer-to-Peer Mesh Manager (Perfect Negotiation + Dual DataChannels)
  *
@@ -54,6 +68,7 @@ export class PeerManager {
         }
       }
       entry.micSenders = [];
+      this._scheduleNegotiation(remotePeerId, entry);
       return;
     }
 
@@ -61,10 +76,12 @@ export class PeerManager {
       this._sendStreamMeta(remotePeerId, this.localMicStream, 'mic');
       const sender = entry.pc.addTrack(audioTrack, this.localMicStream);
       entry.micSenders.push(sender);
+      this._scheduleNegotiation(remotePeerId, entry);
     }
   }
 
   _syncScreenTracksForPeer(remotePeerId, entry) {
+    const hadSenders = entry.screenSenders.length > 0;
     for (const sender of entry.screenSenders) {
       try {
         entry.pc.removeTrack(sender);
@@ -74,12 +91,56 @@ export class PeerManager {
     }
     entry.screenSenders = [];
 
-    if (!this.localScreenStream) return;
+    if (!this.localScreenStream) {
+      if (hadSenders) {
+        this._scheduleNegotiation(remotePeerId, entry);
+      }
+      return;
+    }
 
     this._sendStreamMeta(remotePeerId, this.localScreenStream, 'screen');
     for (const track of this.localScreenStream.getTracks()) {
       const sender = entry.pc.addTrack(track, this.localScreenStream);
       entry.screenSenders.push(sender);
+    }
+    this._scheduleNegotiation(remotePeerId, entry);
+  }
+
+  _scheduleNegotiation(remotePeerId, entry) {
+    if (!entry || entry.negotiationScheduled || !this.peers.has(remotePeerId)) return;
+    if (entry.pc.signalingState === 'closed') return;
+    entry.negotiationScheduled = true;
+    queueMicrotask(() => {
+      entry.negotiationScheduled = false;
+      this._negotiate(remotePeerId, entry);
+    });
+  }
+
+  async _negotiate(remotePeerId, entry) {
+    if (!entry || !this.peers.has(remotePeerId)) return;
+    const { pc } = entry;
+    if (pc.signalingState === 'closed') return;
+
+    if (entry.makingOffer || pc.signalingState !== 'stable') {
+      entry.pendingNegotiation = true;
+      return;
+    }
+
+    try {
+      entry.makingOffer = true;
+      entry.pendingNegotiation = false;
+      await pc.setLocalDescription();
+      this.signaling.sendSignal(remotePeerId, {
+        kind: 'description',
+        description: serializeDescription(pc.localDescription),
+      });
+    } catch (err) {
+      console.warn('[PeerManager] negotiation error:', err);
+    } finally {
+      entry.makingOffer = false;
+      if (entry.pendingNegotiation && pc.signalingState === 'stable') {
+        this._scheduleNegotiation(remotePeerId, entry);
+      }
     }
   }
 
@@ -107,6 +168,9 @@ export class PeerManager {
       makingOffer: false,
       ignoreOffer: false,
       isSettingRemoteAnswerPending: false,
+      pendingNegotiation: false,
+      negotiationScheduled: false,
+      connectWatchdog: null,
       controlCh: null,
       stateCh: null,
       micSenders: [],
@@ -161,27 +225,23 @@ export class PeerManager {
 
     pc.onicecandidate = ({ candidate }) => {
       if (candidate) {
-        this.signaling.sendSignal(remotePeerId, { kind: 'ice-candidate', candidate });
+        this.signaling.sendSignal(remotePeerId, {
+          kind: 'ice-candidate',
+          candidate: serializeCandidate(candidate),
+        });
       }
     };
 
-    pc.onnegotiationneeded = async () => {
-      try {
-        entry.makingOffer = true;
-        await pc.setLocalDescription();
-        this.signaling.sendSignal(remotePeerId, {
-          kind: 'description',
-          description: pc.localDescription,
-        });
-      } catch (err) {
-        console.warn('[PeerManager] negotiation error:', err);
-      } finally {
-        entry.makingOffer = false;
-      }
+    pc.onnegotiationneeded = () => {
+      this._scheduleNegotiation(remotePeerId, entry);
     };
 
     pc.onconnectionstatechange = () => {
       this.callbacks.onPeerConnectionState?.(remotePeerId, pc.connectionState);
+      if (pc.connectionState === 'connected' && entry.connectWatchdog) {
+        clearTimeout(entry.connectWatchdog);
+        entry.connectWatchdog = null;
+      }
       if (pc.connectionState === 'failed') {
         try {
           pc.restartIce?.();
@@ -191,32 +251,66 @@ export class PeerManager {
       }
     };
 
+    entry.connectWatchdog = setTimeout(() => {
+      entry.connectWatchdog = null;
+      if (!this.peers.has(remotePeerId)) return;
+      const st = pc.connectionState;
+      if ((st === 'new' || st === 'disconnected') && pc.signalingState === 'stable') {
+        this._scheduleNegotiation(remotePeerId, entry);
+      }
+    }, 3500);
+
     pc.ontrack = (event) => {
-      const stream = event.streams?.[0] || new MediaStream([event.track]);
-      entry.remoteStreamsById.set(stream.id, stream);
+      const eventStream = event.streams?.[0] || null;
+      const streamId = eventStream?.id || null;
+      if (eventStream) {
+        entry.remoteStreamsById.set(eventStream.id, eventStream);
+      }
 
       const metaKind =
-        entry.remoteStreamKinds.get(stream.id) || entry.remoteTrackKinds.get(event.track.id);
+        (streamId && entry.remoteStreamKinds.get(streamId)) ||
+        entry.remoteTrackKinds.get(event.track.id);
       const isScreen =
         metaKind === 'screen' ||
         event.track.kind === 'video' ||
-        stream.getVideoTracks().length > 0 ||
-        (entry.screenStream && entry.screenStream.id === stream.id);
+        Boolean(eventStream && eventStream.getVideoTracks().length > 0) ||
+        Boolean(entry.screenStream && streamId && entry.screenStream.id === streamId);
 
       if (isScreen) {
-        entry.screenStream = stream;
-        this.callbacks.onRemoteScreenStream?.(remotePeerId, stream);
+        let targetStream = eventStream;
+        if (!targetStream) {
+          if (!entry.screenStream) {
+            entry.screenStream = new MediaStream();
+          }
+          if (!entry.screenStream.getTracks().some((t) => t.id === event.track.id)) {
+            entry.screenStream.addTrack(event.track);
+          }
+          targetStream = entry.screenStream;
+        } else {
+          entry.screenStream = targetStream;
+        }
+
+        this.callbacks.onRemoteScreenStream?.(remotePeerId, targetStream);
         if (event.track.kind === 'video') {
           event.track.onended = () => {
-            if (entry.screenStream === stream) {
-              entry.screenStream = null;
-              this.callbacks.onRemoteScreenStream?.(remotePeerId, null);
+            if (entry.screenStream === targetStream) {
+              const hasLiveVideo = targetStream
+                .getVideoTracks()
+                .some((t) => t.readyState === 'live');
+              if (!hasLiveVideo) {
+                entry.screenStream = null;
+                this.callbacks.onRemoteScreenStream?.(remotePeerId, null);
+              }
             }
           };
         }
       } else if (event.track.kind === 'audio') {
-        entry.audioStream = stream;
-        this.callbacks.onRemoteAudioStream?.(remotePeerId, stream);
+        const targetAudio = eventStream || new MediaStream([event.track]);
+        entry.remoteStreamsById.set(targetAudio.id, targetAudio);
+        if (metaKind === 'mic' || !entry.audioStream || entry.audioStream.id === targetAudio.id) {
+          entry.audioStream = targetAudio;
+          this.callbacks.onRemoteAudioStream?.(remotePeerId, targetAudio);
+        }
       }
     };
 
@@ -248,13 +342,30 @@ export class PeerManager {
         }
       }
 
-      if (data.streamKind === 'screen' && data.streamId) {
-        const existingStream = entry.remoteStreamsById.get(data.streamId);
-        if (existingStream && entry.audioStream?.id === data.streamId) {
-          entry.audioStream = null;
-          entry.screenStream = existingStream;
-          this.callbacks.onRemoteAudioStream?.(fromPeerId, null);
-          this.callbacks.onRemoteScreenStream?.(fromPeerId, existingStream);
+      if (data.streamKind === 'screen') {
+        let existingStream = data.streamId
+          ? entry.remoteStreamsById.get(data.streamId)
+          : null;
+        if (!existingStream && Array.isArray(data.trackIds)) {
+          for (const candidateStream of entry.remoteStreamsById.values()) {
+            const hasTrack = candidateStream
+              .getTracks()
+              .some((t) => data.trackIds.includes(t.id));
+            if (hasTrack) {
+              existingStream = candidateStream;
+              break;
+            }
+          }
+        }
+        if (existingStream) {
+          if (entry.audioStream?.id === existingStream.id) {
+            entry.audioStream = null;
+            this.callbacks.onRemoteAudioStream?.(fromPeerId, null);
+          }
+          if (entry.screenStream !== existingStream) {
+            entry.screenStream = existingStream;
+            this.callbacks.onRemoteScreenStream?.(fromPeerId, existingStream);
+          }
         }
       }
       return;
@@ -281,8 +392,12 @@ export class PeerManager {
           await pc.setLocalDescription();
           this.signaling.sendSignal(fromPeerId, {
             kind: 'description',
-            description: pc.localDescription,
+            description: serializeDescription(pc.localDescription),
           });
+        }
+
+        if (entry.pendingNegotiation && pc.signalingState === 'stable') {
+          this._scheduleNegotiation(fromPeerId, entry);
         }
       } else if (data.kind === 'ice-candidate' && data.candidate) {
         try {
@@ -329,6 +444,10 @@ export class PeerManager {
   disconnectPeer(remotePeerId) {
     const entry = this.peers.get(remotePeerId);
     if (!entry) return;
+    if (entry.connectWatchdog) {
+      clearTimeout(entry.connectWatchdog);
+      entry.connectWatchdog = null;
+    }
     try {
       entry.controlCh?.close();
       entry.stateCh?.close();
