@@ -35,7 +35,7 @@ export class VoiceEngine {
     /** @type {Map<string, { stream: MediaStream, audioEl: HTMLAudioElement, source: MediaStreamAudioSourceNode, gainNode: GainNode, pannerNode: StereoPannerNode, analyser: AnalyserNode, dataArray: Uint8Array }>} */
     this.remotePeers = new Map();
 
-    /** @type {{ stream: MediaStream, audioOnlyStream: MediaStream, audioEl: HTMLAudioElement, source: MediaStreamAudioSourceNode, gainNode: GainNode, trackId: string } | null} */
+    /** @type {{ stream: MediaStream, audioOnlyStream: MediaStream, audioEl: HTMLAudioElement, audioTrack: MediaStreamTrack, trackId: string } | null} */
     this.screenAudio = null;
     this._pendingScreenStream = null;
     this._pendingScreenAddTrack = null;
@@ -164,6 +164,9 @@ export class VoiceEngine {
         0.04
       );
     }
+    if (this.screenAudio?.audioEl) {
+      this.screenAudio.audioEl.muted = this.speakerMuted;
+    }
   }
 
   setMasterVolume(vol) {
@@ -175,6 +178,9 @@ export class VoiceEngine {
         0.04
       );
     }
+    if (this.screenAudio?.audioEl) {
+      this.screenAudio.audioEl.volume = Math.max(0, Math.min(1, this.masterVolume));
+    }
   }
 
   async setSpeakerDevice(deviceId) {
@@ -185,6 +191,13 @@ export class VoiceEngine {
       } catch {
         // Fallback silently if browser blocks sink switching
       }
+    }
+    if (
+      this.screenAudio?.audioEl &&
+      typeof this.screenAudio.audioEl.setSinkId === 'function' &&
+      deviceId
+    ) {
+      this.screenAudio.audioEl.setSinkId(deviceId).catch(() => {});
     }
   }
 
@@ -282,26 +295,34 @@ export class VoiceEngine {
 
     const audioOnlyStream =
       typeof MediaStream !== 'undefined' ? new MediaStream([audioTrack]) : stream;
-    const ctx = await this.ensureAudioContext();
 
-    // Critical WebRTC AudioContext workaround: keep a muted <audio> element pulling frames
+    this._bindAudioUnlock();
+
+    // Play non-spatial screen audio directly via DOM-mounted <audio> for reliable mobile/Safari output
     const audioEl = typeof document !== 'undefined' ? document.createElement('audio') : null;
     if (audioEl) {
-      audioEl.srcObject = audioOnlyStream;
-      audioEl.muted = true;
       audioEl.playsInline = true;
+      audioEl.autoplay = true;
+      audioEl.setAttribute('playsinline', '');
+      audioEl.setAttribute('webkit-playsinline', '');
+      audioEl.style.cssText =
+        'position:fixed;width:1px;height:1px;opacity:0;pointer-events:none;left:-9999px;top:-9999px;';
+      audioEl.muted = this.speakerMuted;
+      audioEl.volume = Math.max(0, Math.min(1, this.masterVolume));
+      if (this.selectedSpeakerId && typeof audioEl.setSinkId === 'function') {
+        audioEl.setSinkId(this.selectedSpeakerId).catch(() => {});
+      }
+      if (document.body) {
+        document.body.appendChild(audioEl);
+      }
+      audioEl.onloadedmetadata = () => {
+        audioEl.play?.().catch(() => {});
+      };
+      audioEl.srcObject = audioOnlyStream;
       audioEl.play?.().catch(() => {});
     }
 
-    const source = ctx.createMediaStreamSource(audioOnlyStream);
-    const gainNode = ctx.createGain();
-    gainNode.gain.value = 1.0;
-
-    source.connect(gainNode);
-    gainNode.connect(this.masterGain);
-
     audioTrack.onunmute = () => {
-      this.ensureAudioContext().catch(() => {});
       audioEl?.play?.().catch(() => {});
     };
 
@@ -309,8 +330,6 @@ export class VoiceEngine {
       stream,
       audioOnlyStream,
       audioEl,
-      source,
-      gainNode,
       audioTrack,
       trackId: audioTrack.id,
     };
@@ -331,9 +350,13 @@ export class VoiceEngine {
     if (!entry) return;
     try {
       if (entry.audioTrack) entry.audioTrack.onunmute = null;
-      if (entry.audioEl) entry.audioEl.srcObject = null;
-      entry.source?.disconnect();
-      entry.gainNode?.disconnect();
+      if (entry.audioEl) {
+        entry.audioEl.onloadedmetadata = null;
+        entry.audioEl.srcObject = null;
+        if (entry.audioEl.parentNode) {
+          entry.audioEl.parentNode.removeChild(entry.audioEl);
+        }
+      }
     } catch {
       // Ignore disconnect errors
     }

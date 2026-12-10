@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { PODIUM_CONFIG, SEATS, SEAT_MAP } from '../../config/hangoutSpaceConfig.js';
 
-const INTERACT_RADIUS = 1.45;
+const INTERACT_RADIUS = 1.65;
 
 export class SeatingManager {
   constructor(scene, options = {}) {
@@ -73,10 +73,10 @@ export class SeatingManager {
     const fz = Math.cos(seat.facingYaw);
     const dot = nx * fx + nz * fz;
 
-    if (seat.approachSide === 'front' && dot <= 0.22) {
+    if (seat.approachSide === 'front' && dot <= 0.05) {
       return false;
     }
-    if (seat.approachSide === 'back_or_side' && dot >= 0.2) {
+    if (seat.approachSide === 'back_or_side' && dot >= 0.35) {
       return false;
     }
 

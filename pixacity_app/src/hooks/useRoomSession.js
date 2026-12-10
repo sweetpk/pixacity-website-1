@@ -347,6 +347,12 @@ export function useRoomSession(deviceProfile) {
           voiceEngine.detachScreenAudio();
         } else if (presenterId === controllerRef.current?.localPeerId && screenEngine.stream) {
           engine.setScreenStream(screenEngine.stream, presenterName || profile.name);
+        } else if (presenterId !== controllerRef.current?.localPeerId) {
+          const remoteStream = controllerRef.current?.peerManager?.getRemoteScreenStream(presenterId);
+          if (remoteStream) {
+            engine.setScreenStream(remoteStream, presenterName || 'Presenter');
+            voiceEngine.attachScreenAudio(remoteStream);
+          }
         }
       },
       onHostMuteCommand: (muted) => {

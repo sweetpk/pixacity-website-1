@@ -82,11 +82,20 @@ export class PeerManager {
 
   _syncScreenTracksForPeer(remotePeerId, entry) {
     const hadSenders = entry.screenSenders.length > 0;
+    const transceivers = entry.pc.getTransceivers?.() || [];
     for (const sender of entry.screenSenders) {
       try {
         entry.pc.removeTrack(sender);
       } catch {
         // Ignore removeTrack errors
+      }
+      try {
+        const tr = transceivers.find((t) => t.sender === sender);
+        if (tr && typeof tr.stop === 'function') {
+          tr.stop();
+        }
+      } catch {
+        // Ignore transceiver stop errors
       }
     }
     entry.screenSenders = [];
@@ -103,7 +112,49 @@ export class PeerManager {
       const sender = entry.pc.addTrack(track, this.localScreenStream);
       entry.screenSenders.push(sender);
     }
+    this._applyScreenBitrateLimitsForPeer(entry);
     this._scheduleNegotiation(remotePeerId, entry);
+  }
+
+  _applyScreenBitrateLimits() {
+    for (const entry of this.peers.values()) {
+      this._applyScreenBitrateLimitsForPeer(entry);
+    }
+  }
+
+  _applyScreenBitrateLimitsForPeer(entry) {
+    if (!entry || entry.screenSenders.length === 0) return;
+    const peerCount = Math.max(1, this.peers.size);
+    const maxBitrate =
+      peerCount <= 1
+        ? 1_800_000
+        : peerCount <= 2
+          ? 1_200_000
+          : peerCount <= 4
+            ? 850_000
+            : 600_000;
+
+    for (const sender of entry.screenSenders) {
+      if (sender.track?.kind !== 'video') continue;
+      if (
+        typeof sender.getParameters !== 'function' ||
+        typeof sender.setParameters !== 'function'
+      ) {
+        continue;
+      }
+      try {
+        const params = sender.getParameters() || {};
+        if (!Array.isArray(params.encodings) || params.encodings.length === 0) {
+          params.encodings = [{}];
+        }
+        params.encodings[0].maxBitrate = maxBitrate;
+        params.encodings[0].maxFramerate = 24;
+        params.degradationPreference = 'maintain-framerate';
+        sender.setParameters(params).catch(() => {});
+      } catch {
+        // Ignore setParameters errors
+      }
+    }
   }
 
   _scheduleNegotiation(remotePeerId, entry) {
@@ -291,6 +342,11 @@ export class PeerManager {
         }
 
         this.callbacks.onRemoteScreenStream?.(remotePeerId, targetStream);
+        event.track.onunmute = () => {
+          if (entry.screenStream === targetStream) {
+            this.callbacks.onRemoteScreenStream?.(remotePeerId, targetStream);
+          }
+        };
         if (event.track.kind === 'video') {
           event.track.onended = () => {
             if (entry.screenStream === targetStream) {
@@ -321,7 +377,36 @@ export class PeerManager {
     }
     if (this.localScreenStream) {
       this._syncScreenTracksForPeer(remotePeerId, entry);
+      this._applyScreenBitrateLimits();
     }
+  }
+
+  getRemoteScreenStream(remotePeerId) {
+    const entry = this.peers.get(remotePeerId);
+    if (!entry) return null;
+    if (entry.screenStream) {
+      const liveVideo = entry.screenStream
+        .getVideoTracks()
+        .some((t) => t.readyState === 'live');
+      if (liveVideo) return entry.screenStream;
+    }
+    const receivers = entry.pc.getReceivers?.() || [];
+    const liveTracks = [];
+    for (const r of receivers) {
+      const t = r.track;
+      if (!t || t.readyState !== 'live') continue;
+      if (t.kind === 'video') {
+        liveTracks.push(t);
+      } else if (t.kind === 'audio' && entry.remoteTrackKinds.get(t.id) === 'screen') {
+        liveTracks.push(t);
+      }
+    }
+    if (liveTracks.some((t) => t.kind === 'video')) {
+      const stream = new MediaStream(liveTracks);
+      entry.screenStream = stream;
+      return stream;
+    }
+    return null;
   }
 
   async handleSignal(fromPeerId, data) {
@@ -417,7 +502,7 @@ export class PeerManager {
   sendToPeer(remotePeerId, packet, channelType = 'control') {
     const entry = this.peers.get(remotePeerId);
     const ch = channelType === 'state' ? entry?.stateCh : entry?.controlCh;
-    if (ch && ch.readyState === 'open') {
+    if (ch && ch.readyState === 'open' && entry?.pc?.connectionState === 'connected') {
       ch.send(JSON.stringify(packet));
       return true;
     }
@@ -431,7 +516,7 @@ export class PeerManager {
 
     for (const [remotePeerId, entry] of this.peers.entries()) {
       const ch = channelType === 'state' ? entry.stateCh : entry.controlCh;
-      if (ch && ch.readyState === 'open') {
+      if (ch && ch.readyState === 'open' && entry.pc?.connectionState === 'connected') {
         ch.send(encoded);
       } else {
         anyFallback = true;
@@ -456,6 +541,9 @@ export class PeerManager {
       // Ignore close errors
     }
     this.peers.delete(remotePeerId);
+    if (this.localScreenStream) {
+      this._applyScreenBitrateLimits();
+    }
   }
 
   dispose() {

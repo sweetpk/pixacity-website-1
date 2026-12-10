@@ -198,9 +198,12 @@ export function MobileControls({
             {seatedSeat.isPresentationSeat && (
               <button
                 type="button"
-                onPointerDown={(e) => e.stopPropagation()}
-                onClick={onToggleFreeLook}
-                className="pix-btn h-11 px-4 rounded-full bg-white text-[#111111] text-xs font-extrabold flex items-center gap-1.5 cursor-pointer"
+                onPointerDown={(e) => {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  onToggleFreeLook();
+                }}
+                className="pix-btn h-11 px-4 rounded-full bg-white text-[#111111] text-xs font-extrabold flex items-center gap-1.5 touch-none-strict cursor-pointer"
               >
                 {presentationFreeLook ? (
                   <>
@@ -217,9 +220,12 @@ export function MobileControls({
             )}
             <button
               type="button"
-              onPointerDown={(e) => e.stopPropagation()}
-              onClick={onStand}
-              className="pix-btn h-12 px-5 rounded-full bg-[#ffd500] text-[#111111] text-xs font-extrabold flex items-center gap-2 cursor-pointer"
+              onPointerDown={(e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                onStand();
+              }}
+              className="pix-btn h-12 px-5 rounded-full bg-[#ffd500] text-[#111111] text-xs font-extrabold flex items-center gap-2 touch-none-strict cursor-pointer"
             >
               <LogOut className="w-4 h-4" />
               <span>Stand Up</span>
@@ -230,9 +236,12 @@ export function MobileControls({
             {nearestSeat && (
               <button
                 type="button"
-                onPointerDown={(e) => e.stopPropagation()}
-                onClick={onSit}
-                className="pix-btn h-11 px-5 rounded-full bg-[#ffd500] text-[#111111] text-xs font-extrabold flex items-center gap-1.5 cursor-pointer"
+                onPointerDown={(e) => {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  onSit();
+                }}
+                className="pix-btn h-11 px-5 rounded-full bg-[#ffd500] text-[#111111] text-xs font-extrabold flex items-center gap-1.5 touch-none-strict cursor-pointer"
               >
                 <Armchair className="w-4 h-4" />
                 <span>Sit</span>

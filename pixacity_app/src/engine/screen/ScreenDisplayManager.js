@@ -2,25 +2,21 @@ import * as THREE from 'three';
 import { SCREEN_CONFIG } from '../../config/hangoutSpaceConfig.js';
 
 export class ScreenDisplayManager {
-  constructor(isLowPower = false, isMobile = false) {
-    this.isLowPower = Boolean(isLowPower);
-    this.isMobile = Boolean(isMobile);
-    this.idleWidth = 512;
-    this.idleHeight = 288;
-    this.width = this.idleWidth;
-    this.height = this.idleHeight;
+  constructor(_isLowPower = false, _isMobile = false) {
+    this.width = 512;
+    this.height = 288;
 
     this.canvas = document.createElement('canvas');
     this.canvas.width = this.width;
     this.canvas.height = this.height;
     this.ctx = this.canvas.getContext('2d');
 
-    this.texture = this._createCanvasTexture();
-
-    this.material = new THREE.MeshBasicMaterial({
-      map: this.texture,
-      toneMapped: false,
-    });
+    this.idleTexture = new THREE.CanvasTexture(this.canvas);
+    this.idleTexture.flipY = false;
+    this.idleTexture.colorSpace = THREE.SRGBColorSpace;
+    this.idleTexture.minFilter = THREE.LinearFilter;
+    this.idleTexture.magFilter = THREE.LinearFilter;
+    this.idleTexture.generateMipmaps = false;
 
     this.screenMesh = null;
     this.videoEl = document.createElement('video');
@@ -40,10 +36,24 @@ export class ScreenDisplayManager {
       }
     };
 
+    // Direct GPU VideoTexture — zero per-frame 2D canvas readback/upload overhead
+    this.videoTexture = new THREE.VideoTexture(this.videoEl);
+    this.videoTexture.flipY = false;
+    this.videoTexture.colorSpace = THREE.SRGBColorSpace;
+    this.videoTexture.minFilter = THREE.LinearFilter;
+    this.videoTexture.magFilter = THREE.LinearFilter;
+    this.videoTexture.generateMipmaps = false;
+
+    this.material = new THREE.MeshBasicMaterial({
+      map: this.idleTexture,
+      toneMapped: false,
+    });
+
     this.activeStream = null;
     this.presenterName = '';
     this.lastIdleDraw = 0;
-    this.lastVideoDraw = 0;
+    this._lastVideoW = 0;
+    this._lastVideoH = 0;
     this._boundStream = null;
     this._onStreamAddTrack = null;
     this._unlockHandler = null;
@@ -84,65 +94,82 @@ export class ScreenDisplayManager {
     this._onStreamAddTrack = null;
   }
 
-  _createCanvasTexture() {
-    const tex = new THREE.CanvasTexture(this.canvas);
-    tex.flipY = false;
-    tex.colorSpace = THREE.SRGBColorSpace;
-    tex.minFilter = THREE.LinearFilter;
-    tex.magFilter = THREE.LinearFilter;
-    tex.generateMipmaps = false;
-    return tex;
-  }
-
   attachToEnvironment(envRoot) {
     let found = null;
     envRoot.traverse((obj) => {
-      if (obj.isMesh && (obj.name === SCREEN_CONFIG.meshName || obj.name.startsWith(SCREEN_CONFIG.meshName))) {
+      if (
+        obj.isMesh &&
+        (obj.name === SCREEN_CONFIG.meshName || obj.name.startsWith(SCREEN_CONFIG.meshName))
+      ) {
         found = obj;
       }
     });
 
     if (found) {
+      // Center geometry around origin so aspect-ratio scaling centers cleanly on the bezel
+      if (found.geometry) {
+        found.geometry.computeBoundingBox();
+        if (found.geometry.boundingBox) {
+          const center = new THREE.Vector3();
+          found.geometry.boundingBox.getCenter(center);
+          if (center.lengthSq() > 1e-6) {
+            found.geometry.translate(-center.x, -center.y, -center.z);
+            found.position.add(center);
+            found.updateMatrix();
+            found.geometry.computeBoundingBox();
+            found.geometry.computeBoundingSphere();
+          }
+        }
+      }
       this.screenMesh = found;
       found.material = this.material;
     }
   }
 
-  _getActiveVideoProfile() {
-    if (this.isMobile) {
-      return this.isLowPower
-        ? { width: 768, height: 432, intervalMs: 50 }
-        : { width: 960, height: 540, intervalMs: 41 };
-    }
-    return this.isLowPower
-      ? { width: 960, height: 540, intervalMs: 41 }
-      : { width: 1280, height: 720, intervalMs: 32 };
+  setLowPower() {
+    // Direct GPU VideoTexture requires no CPU canvas downscaling
   }
 
-  setLowPower(lowPower) {
-    this.isLowPower = Boolean(lowPower);
-    if (this.activeStream) {
-      const { width, height } = this._getActiveVideoProfile();
-      this._resizeCanvas(width, height);
+  _applyVideoAspect(vw, vh) {
+    if (!this.screenMesh || vw <= 0 || vh <= 0) return;
+    this._lastVideoW = vw;
+    this._lastVideoH = vh;
+    const targetAspect = SCREEN_CONFIG.width / SCREEN_CONFIG.height;
+    const videoAspect = vw / vh;
+    let sx = 1;
+    let sy = 1;
+    if (videoAspect > targetAspect) {
+      sy = targetAspect / videoAspect;
+    } else if (videoAspect < targetAspect) {
+      sx = videoAspect / targetAspect;
+    }
+    this.screenMesh.scale.set(sx, sy, 1);
+  }
+
+  _resetScreenAspect() {
+    this._lastVideoW = 0;
+    this._lastVideoH = 0;
+    if (this.screenMesh) {
+      this.screenMesh.scale.set(1, 1, 1);
     }
   }
 
-  _resizeCanvas(w, h) {
-    if (this.width === w && this.height === h) return;
-    this.width = w;
-    this.height = h;
-    this.canvas.width = w;
-    this.canvas.height = h;
-
-    // WebGL2 allocates CanvasTexture with immutable gl.texStorage2D, so changing canvas
-    // dimensions requires replacing the CanvasTexture rather than setting needsUpdate alone.
-    const oldTexture = this.texture;
-    this.texture = this._createCanvasTexture();
-    if (this.material) {
-      this.material.map = this.texture;
-      this.material.needsUpdate = true;
-    }
-    oldTexture?.dispose();
+  _drawConnectingScreen() {
+    const ctx = this.ctx;
+    const w = this.width;
+    const h = this.height;
+    ctx.fillStyle = '#0c0a12';
+    ctx.fillRect(0, 0, w, h);
+    ctx.fillStyle = 'rgba(255, 224, 188, 0.85)';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.font = '700 20px Inter, sans-serif';
+    ctx.fillText(
+      this.presenterName ? `Loading ${this.presenterName}'s screen...` : 'Loading shared screen...',
+      w / 2,
+      h / 2
+    );
+    this.idleTexture.needsUpdate = true;
   }
 
   setStream(stream, presenterName = '') {
@@ -152,7 +179,11 @@ export class ScreenDisplayManager {
       this._unbindStreamListener();
       this.activeStream = null;
       this.videoEl.srcObject = null;
-      this._resizeCanvas(this.idleWidth, this.idleHeight);
+      this._resetScreenAspect();
+      if (this.material.map !== this.idleTexture) {
+        this.material.map = this.idleTexture;
+        this.material.needsUpdate = true;
+      }
       this._drawIdleScreen(performance.now() * 0.001);
       return;
     }
@@ -170,14 +201,12 @@ export class ScreenDisplayManager {
     }
 
     this._unbindStreamListener();
-
-    const { width, height } = this._getActiveVideoProfile();
-    this._resizeCanvas(width, height);
-    if (this.ctx) {
-      this.ctx.fillStyle = '#0c0a12';
-      this.ctx.fillRect(0, 0, this.width, this.height);
-      this.texture.needsUpdate = true;
+    this._resetScreenAspect();
+    if (this.material.map !== this.idleTexture) {
+      this.material.map = this.idleTexture;
+      this.material.needsUpdate = true;
     }
+    this._drawConnectingScreen();
 
     this.activeStream = stream;
     if (typeof stream.addEventListener === 'function') {
@@ -240,33 +269,23 @@ export class ScreenDisplayManager {
     ctx.font = `600 ${Math.round(w * 0.023)}px Inter, sans-serif`;
     ctx.fillText('Sit on the couch or share your screen to present together', w / 2, h * 0.54);
 
-    this.texture.needsUpdate = true;
+    this.idleTexture.needsUpdate = true;
   }
 
   update(nowMs) {
-    if (this.activeStream && this.videoEl.readyState >= 2 && this.videoEl.videoWidth > 0) {
-      const { intervalMs } = this._getActiveVideoProfile();
-      if (nowMs - this.lastVideoDraw < intervalMs) return;
-      this.lastVideoDraw = nowMs;
-
-      const ctx = this.ctx;
-      const w = this.width;
-      const h = this.height;
-      const vw = this.videoEl.videoWidth;
-      const vh = this.videoEl.videoHeight;
-
-      ctx.fillStyle = '#0c0a12';
-      ctx.fillRect(0, 0, w, h);
-
-      // Preserve exact aspect ratio (letterbox / pillarbox)
-      const scale = Math.min(w / vw, h / vh);
-      const drawW = vw * scale;
-      const drawH = vh * scale;
-      const dx = (w - drawW) * 0.5;
-      const dy = (h - drawH) * 0.5;
-
-      ctx.drawImage(this.videoEl, dx, dy, drawW, drawH);
-      this.texture.needsUpdate = true;
+    if (this.activeStream) {
+      if (this.videoEl.readyState >= 2 && this.videoEl.videoWidth > 0) {
+        if (this.material.map !== this.videoTexture) {
+          this.material.map = this.videoTexture;
+          this.material.needsUpdate = true;
+        }
+        if (
+          this.videoEl.videoWidth !== this._lastVideoW ||
+          this.videoEl.videoHeight !== this._lastVideoH
+        ) {
+          this._applyVideoAspect(this.videoEl.videoWidth, this.videoEl.videoHeight);
+        }
+      }
       return;
     }
 
@@ -285,7 +304,8 @@ export class ScreenDisplayManager {
     if (this.videoEl.parentNode) {
       this.videoEl.parentNode.removeChild(this.videoEl);
     }
-    this.texture.dispose();
+    this.idleTexture.dispose();
+    this.videoTexture.dispose();
     this.material.dispose();
   }
 }

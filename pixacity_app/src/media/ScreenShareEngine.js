@@ -25,9 +25,9 @@ export class ScreenShareEngine {
 
     try {
       const videoConstraints = {
-        frameRate: { ideal: 24, max: 30 },
-        width: { max: 1920 },
-        height: { max: 1080 },
+        frameRate: { ideal: 24, max: 24 },
+        width: { ideal: 1280, max: 1280 },
+        height: { ideal: 720, max: 720 },
       };
 
       let stream;
@@ -60,6 +60,9 @@ export class ScreenShareEngine {
 
       const videoTrack = stream.getVideoTracks()[0];
       if (videoTrack) {
+        if ('contentHint' in videoTrack) {
+          videoTrack.contentHint = 'motion';
+        }
         videoTrack.onended = () => {
           this.stop(true);
         };
