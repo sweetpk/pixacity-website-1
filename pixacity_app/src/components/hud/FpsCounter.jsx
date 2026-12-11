@@ -36,7 +36,7 @@ export function FpsCounter() {
     <div
       aria-hidden="true"
       style={{
-        top: 'calc(env(safe-area-inset-top, 0px) + 54px)',
+        top: 'calc(env(safe-area-inset-top, 0px) + 74px)',
         left: 'max(12px, env(safe-area-inset-left, 0px))',
       }}
       className="fixed z-30 pointer-events-none select-none bg-black/70 text-white border border-white/15 rounded-full px-2.5 py-0.5 text-[11px] font-mono font-bold tabular-nums flex items-center gap-1.5"

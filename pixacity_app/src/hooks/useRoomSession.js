@@ -281,6 +281,10 @@ export function useRoomSession(deviceProfile) {
     controllerRef.current?.sendGamePacket(stationId, payload, channelType);
   }, []);
 
+  const getGameTransportMode = useCallback((stationId) => {
+    return controllerRef.current?.getGameTransportMode(stationId) || 'LOCAL';
+  }, []);
+
   const submitArcadeScore = useCallback((stationId, score) => {
     controllerRef.current?.submitArcadeScore(stationId, score);
   }, []);
@@ -817,6 +821,7 @@ export function useRoomSession(deviceProfile) {
     closeActiveGame,
     subscribeGamePackets,
     sendGamePacket,
+    getGameTransportMode,
     submitArcadeScore,
     togglePresentationFreeLook,
     leaveRoom,

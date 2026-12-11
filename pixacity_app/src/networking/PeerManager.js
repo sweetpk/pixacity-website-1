@@ -222,6 +222,7 @@ export class PeerManager {
       pendingNegotiation: false,
       negotiationScheduled: false,
       connectWatchdog: null,
+      pendingCandidates: [],
       controlCh: null,
       stateCh: null,
       lastRelayStateAt: 0,
@@ -474,6 +475,19 @@ export class PeerManager {
         await pc.setRemoteDescription(desc);
         entry.isSettingRemoteAnswerPending = false;
 
+        if (entry.pendingCandidates.length > 0) {
+          const queued = entry.pendingCandidates.splice(0, entry.pendingCandidates.length);
+          for (const cand of queued) {
+            try {
+              await pc.addIceCandidate(cand);
+            } catch (err) {
+              if (!entry.ignoreOffer) {
+                console.warn('[PeerManager] flush addIceCandidate warning:', err);
+              }
+            }
+          }
+        }
+
         if (desc.type === 'offer') {
           await pc.setLocalDescription();
           this.signaling.sendSignal(fromPeerId, {
@@ -486,11 +500,17 @@ export class PeerManager {
           this._scheduleNegotiation(fromPeerId, entry);
         }
       } else if (data.kind === 'ice-candidate' && data.candidate) {
-        try {
-          await pc.addIceCandidate(data.candidate);
-        } catch (err) {
-          if (!entry.ignoreOffer) {
-            console.warn('[PeerManager] addIceCandidate warning:', err);
+        if (!pc.remoteDescription) {
+          if (entry.pendingCandidates.length < 128) {
+            entry.pendingCandidates.push(data.candidate);
+          }
+        } else {
+          try {
+            await pc.addIceCandidate(data.candidate);
+          } catch (err) {
+            if (!entry.ignoreOffer) {
+              console.warn('[PeerManager] addIceCandidate warning:', err);
+            }
           }
         }
       }
@@ -498,6 +518,11 @@ export class PeerManager {
       entry.isSettingRemoteAnswerPending = false;
       console.warn('[PeerManager] handleSignal error:', err);
     }
+  }
+
+  getTransportMode(remotePeerId) {
+    const entry = this.peers.get(remotePeerId);
+    return entry?.stateCh?.readyState === 'open' ? 'UDP' : 'RELAY';
   }
 
   sendToPeer(remotePeerId, packet, channelType = 'control') {
@@ -515,7 +540,7 @@ export class PeerManager {
     }
     if (channelType === 'state' && entry) {
       const now = performance.now();
-      if (now - entry.lastRelayStateAt < 33) return false;
+      if (now - entry.lastRelayStateAt < 16) return false;
       entry.lastRelayStateAt = now;
     }
     // Fallback over signaling relay while P2P DataChannel connects or behind strict NAT
@@ -540,7 +565,7 @@ export class PeerManager {
       } else {
         anyFallback = true;
         if (channelType === 'state') {
-          if (now - entry.lastRelayStateAt < 33) continue;
+          if (now - entry.lastRelayStateAt < 16) continue;
           entry.lastRelayStateAt = now;
         }
         this.signaling.sendRelayPacket(packet, remotePeerId);

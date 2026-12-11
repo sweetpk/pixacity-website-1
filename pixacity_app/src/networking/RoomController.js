@@ -863,6 +863,14 @@ export class RoomController {
     }
   }
 
+  getGameTransportMode(stationId) {
+    const table = this.gameTables[stationId];
+    if (!table) return 'LOCAL';
+    const opponentId = (table.players || []).find((pid) => pid !== this.localPeerId);
+    if (!opponentId) return 'LOCAL';
+    return this.peerManager?.getTransportMode(opponentId) || 'RELAY';
+  }
+
   submitArcadeScore(stationId, score) {
     const cleanScore = Math.max(0, Math.floor(Number(score) || 0));
     if (cleanScore <= 0) return;

@@ -13,6 +13,7 @@ export function GameOverlayModal({
   isMobile,
   subscribeGamePackets,
   onSendGamePacket,
+  getGameTransportMode,
   onSubmitArcadeScore,
   onToggleMic,
   onClose,
@@ -75,6 +76,7 @@ export function GameOverlayModal({
           isMobile={isMobile}
           subscribeGamePackets={subscribeGamePackets}
           onSendPacket={(payload, ch) => onSendGamePacket(station.id, payload, ch)}
+          getTransportMode={() => getGameTransportMode?.(station.id) || 'LOCAL'}
         />
       );
     }
