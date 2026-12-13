@@ -538,37 +538,39 @@ export class PeerManager {
       ch.send(JSON.stringify(packet));
       return true;
     }
-    if (channelType === 'state' && entry) {
+    const isState = channelType === 'state';
+    if (isState && entry) {
       const now = performance.now();
-      if (now - entry.lastRelayStateAt < 16) return false;
+      if (now - entry.lastRelayStateAt < 50) return false;
       entry.lastRelayStateAt = now;
     }
     // Fallback over signaling relay while P2P DataChannel connects or behind strict NAT
-    return this.signaling.sendRelayPacket(packet, remotePeerId);
+    return this.signaling.sendRelayPacket(packet, remotePeerId, { dropIfCongested: isState });
   }
 
   broadcast(packet, channelType = 'control') {
     const encoded = JSON.stringify(packet);
     let anyFallback = false;
-    const now = channelType === 'state' ? performance.now() : 0;
+    const isState = channelType === 'state';
+    const now = isState ? performance.now() : 0;
 
     for (const [remotePeerId, entry] of this.peers.entries()) {
-      const ch = channelType === 'state' ? entry.stateCh : entry.controlCh;
+      const ch = isState ? entry.stateCh : entry.controlCh;
       if (
         ch &&
         ch.readyState === 'open' &&
-        (channelType === 'state'
+        (isState
           ? (ch.bufferedAmount || 0) < 16384
           : entry.pc?.connectionState === 'connected')
       ) {
         ch.send(encoded);
       } else {
         anyFallback = true;
-        if (channelType === 'state') {
-          if (now - entry.lastRelayStateAt < 16) continue;
+        if (isState) {
+          if (now - entry.lastRelayStateAt < 50) continue;
           entry.lastRelayStateAt = now;
         }
-        this.signaling.sendRelayPacket(packet, remotePeerId);
+        this.signaling.sendRelayPacket(packet, remotePeerId, { dropIfCongested: isState });
       }
     }
     return !anyFallback;

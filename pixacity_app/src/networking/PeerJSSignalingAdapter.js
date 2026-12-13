@@ -3,7 +3,11 @@ import { getIceServers, MAX_ROOM_PARTICIPANTS } from '../config/networkConfig.js
 
 const ROOM_WORDS = ['SUN', 'SKY', 'LOFT', 'CHAI', 'GLOW', 'WAVE', 'STAR', 'COZY', 'NOVA', 'PIXA'];
 const PEER_PREFIX = 'pixacity-v1-';
-const OPEN_TIMEOUT_MS = 12000;
+const OPEN_TIMEOUT_MS = 15000;
+const PING_INTERVAL_MS = 5000;
+const JOIN_RETRY_MS = 1500;
+const HEARTBEAT_MS = 2000;
+const RELAY_STATE_MAX_BUFFERED = 4096;
 const BUFFERED_EVENTS = new Set([
   'SIGNAL',
   'RELAY_PACKET',
@@ -93,6 +97,84 @@ export class PeerJSSignalingAdapter {
     this.joinedAsGuest = false;
     this._unloadHandler = null;
     this._earlyBuffers = new Map();
+    this._heartbeatTimer = null;
+    this._joinRetryTimer = null;
+    this._recoveryBound = false;
+    this._onVisibilityOrOnline = () => {
+      if (
+        typeof document !== 'undefined' &&
+        document.visibilityState &&
+        document.visibilityState !== 'visible'
+      ) {
+        return;
+      }
+      if (
+        !this.closedCleanly &&
+        this.isHost &&
+        this.peer &&
+        !this.peer.destroyed &&
+        this.peer.disconnected
+      ) {
+        try {
+          this.peer.reconnect();
+        } catch {
+          // Ignore PeerJS signaling reconnect errors
+        }
+      }
+    };
+  }
+
+  _bindRecoveryListeners() {
+    if (this._recoveryBound) return;
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', this._onVisibilityOrOnline);
+    }
+    if (typeof window !== 'undefined') {
+      window.addEventListener('online', this._onVisibilityOrOnline);
+    }
+    this._recoveryBound = true;
+  }
+
+  _unbindRecoveryListeners() {
+    if (!this._recoveryBound) return;
+    if (typeof document !== 'undefined') {
+      document.removeEventListener('visibilitychange', this._onVisibilityOrOnline);
+    }
+    if (typeof window !== 'undefined') {
+      window.removeEventListener('online', this._onVisibilityOrOnline);
+    }
+    this._recoveryBound = false;
+  }
+
+  _startHostHeartbeat() {
+    if (this._heartbeatTimer) {
+      clearInterval(this._heartbeatTimer);
+    }
+    this._heartbeatTimer = setInterval(() => {
+      if (!this.isHost || this.closedCleanly) return;
+      if (this.peer && !this.peer.destroyed && this.peer.disconnected) {
+        try {
+          this.peer.reconnect();
+        } catch {
+          // Ignore PeerJS signaling reconnect errors
+        }
+      }
+      const now = Date.now();
+      for (const [peerId, entry] of this.peers.entries()) {
+        if (peerId === this.localPeerId || !entry.conn?.open) continue;
+        try {
+          entry.conn.send({ type: 'KEEPALIVE_PING', t: now });
+        } catch {
+          // Ignore keepalive send errors on closing channels
+        }
+      }
+    }, HEARTBEAT_MS);
+  }
+
+  _canSendOnConn(conn, dropIfCongested) {
+    if (!conn?.open) return false;
+    if (!dropIfCongested) return true;
+    return (conn.dataChannel?.bufferedAmount || 0) <= RELAY_STATE_MAX_BUFFERED;
   }
 
   on(type, fn) {
@@ -222,6 +304,7 @@ export class PeerJSSignalingAdapter {
     return new Promise((resolve, reject) => {
       const peer = new Peer(`${PEER_PREFIX}${roomId}`, {
         debug: 0,
+        pingInterval: PING_INTERVAL_MS,
         config: { iceServers: getIceServers() },
       });
 
@@ -245,7 +328,17 @@ export class PeerJSSignalingAdapter {
         resolve(peer);
       });
 
-      peer.on('error', (err) => {
+      peer.on('disconnected', () => {
+      if (!this.closedCleanly && this.isHost && !peer.destroyed) {
+        try {
+          peer.reconnect();
+        } catch {
+          // Ignore PeerJS signaling reconnect errors
+        }
+      }
+    });
+
+    peer.on('error', (err) => {
         if (settled) return;
         settled = true;
         clearTimeout(timer);
@@ -268,7 +361,28 @@ export class PeerJSSignalingAdapter {
       conn.on('data', (msg) => {
         if (!msg || typeof msg !== 'object') return;
 
+        if (msg.type === 'KEEPALIVE_PONG') {
+          return;
+        }
+
         if (msg.type === 'JOIN_ROOM') {
+          if (boundPeerId && this.peers.has(boundPeerId)) {
+            const existing = this.peers.get(boundPeerId);
+            try {
+              conn.send({
+                type: 'ROOM_JOINED',
+                roomId: this.roomId,
+                peerId: boundPeerId,
+                hostId: this.hostId,
+                roomSettings: this.roomSettings,
+                peers: this._serializePeers(),
+                profile: existing?.profile,
+              });
+            } catch {
+              // Ignore idempotent retry errors
+            }
+            return;
+          }
           if (this.roomSettings.locked) {
             try {
               conn.send({
@@ -401,6 +515,16 @@ export class PeerJSSignalingAdapter {
       });
     });
 
+    peer.on('disconnected', () => {
+      if (!this.closedCleanly && this.isHost && !peer.destroyed) {
+        try {
+          peer.reconnect();
+        } catch {
+          // Ignore PeerJS signaling reconnect errors
+        }
+      }
+    });
+
     peer.on('error', (err) => {
       console.warn('[PeerJSSignalingAdapter host warning]', err?.type || err?.message);
     });
@@ -454,6 +578,8 @@ export class PeerJSSignalingAdapter {
     });
 
     this._attachHostHandlers(openedPeer);
+    this._bindRecoveryListeners();
+    this._startHostHeartbeat();
     this._bindUnloadCleanup();
 
     const payload = {
@@ -485,6 +611,7 @@ export class PeerJSSignalingAdapter {
     return new Promise((resolve, reject) => {
       const peer = new Peer(undefined, {
         debug: 0,
+        pingInterval: PING_INTERVAL_MS,
         config: { iceServers: getIceServers() },
       });
       this.peer = peer;
@@ -493,6 +620,8 @@ export class PeerJSSignalingAdapter {
       const timer = setTimeout(() => {
         if (!settled) {
           settled = true;
+          clearTimeout(this._joinRetryTimer);
+          this._joinRetryTimer = null;
           this.disconnect();
           const err = new Error(
             `Could not find room ${roomId}. Ask the host to verify the invite link.`
@@ -506,6 +635,8 @@ export class PeerJSSignalingAdapter {
         if (settled) return;
         settled = true;
         clearTimeout(timer);
+        clearTimeout(this._joinRetryTimer);
+        this._joinRetryTimer = null;
         this.disconnect();
         const err = new Error(message);
         err.code = code;
@@ -526,14 +657,39 @@ export class PeerJSSignalingAdapter {
             roomId,
             profile,
           });
+          clearTimeout(this._joinRetryTimer);
+          this._joinRetryTimer = setTimeout(() => {
+            if (!settled && conn.open) {
+              try {
+                conn.send({
+                  type: 'JOIN_ROOM',
+                  roomId,
+                  profile,
+                });
+              } catch {
+                // Ignore retry errors on closing channel
+              }
+            }
+          }, JOIN_RETRY_MS);
         });
 
         conn.on('data', (msg) => {
           if (!msg || typeof msg !== 'object') return;
 
+          if (msg.type === 'KEEPALIVE_PING') {
+            try {
+              conn.send({ type: 'KEEPALIVE_PONG', t: msg.t });
+            } catch {
+              // Ignore keepalive errors
+            }
+            return;
+          }
+
           if (msg.type === 'ROOM_JOINED' && !settled) {
             settled = true;
             clearTimeout(timer);
+            clearTimeout(this._joinRetryTimer);
+            this._joinRetryTimer = null;
             this.joinedAsGuest = true;
             this.localPeerId = msg.peerId;
             this.hostId = msg.hostId;
@@ -581,7 +737,17 @@ export class PeerJSSignalingAdapter {
         });
       });
 
-      peer.on('error', (err) => {
+      peer.on('disconnected', () => {
+      if (!this.closedCleanly && this.isHost && !peer.destroyed) {
+        try {
+          peer.reconnect();
+        } catch {
+          // Ignore PeerJS signaling reconnect errors
+        }
+      }
+    });
+
+    peer.on('error', (err) => {
         if (!settled) {
           if (err?.type === 'peer-unavailable') {
             fail('This room does not exist or has already ended.', 'ROOM_NOT_FOUND');
@@ -613,7 +779,8 @@ export class PeerJSSignalingAdapter {
     return false;
   }
 
-  sendRelayPacket(packet, to = null) {
+  sendRelayPacket(packet, to = null, options = {}) {
+    const dropIfCongested = Boolean(options?.dropIfCongested);
     if (this.isHost) {
       const routed = {
         type: 'RELAY_PACKET',
@@ -622,15 +789,24 @@ export class PeerJSSignalingAdapter {
       };
       if (to) {
         const target = this.peers.get(to);
-        if (!target?.conn?.open) return false;
+        if (!this._canSendOnConn(target?.conn, dropIfCongested)) return false;
         target.conn.send(routed);
         return true;
       }
-      this._broadcastToGuests(routed);
+      for (const [peerId, entry] of this.peers.entries()) {
+        if (peerId === this.localPeerId) continue;
+        if (this._canSendOnConn(entry.conn, dropIfCongested)) {
+          try {
+            entry.conn.send(routed);
+          } catch {
+            // Ignore broken guest channel during cleanup
+          }
+        }
+      }
       return true;
     }
 
-    if (this.hostConn?.open) {
+    if (this._canSendOnConn(this.hostConn, dropIfCongested)) {
       this.hostConn.send({ type: 'RELAY_PACKET', to, packet });
       return true;
     }
@@ -725,6 +901,15 @@ export class PeerJSSignalingAdapter {
 
   disconnect() {
     this._unbindUnloadCleanup();
+    this._unbindRecoveryListeners();
+    if (this._heartbeatTimer) {
+      clearInterval(this._heartbeatTimer);
+      this._heartbeatTimer = null;
+    }
+    if (this._joinRetryTimer) {
+      clearTimeout(this._joinRetryTimer);
+      this._joinRetryTimer = null;
+    }
     this._earlyBuffers.clear();
     this.closedCleanly = true;
 

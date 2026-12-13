@@ -463,8 +463,10 @@ export function AirHockeyGame({
         }
       }
 
-      // Single-channel 60Hz unreliable 'state' sync (strictly separated from AH_GOAL on 'control')
-      if (!isSpectator && playerCount >= 2 && (st.forceSend || now - st.lastSendAt >= 15)) {
+      // Single-channel adaptive 'state' sync (50Hz UDP or 20Hz RELAY so PeerJS never queues)
+      const transportMode = transportFnRef.current?.() || 'LOCAL';
+      const sendIntervalMs = transportMode === 'UDP' ? 20 : 50;
+      if (!isSpectator && playerCount >= 2 && (st.forceSend || now - st.lastSendAt >= sendIntervalMs)) {
         const justHandedOff = st.handoffConfirmLeft > 0;
         if (justHandedOff) st.handoffConfirmLeft -= 1;
         st.forceSend = false;
