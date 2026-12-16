@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { RotateCcw, Trophy } from 'lucide-react';
+import { Heart, MoveHorizontal, RotateCcw, Trophy } from 'lucide-react';
 
 const W = 520;
 const H = 380;
@@ -32,7 +32,7 @@ function createBricks(level) {
   return bricks;
 }
 
-export function BrickBreakerGame({ highScores = [], onSubmitScore }) {
+export function BrickBreakerGame({ highScores = [], isMobile = false, onSubmitScore }) {
   const canvasRef = useRef(null);
   const keysRef = useRef({ left: false, right: false });
   const submitRef = useRef(onSubmitScore);
@@ -256,81 +256,139 @@ export function BrickBreakerGame({ highScores = [], onSubmitScore }) {
     return () => cancelAnimationFrame(rafId);
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const movePaddleFromPointer = (clientX) => {
-    const rect = canvasRef.current?.getBoundingClientRect();
-    if (!rect) return;
+  const movePaddleFromElement = (el, clientX) => {
+    const rect = el?.getBoundingClientRect();
+    if (!rect || !rect.width) return;
     const lx = ((clientX - rect.left) / rect.width) * W;
     gameRef.current.padX = Math.max(PAD_W * 0.5 + 8, Math.min(W - PAD_W * 0.5 - 8, lx));
   };
 
   return (
-    <div className="w-full flex flex-col sm:flex-row items-center sm:items-stretch justify-center gap-3">
-      <div className="flex flex-col items-center gap-1.5 w-full max-w-[min(520px,calc(54svh*520/380))]">
-        <div className="w-full flex items-center justify-between text-xs font-extrabold text-[#111111] px-1">
-          <span>Score: {hud.score}</span>
-          <span>Level {hud.level}</span>
-          <span>Lives: {'♥'.repeat(hud.lives) || '0'}</span>
+    <div
+      className={`w-full min-h-0 flex items-center justify-center overflow-hidden ${
+        isMobile ? 'h-full flex-row gap-2.5' : 'flex-col sm:flex-row sm:items-stretch gap-4'
+      }`}
+    >
+      {/* Left: Retro CRT Cabinet + Mobile Thumb-Steer Track */}
+      <div className="flex flex-col items-center justify-center gap-1.5 shrink-0 min-h-0">
+        <div className="rounded-2xl border-[3px] border-[#111111] shadow-[4px_4px_0_#111111] bg-[#0c0a16] overflow-hidden flex flex-col">
+          {/* Integrated CRT Top HUD Strip */}
+          <div className="bg-[#16122b] border-b-2 border-[#27204a] px-3 py-1.5 flex items-center justify-between gap-3 text-[11px] font-extrabold text-white">
+            <div className="flex items-center gap-2">
+              <span className="text-[#94a3b8] uppercase text-[9px] tracking-wider">Score</span>
+              <span className="font-mono text-[#ffd500] text-xs">{hud.score}</span>
+            </div>
+            <span className="rounded-full bg-[#27204a] px-2 py-0.5 text-[10px] text-[#26d2f5]">
+              Level {hud.level}
+            </span>
+            <div className="flex items-center gap-0.5 text-[#f43f5e]">
+              {Array.from({ length: 3 }).map((_, i) => (
+                <Heart
+                  key={i}
+                  className={`w-3.5 h-3.5 ${
+                    i < hud.lives ? 'fill-[#f43f5e] text-[#f43f5e]' : 'text-[#334155]'
+                  }`}
+                />
+              ))}
+            </div>
+          </div>
+
+          <div
+            className={`relative aspect-[520/380] ${
+              isMobile
+                ? 'h-[calc(100svh-130px)] w-auto max-w-[58vw]'
+                : 'w-[min(86vw,540px)] sm:w-[min(56vw,calc(62svh*520/380))] max-w-[560px]'
+            }`}
+          >
+            <canvas
+              ref={canvasRef}
+              width={W}
+              height={H}
+              style={{ touchAction: 'none' }}
+              onPointerDown={(e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                e.currentTarget.setPointerCapture?.(e.pointerId);
+                movePaddleFromElement(e.currentTarget, e.clientX);
+                launchBall();
+              }}
+              onPointerMove={(e) => {
+                if (e.pointerType === 'mouse' || e.buttons > 0 || e.pointerType === 'touch') {
+                  movePaddleFromElement(e.currentTarget, e.clientX);
+                }
+              }}
+              className="w-full h-full block cursor-ew-resize"
+            />
+
+            {!hud.launched && !hud.gameOver && (
+              <div className="pointer-events-none absolute bottom-10 left-1/2 -translate-x-1/2 px-3 py-1 rounded-full bg-black/75 text-[#ffd500] text-[10px] sm:text-[11px] font-extrabold border border-[#ffd500]/50 whitespace-nowrap">
+                {isMobile ? 'Tap board or track to launch' : 'Click or press Space to launch'}
+              </div>
+            )}
+
+            {hud.gameOver && (
+              <div className="absolute inset-0 bg-[#07264d]/82 backdrop-blur-[1px] flex flex-col items-center justify-center gap-2 p-4">
+                <div className="text-lg sm:text-xl font-extrabold text-white">Game Over!</div>
+                <div className="text-xs sm:text-sm font-bold text-[#ffd500]">
+                  Final Score: {hud.score}
+                </div>
+                <button
+                  type="button"
+                  onPointerDown={(e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    restartGame();
+                  }}
+                  className="pix-btn px-4 py-2 rounded-full bg-[#ffd500] hover:bg-[#ffdf38] text-[#111111] text-xs font-extrabold flex items-center gap-1.5 cursor-pointer"
+                >
+                  <RotateCcw className="w-3.5 h-3.5" />
+                  <span>Play Again</span>
+                </button>
+              </div>
+            )}
+          </div>
         </div>
 
-        <div className="relative w-full aspect-[520/380] rounded-2xl overflow-hidden border-[3px] border-[#111111] shadow-[4px_4px_0_#111111] bg-[#0c0a16]">
-          <canvas
-            ref={canvasRef}
-            width={W}
-            height={H}
+        {isMobile ? (
+          <div
             style={{ touchAction: 'none' }}
             onPointerDown={(e) => {
               e.preventDefault();
+              e.stopPropagation();
               e.currentTarget.setPointerCapture?.(e.pointerId);
-              movePaddleFromPointer(e.clientX);
+              movePaddleFromElement(e.currentTarget, e.clientX);
               launchBall();
             }}
             onPointerMove={(e) => {
-              if (e.pointerType === 'mouse' || e.buttons > 0 || e.pointerType === 'touch') {
-                movePaddleFromPointer(e.clientX);
+              if (e.buttons > 0 || e.pointerType === 'touch') {
+                e.stopPropagation();
+                movePaddleFromElement(e.currentTarget, e.clientX);
               }
             }}
-            className="w-full h-full block cursor-ew-resize"
-          />
-
-          {!hud.launched && !hud.gameOver && (
-            <div className="pointer-events-none absolute bottom-12 left-1/2 -translate-x-1/2 px-3 py-1 rounded-full bg-black/70 text-[#ffd500] text-[11px] font-extrabold border border-[#ffd500]/50">
-              Tap or press Space to launch
-            </div>
-          )}
-
-          {hud.gameOver && (
-            <div className="absolute inset-0 bg-[#07264d]/80 flex flex-col items-center justify-center gap-2.5 p-4">
-              <div className="text-xl font-extrabold text-white">Game Over!</div>
-              <div className="text-sm font-bold text-[#ffd500]">Final Score: {hud.score}</div>
-              <button
-                type="button"
-                onPointerDown={(e) => {
-                  e.preventDefault();
-                  e.stopPropagation();
-                  restartGame();
-                }}
-                className="pix-btn px-5 py-2 rounded-full bg-[#ffd500] hover:bg-[#ffdf38] text-[#111111] text-xs font-extrabold flex items-center gap-1.5 cursor-pointer"
-              >
-                <RotateCcw className="w-3.5 h-3.5" />
-                <span>Play Again</span>
-              </button>
-            </div>
-          )}
-        </div>
-
-        <div className="text-[11px] font-bold text-[#555555] text-center">
-          Move mouse or drag finger anywhere on the screen to steer the paddle.
-        </div>
+            className="w-full h-8 rounded-xl bg-[#16122b] border-2 border-[#111111] flex items-center justify-center gap-2 text-[10px] font-extrabold text-[#26d2f5] select-none touch-none-strict"
+          >
+            <MoveHorizontal className="w-3.5 h-3.5" />
+            <span>{hud.launched ? 'Slide Thumb Here to Move Paddle' : 'Tap to Launch · Slide to Move'}</span>
+          </div>
+        ) : (
+          <div className="text-[11px] font-bold text-[#555555] text-center">
+            Move mouse or A/D / Arrows to steer paddle · Space to launch
+          </div>
+        )}
       </div>
 
       {/* Session Top-5 Highscores */}
-      <div className="w-full sm:w-52 shrink-0 rounded-2xl bg-[#f4f9ff] border-2 border-[#111111] p-2.5 flex flex-col gap-1.5">
-        <div className="flex items-center gap-1.5 text-xs font-extrabold uppercase tracking-wider text-[#0662d1]">
-          <Trophy className="w-4 h-4 text-[#eab308]" />
-          <span>Session Highscores</span>
+      <div
+        className={`rounded-2xl bg-[#f4f9ff] border-2 border-[#111111] p-2.5 flex flex-col gap-1.5 min-w-0 overflow-y-auto ${
+          isMobile ? 'flex-1 h-full' : 'w-full sm:w-56 shrink-0'
+        }`}
+      >
+        <div className="flex items-center gap-1.5 text-[11px] sm:text-xs font-extrabold uppercase tracking-wider text-[#0662d1]">
+          <Trophy className="w-4 h-4 text-[#eab308] shrink-0" />
+          <span className="truncate">Top Scores</span>
         </div>
         {highScores.length === 0 ? (
-          <div className="text-xs font-semibold text-[#555555]">
+          <div className="text-[11px] font-semibold text-[#555555]">
             No scores yet. Set the first record!
           </div>
         ) : (
@@ -338,14 +396,14 @@ export function BrickBreakerGame({ highScores = [], onSubmitScore }) {
             {highScores.map((entry, idx) => (
               <div
                 key={`${entry.name}_${entry.at}_${idx}`}
-                className={`px-2.5 py-1.5 rounded-xl border border-[#111111] flex items-center justify-between text-xs font-extrabold ${
+                className={`px-2 py-1.5 rounded-xl border border-[#111111] flex items-center justify-between text-[11px] sm:text-xs font-extrabold ${
                   idx === 0 ? 'bg-[#ffd500] text-[#111111]' : 'bg-white text-[#111111]'
                 }`}
               >
                 <span className="truncate">
                   #{idx + 1} {entry.name}
                 </span>
-                <span className="font-mono ml-2">{entry.score}</span>
+                <span className="font-mono ml-2 shrink-0">{entry.score}</span>
               </div>
             ))}
           </div>

@@ -173,58 +173,100 @@ function drawRoundedRect(ctx, x, y, w, h, r) {
 }
 
 function drawCarromBoardBase(ctx) {
-  // Rosewood frame
-  ctx.fillStyle = '#4a2614';
+  // Layered Rosewood Frame + Brass Corner Inlays
+  ctx.fillStyle = '#2d1409';
   ctx.fillRect(0, 0, BOARD_SIZE, BOARD_SIZE);
 
-  drawRoundedRect(ctx, 10, 10, BOARD_SIZE - 20, BOARD_SIZE - 20, 26);
-  ctx.fillStyle = '#6b371e';
-  ctx.fill();
-  ctx.lineWidth = 4;
-  ctx.strokeStyle = '#1f120b';
-  ctx.stroke();
-
-  // Inner plywood bed
-  drawRoundedRect(ctx, PLAY_MIN, PLAY_MIN, PLAY_MAX - PLAY_MIN, PLAY_MAX - PLAY_MIN, 16);
-  ctx.fillStyle = '#f5deb3';
+  drawRoundedRect(ctx, 8, 8, BOARD_SIZE - 16, BOARD_SIZE - 16, 28);
+  ctx.fillStyle = '#5c2c16';
   ctx.fill();
   ctx.lineWidth = 3;
-  ctx.strokeStyle = '#2d180c';
+  ctx.strokeStyle = '#1b0c05';
   ctx.stroke();
 
-  // Subtle wood grain lines
-  ctx.save();
-  ctx.strokeStyle = 'rgba(180, 130, 75, 0.14)';
-  ctx.lineWidth = 1.5;
-  for (let y = PLAY_MIN + 24; y < PLAY_MAX; y += 26) {
-    ctx.beginPath();
-    ctx.moveTo(PLAY_MIN + 8, y);
-    ctx.lineTo(PLAY_MAX - 8, y);
+  drawRoundedRect(ctx, 20, 20, BOARD_SIZE - 40, BOARD_SIZE - 40, 22);
+  ctx.fillStyle = '#7b3e20';
+  ctx.fill();
+
+  // 4 subtle brass corner accents on the frame
+  for (const [cx, cy] of [
+    [22, 22],
+    [BOARD_SIZE - 46, 22],
+    [22, BOARD_SIZE - 46],
+    [BOARD_SIZE - 46, BOARD_SIZE - 46],
+  ]) {
+    drawRoundedRect(ctx, cx, cy, 24, 24, 6);
+    ctx.fillStyle = '#d4a656';
+    ctx.fill();
+    ctx.lineWidth = 1.5;
+    ctx.strokeStyle = '#5a3a14';
     ctx.stroke();
+  }
+
+  // Smooth Birch Playfield (high contrast for White, Black & Red coins)
+  drawRoundedRect(ctx, PLAY_MIN, PLAY_MIN, PLAY_MAX - PLAY_MIN, PLAY_MAX - PLAY_MIN, 16);
+  const woodGrad = ctx.createRadialGradient(CENTER, CENTER, 40, CENTER, CENTER, 460);
+  woodGrad.addColorStop(0, '#fbf0d9');
+  woodGrad.addColorStop(1, '#f0d8ad');
+  ctx.fillStyle = woodGrad;
+  ctx.fill();
+  ctx.lineWidth = 3.5;
+  ctx.strokeStyle = '#241208';
+  ctx.stroke();
+
+  // Inner playfield hairline border
+  drawRoundedRect(ctx, PLAY_MIN + 8, PLAY_MIN + 8, PLAY_MAX - PLAY_MIN - 16, PLAY_MAX - PLAY_MIN - 16, 12);
+  ctx.strokeStyle = 'rgba(139, 90, 43, 0.22)';
+  ctx.lineWidth = 1.5;
+  ctx.stroke();
+
+  // Corner pockets with recessed rim
+  for (const pk of POCKETS) {
+    ctx.beginPath();
+    ctx.arc(pk.x, pk.y, POCKET_DRAW_R + 4, 0, Math.PI * 2);
+    ctx.fillStyle = '#b98842';
+    ctx.fill();
+
+    ctx.beginPath();
+    ctx.arc(pk.x, pk.y, POCKET_DRAW_R + 1, 0, Math.PI * 2);
+    ctx.fillStyle = '#2a180d';
+    ctx.fill();
+
+    ctx.beginPath();
+    ctx.arc(pk.x, pk.y, POCKET_DRAW_R - 1, 0, Math.PI * 2);
+    ctx.fillStyle = '#0b0c10';
+    ctx.fill();
+  }
+
+  // Center 8-point Carrom Compass Star & Rings
+  ctx.save();
+  ctx.translate(CENTER, CENTER);
+  for (let i = 0; i < 8; i += 1) {
+    ctx.save();
+    ctx.rotate((i * Math.PI) / 4);
+    ctx.beginPath();
+    ctx.moveTo(0, -70);
+    ctx.lineTo(10, -24);
+    ctx.lineTo(0, 0);
+    ctx.closePath();
+    ctx.fillStyle = i % 2 === 0 ? 'rgba(200, 40, 56, 0.26)' : 'rgba(42, 34, 29, 0.20)';
+    ctx.fill();
+
+    ctx.beginPath();
+    ctx.moveTo(0, -70);
+    ctx.lineTo(-10, -24);
+    ctx.lineTo(0, 0);
+    ctx.closePath();
+    ctx.fillStyle = i % 2 === 0 ? 'rgba(42, 34, 29, 0.16)' : 'rgba(200, 40, 56, 0.14)';
+    ctx.fill();
+    ctx.restore();
   }
   ctx.restore();
 
-  // Corner pockets
-  for (const pk of POCKETS) {
-    ctx.beginPath();
-    ctx.arc(pk.x, pk.y, POCKET_DRAW_R + 3, 0, Math.PI * 2);
-    ctx.fillStyle = '#c89b54';
-    ctx.fill();
-
-    ctx.beginPath();
-    ctx.arc(pk.x, pk.y, POCKET_DRAW_R, 0, Math.PI * 2);
-    ctx.fillStyle = '#16161a';
-    ctx.fill();
-    ctx.lineWidth = 2;
-    ctx.strokeStyle = '#332419';
-    ctx.stroke();
-  }
-
-  // Center decorative star/rings
   ctx.beginPath();
-  ctx.arc(CENTER, CENTER, 86, 0, Math.PI * 2);
-  ctx.strokeStyle = '#2a221d';
-  ctx.lineWidth = 2.5;
+  ctx.arc(CENTER, CENTER, 88, 0, Math.PI * 2);
+  ctx.strokeStyle = '#231a15';
+  ctx.lineWidth = 2.8;
   ctx.stroke();
 
   ctx.beginPath();
@@ -235,13 +277,13 @@ function drawCarromBoardBase(ctx) {
 
   ctx.beginPath();
   ctx.arc(CENTER, CENTER, 21, 0, Math.PI * 2);
-  ctx.fillStyle = '#d4244a';
+  ctx.fillStyle = '#dc2646';
   ctx.fill();
-  ctx.strokeStyle = '#2a221d';
-  ctx.lineWidth = 2;
+  ctx.strokeStyle = '#231a15';
+  ctx.lineWidth = 2.2;
   ctx.stroke();
 
-  // 4 Double Baselines + Red End Circles
+  // 4 Double Baselines + Crimson/Cream End Circles
   for (let side = 0; side < 4; side += 1) {
     ctx.save();
     ctx.translate(CENTER, CENTER);
@@ -252,13 +294,17 @@ function drawCarromBoardBase(ctx) {
     const x0 = CENTER - BASELINE_HALF_SPAN;
     const x1 = CENTER + BASELINE_HALF_SPAN;
 
-    ctx.strokeStyle = '#2a221d';
-    ctx.lineWidth = 2.5;
+    ctx.strokeStyle = '#231a15';
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(x0, yMain + 14);
+    ctx.lineTo(x1, yMain + 14);
+    ctx.stroke();
+
+    ctx.lineWidth = 1.6;
     ctx.beginPath();
     ctx.moveTo(x0, yMain - 14);
     ctx.lineTo(x1, yMain - 14);
-    ctx.moveTo(x0, yMain + 14);
-    ctx.lineTo(x1, yMain + 14);
     ctx.stroke();
 
     for (const ex of [x0, x1]) {
@@ -266,14 +312,20 @@ function drawCarromBoardBase(ctx) {
       ctx.arc(ex, yMain, 14, 0, Math.PI * 2);
       ctx.fillStyle = '#dc2626';
       ctx.fill();
-      ctx.lineWidth = 2;
-      ctx.strokeStyle = '#2a221d';
+      ctx.lineWidth = 2.2;
+      ctx.strokeStyle = '#231a15';
+      ctx.stroke();
+
+      ctx.beginPath();
+      ctx.arc(ex, yMain, 6.5, 0, Math.PI * 2);
+      ctx.strokeStyle = '#fef2f2';
+      ctx.lineWidth = 1.5;
       ctx.stroke();
     }
     ctx.restore();
   }
 
-  // 4 Diagonal Foul Arrows
+  // 4 Diagonal Foul Arrows with Arrowheads & Curved Arcs
   for (const [sx, sy] of [
     [-1, -1],
     [1, -1],
@@ -285,79 +337,164 @@ function drawCarromBoardBase(ctx) {
     const endX = CENTER + sx * 246;
     const endY = CENTER + sy * 246;
 
-    ctx.strokeStyle = '#2a221d';
-    ctx.lineWidth = 2;
+    ctx.strokeStyle = '#231a15';
+    ctx.lineWidth = 2.2;
     ctx.beginPath();
     ctx.moveTo(startX, startY);
     ctx.lineTo(endX, endY);
     ctx.stroke();
 
-    // Decorative small curved arc near corner pocket
     const ang = Math.atan2(sy, sx);
+    // Arrowhead pointing toward pocket
     ctx.beginPath();
-    ctx.arc(endX, endY, 24, ang + Math.PI - 1.0, ang + Math.PI + 1.0);
+    ctx.moveTo(endX, endY);
+    ctx.lineTo(endX - Math.cos(ang - 0.45) * 12, endY - Math.sin(ang - 0.45) * 12);
+    ctx.moveTo(endX, endY);
+    ctx.lineTo(endX - Math.cos(ang + 0.45) * 12, endY - Math.sin(ang + 0.45) * 12);
+    ctx.stroke();
+
+    // Decorative curved foul arc
+    ctx.beginPath();
+    ctx.arc(endX - sx * 10, endY - sy * 10, 24, ang + Math.PI - 1.05, ang + Math.PI + 1.05);
     ctx.stroke();
   }
 }
 
 function drawCoin(ctx, x, y, type) {
-  // Shadow
+  // Grounded drop shadow
   ctx.beginPath();
-  ctx.arc(x + 2, y + 3, COIN_R, 0, Math.PI * 2);
-  ctx.fillStyle = 'rgba(0,0,0,0.28)';
+  ctx.arc(x + 2, y + 3, COIN_R + 0.5, 0, Math.PI * 2);
+  ctx.fillStyle = 'rgba(0,0,0,0.30)';
   ctx.fill();
 
-  const fill =
-    type === 'queen' ? '#db2752' : type === 'white' ? '#faf3e0' : '#26272e';
-  const rim =
-    type === 'queen' ? '#9f1239' : type === 'white' ? '#d6c3a5' : '#111116';
-  const ring =
-    type === 'queen' ? '#fda4af' : type === 'white' ? '#cbb490' : '#4b4e5c';
+  if (type === 'white') {
+    ctx.beginPath();
+    ctx.arc(x, y, COIN_R, 0, Math.PI * 2);
+    ctx.fillStyle = '#fffcf2';
+    ctx.fill();
+    ctx.lineWidth = 2.5;
+    ctx.strokeStyle = '#6b4423';
+    ctx.stroke();
 
+    ctx.beginPath();
+    ctx.arc(x, y, COIN_R * 0.66, 0, Math.PI * 2);
+    ctx.strokeStyle = '#c4955c';
+    ctx.lineWidth = 1.8;
+    ctx.stroke();
+
+    ctx.beginPath();
+    ctx.arc(x, y, COIN_R * 0.3, 0, Math.PI * 2);
+    ctx.fillStyle = '#d6ab72';
+    ctx.fill();
+    return;
+  }
+
+  if (type === 'black') {
+    ctx.beginPath();
+    ctx.arc(x, y, COIN_R, 0, Math.PI * 2);
+    ctx.fillStyle = '#181b24';
+    ctx.fill();
+    ctx.lineWidth = 2.4;
+    ctx.strokeStyle = '#090a0f';
+    ctx.stroke();
+
+    ctx.beginPath();
+    ctx.arc(x, y, COIN_R * 0.66, 0, Math.PI * 2);
+    ctx.strokeStyle = '#7c8aa0';
+    ctx.lineWidth = 1.8;
+    ctx.stroke();
+
+    ctx.beginPath();
+    ctx.arc(x, y, COIN_R * 0.3, 0, Math.PI * 2);
+    ctx.fillStyle = '#475569';
+    ctx.fill();
+    return;
+  }
+
+  // Red Queen — unmistakable ruby + gold centerpiece
   ctx.beginPath();
   ctx.arc(x, y, COIN_R, 0, Math.PI * 2);
-  ctx.fillStyle = fill;
+  ctx.fillStyle = '#e11d48';
   ctx.fill();
-  ctx.lineWidth = 2.2;
-  ctx.strokeStyle = rim;
+  ctx.lineWidth = 2.5;
+  ctx.strokeStyle = '#881337';
   ctx.stroke();
 
   ctx.beginPath();
-  ctx.arc(x, y, COIN_R * 0.62, 0, Math.PI * 2);
-  ctx.strokeStyle = ring;
-  ctx.lineWidth = 1.6;
+  ctx.arc(x, y, COIN_R * 0.64, 0, Math.PI * 2);
+  ctx.strokeStyle = '#fda4af';
+  ctx.lineWidth = 1.8;
   ctx.stroke();
 
   ctx.beginPath();
-  ctx.arc(x, y, COIN_R * 0.24, 0, Math.PI * 2);
-  ctx.fillStyle = ring;
+  ctx.arc(x, y, COIN_R * 0.3, 0, Math.PI * 2);
+  ctx.fillStyle = '#fde047';
   ctx.fill();
 }
 
 function drawStriker(ctx, x, y, isInvalid = false) {
   ctx.beginPath();
-  ctx.arc(x + 2, y + 3, STRIKER_R, 0, Math.PI * 2);
-  ctx.fillStyle = 'rgba(0,0,0,0.32)';
+  ctx.arc(x + 2.5, y + 3.5, STRIKER_R + 0.5, 0, Math.PI * 2);
+  ctx.fillStyle = 'rgba(0,0,0,0.34)';
   ctx.fill();
 
   ctx.beginPath();
   ctx.arc(x, y, STRIKER_R, 0, Math.PI * 2);
-  ctx.fillStyle = isInvalid ? '#fca5a5' : '#facc15';
+  ctx.fillStyle = isInvalid ? '#fecaca' : '#0ea5e9';
   ctx.fill();
-  ctx.lineWidth = 2.8;
-  ctx.strokeStyle = isInvalid ? '#b91c1c' : '#111111';
+  ctx.lineWidth = 3;
+  ctx.strokeStyle = isInvalid ? '#b91c1c' : '#0f172a';
   ctx.stroke();
 
   ctx.beginPath();
-  ctx.arc(x, y, STRIKER_R * 0.64, 0, Math.PI * 2);
-  ctx.strokeStyle = isInvalid ? '#dc2626' : '#ca8a04';
-  ctx.lineWidth = 2;
+  ctx.arc(x, y, STRIKER_R * 0.68, 0, Math.PI * 2);
+  ctx.fillStyle = isInvalid ? '#f87171' : '#ffffff';
+  ctx.fill();
+  ctx.lineWidth = 1.8;
+  ctx.strokeStyle = isInvalid ? '#dc2626' : '#0284c7';
   ctx.stroke();
 
   ctx.beginPath();
-  ctx.arc(x, y, STRIKER_R * 0.28, 0, Math.PI * 2);
-  ctx.fillStyle = isInvalid ? '#dc2626' : '#ef4444';
+  ctx.arc(x, y, STRIKER_R * 0.32, 0, Math.PI * 2);
+  ctx.fillStyle = isInvalid ? '#b91c1c' : '#facc15';
   ctx.fill();
+  ctx.lineWidth = 1.5;
+  ctx.strokeStyle = '#0f172a';
+  ctx.stroke();
+}
+
+function computeAimHit(sx, sy, ux, uy, pieces) {
+  let tMin = 680;
+  let hitKind = 'wall';
+
+  const minB = PLAY_MIN + STRIKER_R;
+  const maxB = PLAY_MAX - STRIKER_R;
+  if (ux > 1e-6) tMin = Math.min(tMin, (maxB - sx) / ux);
+  else if (ux < -1e-6) tMin = Math.min(tMin, (minB - sx) / ux);
+  if (uy > 1e-6) tMin = Math.min(tMin, (maxB - sy) / uy);
+  else if (uy < -1e-6) tMin = Math.min(tMin, (minB - sy) / uy);
+
+  const rSum = STRIKER_R + COIN_R;
+  for (const p of pieces) {
+    if (p.pocketed) continue;
+    const ocx = sx - p.x;
+    const ocy = sy - p.y;
+    const b = ocx * ux + ocy * uy;
+    const c = ocx * ocx + ocy * ocy - rSum * rSum;
+    const disc = b * b - c;
+    if (disc < 0) continue;
+    const tHit = -b - Math.sqrt(disc);
+    if (tHit > 1 && tHit < tMin) {
+      tMin = tHit;
+      hitKind = 'coin';
+    }
+  }
+
+  return {
+    x: sx + ux * tMin,
+    y: sy + uy * tMin,
+    hitKind,
+  };
 }
 
 export function CarromGame({
@@ -369,6 +506,7 @@ export function CarromGame({
   tableStatus,
   minPlayers = 2,
   maxPlayers = 4,
+  isMobile = false,
   subscribeGamePackets,
   onSendPacket,
   onStartMatch,
@@ -1040,6 +1178,22 @@ export function CarromGame({
         ctx.drawImage(bg, 0, 0);
 
         if (cur) {
+          // Soft golden glow on the active player's baseline during aiming
+          if (cur.subPhase === 'aiming') {
+            const activeSide = cur.roster[cur.turnIdx]?.side ?? 0;
+            const bA = baselinePos(activeSide, -1);
+            const bB = baselinePos(activeSide, 1);
+            ctx.save();
+            ctx.strokeStyle = 'rgba(14, 165, 233, 0.26)';
+            ctx.lineWidth = 30;
+            ctx.lineCap = 'round';
+            ctx.beginPath();
+            ctx.moveTo(bA.x, bA.y);
+            ctx.lineTo(bB.x, bB.y);
+            ctx.stroke();
+            ctx.restore();
+          }
+
           const piecesToDraw = sim.active ? sim.pieces : cur.pieces;
           for (const p of piecesToDraw) {
             if (!p.pocketed) drawCoin(ctx, p.x, p.y, p.type);
@@ -1063,7 +1217,7 @@ export function CarromGame({
               const invalidPos =
                 cur.subPhase === 'aiming' && !isStrikerClear(strikerObj.x, strikerObj.y, piecesToDraw);
 
-              // Draw local or remote aiming slingshot vector
+              // Draw local or remote aiming slingshot vector + raycast ghost contact
               const aimTarget = isLocalActive && dragRef.current.active && dragRef.current.mode === 'aim'
                 ? { x: dragRef.current.currX, y: dragRef.current.currY }
                 : !isLocalActive && remoteAimRef.current?.aimX != null
@@ -1083,29 +1237,44 @@ export function CarromGame({
                   // Power circle around striker
                   ctx.beginPath();
                   ctx.arc(strikerObj.x, strikerObj.y, STRIKER_R + 10 + powerRatio * 34, 0, Math.PI * 2);
-                  ctx.strokeStyle = `rgba(239, 68, 68, ${0.35 + powerRatio * 0.45})`;
-                  ctx.lineWidth = 3;
+                  ctx.strokeStyle = `rgba(14, 165, 233, ${0.45 + powerRatio * 0.45})`;
+                  ctx.lineWidth = 3.5;
                   ctx.stroke();
 
-                  // Pull line behind striker
+                  // Pull handle behind striker
+                  const pullEndX = strikerObj.x - ux * clampedPull;
+                  const pullEndY = strikerObj.y - uy * clampedPull;
                   ctx.beginPath();
                   ctx.moveTo(strikerObj.x, strikerObj.y);
-                  ctx.lineTo(strikerObj.x - ux * clampedPull, strikerObj.y - uy * clampedPull);
-                  ctx.strokeStyle = 'rgba(17, 17, 17, 0.55)';
-                  ctx.lineWidth = 3;
+                  ctx.lineTo(pullEndX, pullEndY);
+                  ctx.strokeStyle = 'rgba(15, 23, 42, 0.55)';
+                  ctx.lineWidth = 3.5;
                   ctx.stroke();
+                  ctx.beginPath();
+                  ctx.arc(pullEndX, pullEndY, 7, 0, Math.PI * 2);
+                  ctx.fillStyle = '#0ea5e9';
+                  ctx.fill();
 
-                  // Forward aim trajectory preview
-                  const aimLen = 130 + powerRatio * 240;
+                  // Raycast forward aim line to first coin/wall contact
+                  const hit = computeAimHit(strikerObj.x, strikerObj.y, ux, uy, piecesToDraw);
                   ctx.save();
-                  ctx.setLineDash([8, 8]);
+                  ctx.setLineDash([9, 8]);
                   ctx.beginPath();
                   ctx.moveTo(strikerObj.x, strikerObj.y);
-                  ctx.lineTo(strikerObj.x + ux * aimLen, strikerObj.y + uy * aimLen);
-                  ctx.strokeStyle = '#ef4444';
-                  ctx.lineWidth = 3.2;
+                  ctx.lineTo(hit.x, hit.y);
+                  ctx.strokeStyle = hit.hitKind === 'coin' ? '#0284c7' : '#ef4444';
+                  ctx.lineWidth = 3;
                   ctx.stroke();
                   ctx.restore();
+
+                  ctx.beginPath();
+                  ctx.arc(hit.x, hit.y, STRIKER_R, 0, Math.PI * 2);
+                  ctx.strokeStyle =
+                    hit.hitKind === 'coin'
+                      ? 'rgba(2, 132, 199, 0.5)'
+                      : 'rgba(239, 68, 68, 0.4)';
+                  ctx.lineWidth = 2.2;
+                  ctx.stroke();
                 }
               }
 
@@ -1319,9 +1488,13 @@ export function CarromGame({
   }, [matchState]);
 
   return (
-    <div className="w-full h-full flex flex-col md:flex-row items-center justify-center gap-3 overflow-hidden">
+    <div
+      className={`w-full h-full min-h-0 flex items-center justify-center overflow-hidden ${
+        isMobile ? 'flex-row gap-2.5' : 'flex-col sm:flex-row gap-4'
+      }`}
+    >
       {/* Left: Square Carrom Board + Striker Slider */}
-      <div className="flex flex-col items-center gap-2 shrink-0">
+      <div className="flex flex-col items-center justify-center gap-1.5 shrink-0 min-h-0">
         <div className="relative flex items-center justify-center">
           <canvas
             ref={canvasRef}
@@ -1331,116 +1504,64 @@ export function CarromGame({
             onPointerMove={handlePointerMove}
             onPointerUp={handlePointerUp}
             onPointerCancel={handlePointerUp}
-            className="w-[min(86vw,50vh)] sm:w-[min(74vw,62vh)] md:w-[min(54vw,68vh)] max-w-[500px] aspect-square rounded-2xl border-[3px] border-[#111111] shadow-[4px_4px_0_#111111] bg-[#4a2614] touch-none-strict cursor-crosshair"
+            className={`${
+              isMobile
+                ? 'h-[calc(100svh-104px)] w-auto max-w-[53vw]'
+                : 'w-[min(86vw,54vh)] sm:w-[min(52vw,66vh)] max-w-[500px]'
+            } aspect-square rounded-2xl border-[3px] border-[#111111] shadow-[4px_4px_0_#111111] bg-[#2d1409] touch-none-strict cursor-crosshair`}
           />
 
-          {/* Pre-game Lobby Overlay */}
           {tableStatus !== 'playing' && (
-            <div className="absolute inset-0 rounded-2xl bg-[#07264d]/78 backdrop-blur-[2px] flex items-center justify-center p-4">
-              <div className="w-full max-w-sm pix-card rounded-2xl p-4 flex flex-col gap-3 text-center">
-                <div className="flex items-center justify-center gap-2">
-                  <Users className="w-5 h-5 text-[#0662d1]" />
-                  <h3 className="text-base font-extrabold text-[#111111]">
-                    Carrom Table Lobby ({players.length}/{maxPlayers})
-                  </h3>
-                </div>
-
-                <div className="grid grid-cols-2 gap-2 text-left">
-                  {Array.from({ length: maxPlayers }).map((_, idx) => {
-                    const pid = players[idx];
-                    const sideIdx = idx < players.length ? assignedSides[idx] : idx;
-                    const badge = PLAYER_BADGES[sideIdx % 4];
-                    return (
-                      <div
-                        key={idx}
-                        className={`rounded-xl border-2 px-2.5 py-2 flex items-center gap-2 ${
-                          pid
-                            ? 'border-[#111111] bg-white'
-                            : 'border-dashed border-[#94a3b8] bg-[#f8fafc]'
-                        }`}
-                      >
-                        <span
-                          style={{ backgroundColor: pid ? badge.color : '#cbd5e1' }}
-                          className="w-3.5 h-3.5 rounded-full border border-[#111111] shrink-0"
-                        />
-                        <div className="min-w-0 flex-1">
-                          <div className="text-xs font-extrabold text-[#111111] truncate">
-                            {pid ? getName(pid) : `Seat ${idx + 1}`}
-                          </div>
-                          <div className="text-[10px] font-bold text-[#64748b]">
-                            {pid
-                              ? `${badge.label}${idx === 0 ? ' · Leader' : ''}`
-                              : 'Open'}
-                          </div>
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-
-                {players.length < minPlayers ? (
-                  <p className="text-xs font-bold text-[#0662d1]">
-                    Waiting for at least {minPlayers} players to start ({players.length}/{minPlayers})…
-                  </p>
-                ) : isAuthority ? (
-                  <button
-                    type="button"
-                    onClick={() => onStartMatch?.()}
-                    className="pix-btn w-full py-2.5 rounded-xl bg-[#ffd500] hover:bg-[#ffdf38] text-[#111111] text-sm font-extrabold flex items-center justify-center gap-2 cursor-pointer"
-                  >
-                    <Play className="w-4 h-4" />
-                    <span>Start Carrom ({players.length} Players)</span>
-                  </button>
-                ) : (
-                  <p className="text-xs font-bold text-[#0662d1]">
-                    Waiting for {getName(players[0])} to start the match…
-                  </p>
-                )}
-
-                <p className="text-[11px] font-semibold text-[#64748b]">
-                  Once started, the table locks to new players (latecomers can watch).
-                </p>
-              </div>
+            <div className="pointer-events-none absolute top-2.5 left-1/2 -translate-x-1/2 rounded-full bg-[#111111]/85 border border-white/20 px-3 py-1 text-[10px] sm:text-[11px] font-extrabold text-[#ffd500] whitespace-nowrap">
+              Table Lobby · {players.length}/{maxPlayers} Seated
             </div>
           )}
 
           {/* Winner Overlay */}
           {tableStatus === 'playing' && matchState?.subPhase === 'finished' && (
-            <div className="absolute inset-0 rounded-2xl bg-[#07264d]/75 backdrop-blur-[2px] flex items-center justify-center p-4">
-              <div className="w-full max-w-xs pix-card rounded-2xl p-4 flex flex-col items-center gap-3 text-center">
-                <div className="w-12 h-12 rounded-2xl bg-[#ffd500] border-2 border-[#111111] flex items-center justify-center">
-                  <Crown className="w-6 h-6 text-[#111111]" />
+            <div className="absolute inset-0 rounded-2xl bg-[#07264d]/75 backdrop-blur-[2px] flex items-center justify-center p-3">
+              <div
+                className={`w-full max-w-xs pix-card rounded-2xl flex flex-col items-center text-center ${
+                  isMobile ? 'p-3 gap-2' : 'p-4 gap-3'
+                }`}
+              >
+                <div
+                  className={`${
+                    isMobile ? 'w-9 h-9 rounded-xl' : 'w-12 h-12 rounded-2xl'
+                  } bg-[#ffd500] border-2 border-[#111111] flex items-center justify-center`}
+                >
+                  <Crown className={isMobile ? 'w-5 h-5 text-[#111111]' : 'w-6 h-6 text-[#111111]'} />
                 </div>
                 <div>
-                  <div className="text-lg font-extrabold text-[#111111]">
+                  <div className={`${isMobile ? 'text-sm' : 'text-lg'} font-extrabold text-[#111111]`}>
                     {winnerNames ? `${winnerNames} Won!` : 'Match Complete!'}
                   </div>
-                  <div className="text-xs font-bold text-[#0662d1]">
+                  <div className="text-[11px] font-bold text-[#0662d1]">
                     Carrom Freestyle · Final Scoreboard
                   </div>
                 </div>
 
                 {isAuthority ? (
-                  <div className="w-full flex flex-col gap-2">
+                  <div className="w-full flex flex-col gap-1.5">
                     <button
                       type="button"
                       onClick={handlePlayAgain}
                       className="pix-btn w-full py-2 rounded-xl bg-[#ffd500] hover:bg-[#ffdf38] text-[#111111] text-xs font-extrabold flex items-center justify-center gap-1.5 cursor-pointer"
                     >
                       <RotateCcw className="w-3.5 h-3.5" />
-                      <span>Play Again (Same Players)</span>
+                      <span>Play Again</span>
                     </button>
                     <button
                       type="button"
                       onClick={() => onResetTable?.()}
-                      className="pix-btn w-full py-2 rounded-xl bg-white hover:bg-[#eaf5ff] text-[#111111] text-xs font-extrabold cursor-pointer"
+                      className="pix-btn w-full py-1.5 rounded-xl bg-white hover:bg-[#eaf5ff] text-[#111111] text-xs font-extrabold cursor-pointer"
                     >
-                      Reopen Table Lobby
+                      Reopen Lobby
                     </button>
                   </div>
                 ) : (
-                  <p className="text-xs font-bold text-[#64748b]">
-                    Waiting for {getName(players[0])} to rematch or reopen lobby…
+                  <p className="text-[11px] font-bold text-[#64748b]">
+                    Waiting for {getName(players[0])}…
                   </p>
                 )}
               </div>
@@ -1449,8 +1570,12 @@ export function CarromGame({
         </div>
 
         {/* Tactile Striker Positioning Slider */}
-        <div className="w-full max-w-[460px] rounded-xl border-2 border-[#111111] bg-[#f8fafc] px-3 py-1.5 flex items-center gap-3 touch-none-strict">
-          <span className="text-[11px] font-extrabold text-[#111111] shrink-0">
+        <div
+          className={`w-full rounded-xl border-2 border-[#111111] bg-[#f8fafc] px-2.5 flex items-center gap-2.5 touch-none-strict ${
+            isMobile ? 'h-8' : 'h-10 max-w-[480px]'
+          }`}
+        >
+          <span className="text-[10px] sm:text-[11px] font-extrabold text-[#111111] shrink-0">
             Striker
           </span>
           <input
@@ -1462,113 +1587,197 @@ export function CarromGame({
             disabled={!isMyTurn}
             onPointerDown={(e) => e.stopPropagation()}
             onChange={(e) => handleSliderChange(e.target.value)}
-            className="flex-1 accent-[#eab308] cursor-pointer disabled:opacity-40"
+            className="flex-1 accent-[#0ea5e9] cursor-pointer disabled:opacity-40"
           />
           {strikerBlocked ? (
             <span className="inline-flex items-center gap-1 text-[10px] font-extrabold text-[#b91c1c] shrink-0">
-              <AlertTriangle className="w-3 h-3" /> Slide clear
+              <AlertTriangle className="w-3 h-3" /> Clear
             </span>
           ) : (
-            <span className="text-[10px] font-bold text-[#64748b] shrink-0">
-              {isMyTurn ? 'Drag striker to shoot' : 'Wait turn'}
+            <span className="text-[10px] font-bold text-[#64748b] shrink-0 hidden sm:inline">
+              {isMyTurn ? 'Drag striker back to shoot' : 'Wait turn'}
             </span>
           )}
         </div>
       </div>
 
-      {/* Right: Turn Banner, Scoreboard & Rules Summary */}
-      <div className="w-full md:w-72 flex flex-col gap-2.5 min-w-0 max-h-full">
-        {/* Status Banner */}
-        <div
-          className={`rounded-2xl border-2 border-[#111111] p-3 ${
-            isMyTurn ? 'bg-[#fef9c3]' : 'bg-[#f8fafc]'
-          }`}
-        >
-          <div className="text-[10px] font-extrabold uppercase tracking-wider text-[#64748b]">
-            {tableStatus !== 'playing'
-              ? 'Lobby'
-              : matchState?.subPhase === 'finished'
-                ? 'Final Result'
-                : matchState?.subPhase === 'moving'
-                  ? 'Shot In Progress'
-                  : isMyTurn
-                    ? 'Your Turn'
-                    : `${activePlayer?.name || 'Player'}'s Turn`}
-          </div>
-          <div className="text-xs font-extrabold text-[#111111] mt-0.5 leading-snug">
-            {tableStatus !== 'playing'
-              ? `${players.length}/${maxPlayers} players seated`
-              : matchState?.statusText || 'Syncing board…'}
-          </div>
-          {matchState?.queenPendingBy && (
-            <div className="mt-1.5 inline-block rounded-full bg-[#ffe4e6] border border-[#be123c] px-2 py-0.5 text-[10px] font-extrabold text-[#9f1239]">
-              Queen pending cover by {getName(matchState.queenPendingBy)}!
-            </div>
-          )}
-        </div>
-
-        {/* Scoreboard */}
-        <div className="rounded-2xl border-2 border-[#111111] bg-white p-2.5 flex flex-col gap-1.5">
-          {(matchState?.roster || players.map((pid, idx) => ({
-            peerId: pid,
-            name: getName(pid),
-            side: assignedSides[idx] ?? idx,
-            score: 0,
-            pocketedWhite: 0,
-            pocketedBlack: 0,
-            hasQueen: false,
-            left: false,
-          }))).map((p) => {
-            const badge = PLAYER_BADGES[p.side % 4];
-            const isActive =
-              tableStatus === 'playing' &&
-              matchState?.subPhase !== 'finished' &&
-              activePlayer?.peerId === p.peerId;
-            return (
-              <div
-                key={p.peerId}
-                className={`rounded-xl px-2.5 py-1.5 flex items-center justify-between gap-2 border-2 ${
-                  isActive
-                    ? 'border-[#111111] bg-[#fef9c3]'
-                    : 'border-transparent bg-[#f8fafc]'
-                } ${p.left ? 'opacity-45' : ''}`}
-              >
-                <div className="flex items-center gap-2 min-w-0">
-                  <span
-                    style={{ backgroundColor: badge.color }}
-                    className="w-3 h-3 rounded-full border border-[#111111] shrink-0"
-                  />
-                  <div className="min-w-0">
-                    <div className="text-xs font-extrabold text-[#111111] truncate">
-                      {p.name}
-                      {p.peerId === localPeerId ? ' (You)' : ''}
-                      {p.left ? ' · Left' : ''}
-                    </div>
-                    <div className="text-[10px] font-bold text-[#64748b]">
-                      W:{p.pocketedWhite} · B:{p.pocketedBlack}
-                      {p.hasQueen ? ' · Queen' : ''}
-                    </div>
-                  </div>
-                </div>
-                <span className="text-xs font-extrabold tabular-nums text-[#0662d1] shrink-0">
-                  {p.score} pts
+      {/* Right: Pre-Game Lobby OR Live Turn Banner & Scoreboard */}
+      <div
+        className={`flex flex-col gap-2 min-w-0 min-h-0 overflow-y-auto ${
+          isMobile ? 'flex-1 h-full pr-0.5' : 'w-full sm:w-80 shrink-0 max-h-full'
+        }`}
+      >
+        {tableStatus !== 'playing' ? (
+          <div className="rounded-2xl border-2 border-[#111111] bg-[#f8fafc] p-3 flex flex-col gap-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5">
+                <Users className="w-4 h-4 text-[#0662d1]" />
+                <span className="text-xs sm:text-sm font-extrabold text-[#111111]">
+                  Carrom Lobby
                 </span>
               </div>
-            );
-          })}
-        </div>
+              <span className="rounded-full bg-[#e0f2fe] border border-[#0284c7]/40 px-2 py-0.5 text-[10px] font-extrabold text-[#0369a1]">
+                {players.length}/{maxPlayers} Seated
+              </span>
+            </div>
 
-        {/* Remaining Coins & Scoring Legend */}
-        <div className="hidden sm:flex rounded-2xl border-2 border-[#111111] bg-[#f8fafc] p-2.5 flex-col gap-1 text-[11px] font-bold text-[#475569]">
-          <div className="flex items-center justify-between text-[#111111] font-extrabold">
-            <span>Remaining</span>
-            <span>
-              White {remainingCoins.white} · Black {remainingCoins.black} ·{' '}
-              {remainingCoins.queenOnBoard ? 'Queen' : 'Q Pocketed'}
-            </span>
+            <div className="grid grid-cols-2 gap-1.5">
+              {Array.from({ length: maxPlayers }).map((_, idx) => {
+                const pid = players[idx];
+                const sideIdx = idx < players.length ? assignedSides[idx] : idx;
+                const badge = PLAYER_BADGES[sideIdx % 4];
+                return (
+                  <div
+                    key={idx}
+                    className={`rounded-xl border-2 px-2 py-1.5 flex items-center gap-1.5 ${
+                      pid
+                        ? 'border-[#111111] bg-white'
+                        : 'border-dashed border-[#94a3b8] bg-white/60'
+                    }`}
+                  >
+                    <span
+                      style={{ backgroundColor: pid ? badge.color : '#cbd5e1' }}
+                      className="w-3 h-3 rounded-full border border-[#111111] shrink-0"
+                    />
+                    <div className="min-w-0 flex-1">
+                      <div className="text-[11px] font-extrabold text-[#111111] truncate">
+                        {pid ? getName(pid) : `Seat ${idx + 1}`}
+                      </div>
+                      <div className="text-[9px] font-bold text-[#64748b] truncate">
+                        {pid ? `${badge.label}${idx === 0 ? ' · Leader' : ''}` : 'Open'}
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+
+            {players.length < minPlayers ? (
+              <div className="rounded-xl bg-[#eff6ff] border border-[#bfdbfe] px-2.5 py-2 text-[11px] font-bold text-[#1d4ed8] text-center">
+                Need at least {minPlayers} players to start ({players.length}/{minPlayers})
+              </div>
+            ) : isAuthority ? (
+              <button
+                type="button"
+                onClick={() => onStartMatch?.()}
+                className="pix-btn w-full py-2.5 rounded-xl bg-[#ffd500] hover:bg-[#ffdf38] text-[#111111] text-xs sm:text-sm font-extrabold flex items-center justify-center gap-1.5 cursor-pointer"
+              >
+                <Play className="w-4 h-4" />
+                <span>Start Carrom ({players.length}P)</span>
+              </button>
+            ) : (
+              <div className="rounded-xl bg-[#eff6ff] border border-[#bfdbfe] px-2.5 py-2 text-[11px] font-bold text-[#1d4ed8] text-center">
+                Waiting for {getName(players[0])} to start…
+              </div>
+            )}
+
+            <div className="text-[10px] font-semibold text-[#64748b] leading-snug">
+              Locks once started so no one can join mid-game.
+            </div>
           </div>
-          <div>White = +20 · Black = +10 · Queen (+cover) = +50 · Foul = -10</div>
-        </div>
+        ) : (
+          <>
+            {/* Status Banner */}
+            <div
+              className={`rounded-2xl border-2 border-[#111111] p-2.5 ${
+                isMyTurn ? 'bg-[#fef9c3]' : 'bg-[#f8fafc]'
+              }`}
+            >
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[10px] font-extrabold uppercase tracking-wider text-[#64748b]">
+                  {matchState?.subPhase === 'finished'
+                    ? 'Final Result'
+                    : matchState?.subPhase === 'moving'
+                      ? 'Shot In Progress'
+                      : isMyTurn
+                        ? 'Your Turn'
+                        : `${activePlayer?.name || 'Player'}'s Turn`}
+                </span>
+                {isMyTurn && (
+                  <span className="rounded-full bg-[#111111] text-[#ffd500] px-2 py-0.5 text-[9px] font-extrabold">
+                    AIM &amp; SHOOT
+                  </span>
+                )}
+              </div>
+              <div className="text-[11px] sm:text-xs font-extrabold text-[#111111] mt-0.5 leading-snug">
+                {matchState?.statusText || 'Syncing board…'}
+              </div>
+              {matchState?.queenPendingBy && (
+                <div className="mt-1 inline-block rounded-full bg-[#ffe4e6] border border-[#be123c] px-2 py-0.5 text-[10px] font-extrabold text-[#9f1239]">
+                  Queen cover needed: {getName(matchState.queenPendingBy)}
+                </div>
+              )}
+            </div>
+
+            {/* Scoreboard */}
+            <div className="rounded-2xl border-2 border-[#111111] bg-white p-2 flex flex-col gap-1">
+              {(matchState?.roster || []).map((p) => {
+                const badge = PLAYER_BADGES[p.side % 4];
+                const isActive =
+                  matchState?.subPhase !== 'finished' &&
+                  activePlayer?.peerId === p.peerId;
+                return (
+                  <div
+                    key={p.peerId}
+                    className={`rounded-xl px-2 py-1.5 flex items-center justify-between gap-2 border-2 ${
+                      isActive
+                        ? 'border-[#111111] bg-[#fef9c3]'
+                        : 'border-transparent bg-[#f8fafc]'
+                    } ${p.left ? 'opacity-45' : ''}`}
+                  >
+                    <div className="flex items-center gap-1.5 min-w-0">
+                      <span
+                        style={{ backgroundColor: badge.color }}
+                        className="w-3 h-3 rounded-full border border-[#111111] shrink-0"
+                      />
+                      <div className="min-w-0">
+                        <div className="text-[11px] sm:text-xs font-extrabold text-[#111111] truncate">
+                          {p.name}
+                          {p.peerId === localPeerId ? ' (You)' : ''}
+                          {p.left ? ' · Left' : ''}
+                        </div>
+                        <div className="text-[9px] sm:text-[10px] font-bold text-[#64748b] flex items-center gap-1.5">
+                          <span>W:{p.pocketedWhite}</span>
+                          <span>B:{p.pocketedBlack}</span>
+                          {p.hasQueen && (
+                            <span className="text-[#be123c] font-extrabold">· Queen</span>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+                    <span className="text-xs font-extrabold tabular-nums text-[#0662d1] shrink-0">
+                      {p.score}
+                    </span>
+                  </div>
+                );
+              })}
+            </div>
+
+            {/* Remaining Coins & Scoring Legend */}
+            <div className="rounded-2xl border-2 border-[#111111] bg-[#f8fafc] px-2.5 py-2 flex flex-col gap-1 text-[10px] font-bold text-[#475569]">
+              <div className="flex items-center justify-between text-[#111111] font-extrabold">
+                <span>Board</span>
+                <span className="flex items-center gap-2">
+                  <span className="inline-flex items-center gap-1">
+                    <span className="w-2.5 h-2.5 rounded-full bg-[#fffcf2] border border-[#6b4423]" />
+                    {remainingCoins.white}
+                  </span>
+                  <span className="inline-flex items-center gap-1">
+                    <span className="w-2.5 h-2.5 rounded-full bg-[#181b24] border border-black" />
+                    {remainingCoins.black}
+                  </span>
+                  <span className="inline-flex items-center gap-1">
+                    <span className="w-2.5 h-2.5 rounded-full bg-[#e11d48] border border-[#881337]" />
+                    {remainingCoins.queenOnBoard ? '1' : '0'}
+                  </span>
+                </span>
+              </div>
+              {!isMobile && (
+                <div>White +20 · Black +10 · Queen (+cover) +50 · Foul -10</div>
+              )}
+            </div>
+          </>
+        )}
       </div>
     </div>
   );
