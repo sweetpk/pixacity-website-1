@@ -298,10 +298,14 @@ export function useRoomSession(deviceProfile) {
       const table = roomStateRef.current.gameTables?.[station.id] || {
         players: [],
         spectators: [],
+        status: 'lobby',
       };
       const players = table.players || [];
+      const isLockedOrFull =
+        (station.mode === 'multiplayer' && table.status === 'playing') ||
+        players.length >= station.maxPlayers;
       let role = 'player';
-      if (!players.includes(ctrl.localPeerId) && players.length >= station.maxPlayers) {
+      if (!players.includes(ctrl.localPeerId) && isLockedOrFull) {
         if (station.allowSpectate) {
           role = 'spectator';
         } else {
@@ -331,6 +335,14 @@ export function useRoomSession(deviceProfile) {
     [pushToast]
   );
   openGameStationRef.current = openGameStation;
+
+  const startGameMatch = useCallback((stationId) => {
+    controllerRef.current?.requestStartGame(stationId);
+  }, []);
+
+  const resetGameTable = useCallback((stationId) => {
+    controllerRef.current?.requestResetGame(stationId);
+  }, []);
 
   const closeActiveGame = useCallback(() => {
     const cur = activeGameRef.current;
@@ -452,7 +464,7 @@ export function useRoomSession(deviceProfile) {
       },
       onGameEvent: (evt) => {
         if (evt?.event === 'opponent_left' && activeGameRef.current?.stationId === evt.stationId) {
-          pushToast(`${evt.name || 'Opponent'} left the game.`, 'info');
+          pushToast(`${evt.name || 'A player'} left the game.`, 'info');
         }
       },
       onGamePacket: (fromPeerId, stationId, payload) => {
@@ -819,6 +831,8 @@ export function useRoomSession(deviceProfile) {
     standUp,
     openGameStation,
     closeActiveGame,
+    startGameMatch,
+    resetGameTable,
     subscribeGamePackets,
     sendGamePacket,
     getGameTransportMode,

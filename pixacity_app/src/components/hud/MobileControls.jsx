@@ -240,15 +240,20 @@ export function MobileControls({
         ) : (
           <>
             {nearestGame && (() => {
-              const players = gameTables?.[nearestGame.id]?.players || [];
+              const table = gameTables?.[nearestGame.id] || { players: [], status: 'lobby' };
+              const players = table.players || [];
+              const isPlaying = nearestGame.mode === 'multiplayer' && table.status === 'playing';
               const isFull = players.length >= nearestGame.maxPlayers;
+              const isWatchOnly = isPlaying || (isFull && nearestGame.allowSpectate);
               const isInUse = isFull && !nearestGame.allowSpectate;
               const getName = (pid) =>
                 participants?.find((p) => p.peerId === pid)?.name || 'Player';
               let actionLabel = `Play ${nearestGame.label}`;
               if (nearestGame.mode === 'multiplayer') {
-                if (players.length === 1) actionLabel = `Join ${nearestGame.label}`;
-                else if (isFull) actionLabel = `Watch ${nearestGame.label}`;
+                if (isPlaying || isFull) actionLabel = `Watch ${nearestGame.label}`;
+                else if (players.length > 0) {
+                  actionLabel = `Join ${nearestGame.label} (${players.length}/${nearestGame.maxPlayers})`;
+                }
               } else if (isInUse) {
                 actionLabel = `In Use · ${getName(players[0])}`;
               }
@@ -265,14 +270,14 @@ export function MobileControls({
                   className={`pix-btn h-11 px-4 rounded-full text-xs font-extrabold flex items-center gap-1.5 touch-none-strict cursor-pointer disabled:opacity-80 ${
                     isInUse
                       ? 'bg-[#fee2e2] text-[#b91c1c]'
-                      : isFull
+                      : isWatchOnly
                         ? 'bg-white text-[#111111]'
                         : 'bg-[#ffd500] text-[#111111]'
                   }`}
                 >
                   {isInUse ? (
                     <Lock className="w-4 h-4" />
-                  ) : isFull ? (
+                  ) : isWatchOnly ? (
                     <Eye className="w-4 h-4 text-[#0662d1]" />
                   ) : (
                     <Gamepad2 className="w-4 h-4" />

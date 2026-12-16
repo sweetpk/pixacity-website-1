@@ -108,12 +108,18 @@ export function InteractionPrompt({
     let disabled = false;
 
     if (nearestGame.mode === 'multiplayer') {
-      if (players.length === 1) {
-        label = `Press E to join ${getName(players[0])} — ${nearestGame.label}`;
-      } else if (players.length >= nearestGame.maxPlayers) {
-        label = `Press E to watch ${getName(players[0])} vs ${getName(players[1])}`;
+      const isPlaying = table.status === 'playing';
+      const isFull = players.length >= nearestGame.maxPlayers;
+      if (isPlaying) {
+        label = `Press E to watch ${nearestGame.label} (${players.length}P live)`;
         icon = <Eye className="w-4 h-4 text-[#0662d1]" />;
         btnClass = 'bg-white hover:bg-[#eaf5ff] text-[#111111]';
+      } else if (isFull) {
+        label = `Press E to watch ${nearestGame.label} (Full)`;
+        icon = <Eye className="w-4 h-4 text-[#0662d1]" />;
+        btnClass = 'bg-white hover:bg-[#eaf5ff] text-[#111111]';
+      } else if (players.length > 0) {
+        label = `Press E to join ${nearestGame.label} (${players.length}/${nearestGame.maxPlayers})`;
       }
     } else if (players.length >= nearestGame.maxPlayers) {
       label = `${nearestGame.label} · In Use (${getName(players[0])})`;

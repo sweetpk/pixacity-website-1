@@ -55,12 +55,12 @@ export const COLLISION_BOXES = [
   { id: 'Cafe_Stool_2', minX: -7.12, maxX: -6.72, minZ: -4.45, maxZ: -4.05, maxY: 0.9 },
   { id: 'Cafe_Stool_3', minX: -7.12, maxX: -6.72, minZ: -5.3, maxZ: -4.9, maxY: 0.9 },
 
-  // SW Pool Lounge & Corner Decor
-  { id: 'PoolTable', minX: -7.8, maxX: -6.5, minZ: -0.6, maxZ: 1.7, maxY: 0.9 },
+  // SW Carrom Lounge & Corner Decor
+  { id: 'CarromTable', minX: -7.76, maxX: -6.54, minZ: -0.06, maxZ: 1.16, maxY: 0.9 },
   { id: 'SW_CornerDecor', minX: -10.0, maxX: -8.52, minZ: 1.12, maxZ: 2.68, maxY: 1.8 },
 
   // East Wing Games & Vinyl Corner
-  { id: 'AirHockeyTable', minX: 6.36, maxX: 7.74, minZ: -1.52, maxZ: 1.02, maxY: 0.9 },
+  { id: 'SnakesLaddersTable', minX: 6.41, maxX: 7.69, minZ: -0.89, maxZ: 0.39, maxY: 0.9 },
   { id: 'VinylConsole', minX: 9.32, maxX: 10.0, minZ: -2.38, maxZ: -0.62, maxY: 1.2 },
   { id: 'ArcadeCabinets', minX: 9.12, maxX: 10.0, minZ: 0.86, maxZ: 2.48, maxY: 1.8 },
 
@@ -98,16 +98,6 @@ export const PODIUM_CONFIG = {
   pos: [4.15, 0.2, -6.18],
   interactRadius: 1.95,
   label: 'Presenter Podium',
-};
-
-// Game-ready Air Hockey table coordinates (Blender X,Y,Z -> Three.js X,Z,-Y)
-export const AIR_HOCKEY_CONFIG = {
-  meshName: 'AirHockey_Playfield',
-  center: [7.05, 0.79, -0.25],
-  surfaceY: 0.79,
-  innerBounds: { minX: 6.49, maxX: 7.61, minZ: -1.39, maxZ: 0.89 },
-  outerBounds: { minX: 6.38, maxX: 7.72, minZ: -1.5, maxZ: 1.0 },
-  goalSlot: { minX: 6.83, maxX: 7.27, northZ: -1.39, southZ: 0.89 },
 };
 
 // 15 clear, well-spaced spawn locations across the main social promenade
@@ -294,36 +284,42 @@ export const SEAT_MAP = Object.fromEntries(SEATS.map((s) => [s.id, s]));
 
 export const GAME_STATIONS = [
   {
-    id: 'pool',
-    type: 'pool',
-    label: '8-Ball Pool',
+    id: 'carrom',
+    type: 'carrom',
+    label: 'Carrom',
     mode: 'multiplayer',
-    maxPlayers: 2,
+    minPlayers: 2,
+    maxPlayers: 4,
     allowSpectate: true,
     pos: [-7.15, 0, 0.55],
-    interactRadius: 2.05,
+    interactRadius: 2.15,
     badgePos: [-7.15, 1.85, 0.55],
     playerSpots: [
-      { x: -7.15, y: 0, z: -1.05, yaw: 0 },
-      { x: -7.15, y: 0, z: 2.12, yaw: Math.PI },
+      { x: -7.15, y: 0, z: 1.57, yaw: Math.PI },
+      { x: -7.15, y: 0, z: -0.47, yaw: 0 },
+      { x: -6.13, y: 0, z: 0.55, yaw: -Math.PI / 2 },
+      { x: -8.17, y: 0, z: 0.55, yaw: Math.PI / 2 },
     ],
-    spectateSpot: { x: -5.95, y: 0, z: 0.55 },
+    spectateSpot: { x: -5.75, y: 0, z: 0.55 },
   },
   {
-    id: 'airhockey',
-    type: 'airhockey',
-    label: 'Air Hockey',
+    id: 'snakes_ladders',
+    type: 'snakes_ladders',
+    label: 'Snakes & Ladders',
     mode: 'multiplayer',
-    maxPlayers: 2,
+    minPlayers: 2,
+    maxPlayers: 4,
     allowSpectate: true,
     pos: [7.05, 0, -0.25],
-    interactRadius: 2.4,
+    interactRadius: 2.2,
     badgePos: [7.05, 1.85, -0.25],
     playerSpots: [
-      { x: 7.05, y: 0, z: -1.9, yaw: 0 },
-      { x: 7.05, y: 0, z: 1.4, yaw: Math.PI },
+      { x: 7.05, y: 0, z: 0.8, yaw: Math.PI },
+      { x: 7.05, y: 0, z: -1.3, yaw: 0 },
+      { x: 6.0, y: 0, z: -0.25, yaw: Math.PI / 2 },
+      { x: 8.1, y: 0, z: -0.25, yaw: -Math.PI / 2 },
     ],
-    spectateSpot: { x: 5.85, y: 0, z: -0.25 },
+    spectateSpot: { x: 5.55, y: 0, z: -0.25 },
   },
   {
     id: 'arcade_invaders',
@@ -357,7 +353,7 @@ export function getZoneAt(x, z) {
   if (z > 2.8) return 'Sunset Balcony';
   if (z < -5.8 && x > -5.2 && x < 5.2) return 'Presentation Stage';
   if (x < -5.1 && z < -1.8) return 'Café & Boba Bar';
-  if (x < -5.1 && z >= -1.8) return 'Pool Lounge';
+  if (x < -5.1 && z >= -1.8) return 'Carrom Lounge';
   if (x > 5.1) return 'Games & Vinyl Corner';
   return 'Viewing Lounge';
 }

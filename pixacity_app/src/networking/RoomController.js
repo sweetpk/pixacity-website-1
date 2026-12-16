@@ -5,7 +5,7 @@ import { PeerManager } from './PeerManager.js';
 function createEmptyGameTables() {
   const tables = {};
   for (const s of GAME_STATIONS) {
-    tables[s.id] = { players: [], spectators: [], playerSpots: {} };
+    tables[s.id] = { players: [], spectators: [], playerSpots: {}, status: 'lobby' };
   }
   return tables;
 }
@@ -283,11 +283,17 @@ export class RoomController {
   _cloneGameTables() {
     const out = {};
     for (const s of GAME_STATIONS) {
-      const t = this.gameTables[s.id] || { players: [], spectators: [], playerSpots: {} };
+      const t = this.gameTables[s.id] || {
+        players: [],
+        spectators: [],
+        playerSpots: {},
+        status: 'lobby',
+      };
       out[s.id] = {
         players: [...(t.players || [])],
         spectators: [...(t.spectators || [])],
         playerSpots: { ...(t.playerSpots || {}) },
+        status: t.status === 'playing' ? 'playing' : 'lobby',
       };
     }
     return out;
@@ -315,8 +321,13 @@ export class RoomController {
           delete t.playerSpots[peerId];
         }
         changed = true;
-        if (station.mode === 'multiplayer' && t.players.length > 0) {
-          lostOpponentStations.push(station.id);
+        if (station.mode === 'multiplayer') {
+          if (t.status === 'playing' && t.players.length < (station.minPlayers || 2)) {
+            t.status = 'lobby';
+          }
+          if (t.players.length > 0) {
+            lostOpponentStations.push(station.id);
+          }
         }
       }
       if (wasSpec) {
@@ -377,7 +388,19 @@ export class RoomController {
         if (fromPeerId !== this.hostId) break;
         this.seats = { ...(packet.seats || {}) };
         if (packet.gameTables) {
-          this.gameTables = { ...createEmptyGameTables(), ...packet.gameTables };
+          const normalized = createEmptyGameTables();
+          for (const s of GAME_STATIONS) {
+            const incoming = packet.gameTables[s.id];
+            if (incoming) {
+              normalized[s.id] = {
+                players: [...(incoming.players || [])],
+                spectators: [...(incoming.spectators || [])],
+                playerSpots: { ...(incoming.playerSpots || {}) },
+                status: incoming.status === 'playing' ? 'playing' : 'lobby',
+              };
+            }
+          }
+          this.gameTables = normalized;
         }
         if (packet.highScores) {
           this.highScores = {
@@ -525,6 +548,20 @@ export class RoomController {
         break;
       }
 
+      case 'GAME_START_REQUEST': {
+        if (this.isHost) {
+          this._processGameStartAsHost(fromPeerId, packet.stationId);
+        }
+        break;
+      }
+
+      case 'GAME_RESET_REQUEST': {
+        if (this.isHost) {
+          this._processGameResetAsHost(fromPeerId, packet.stationId);
+        }
+        break;
+      }
+
       case 'GAME_TABLES_SYNC': {
         if (fromPeerId !== this.hostId || !packet.gameTables) break;
         const normalized = createEmptyGameTables();
@@ -535,6 +572,7 @@ export class RoomController {
               players: [...(incoming.players || [])],
               spectators: [...(incoming.spectators || [])],
               playerSpots: { ...(incoming.playerSpots || {}) },
+              status: incoming.status === 'playing' ? 'playing' : 'lobby',
             };
           }
         }
@@ -735,14 +773,19 @@ export class RoomController {
       return;
     }
 
+    if (role === 'player' && targetTable.players.includes(requesterId)) {
+      return;
+    }
+
+    const matchLocked = station.mode === 'multiplayer' && targetTable.status === 'playing';
     const { lostOpponentStations } = this._removePeerFromAllGames(requesterId);
     const table = this.gameTables[stationId];
 
-    if (role === 'spectator') {
-      if (!table.spectators.includes(requesterId)) {
+    if (role === 'spectator' || matchLocked || table.players.length >= station.maxPlayers) {
+      if (station.allowSpectate && !table.spectators.includes(requesterId)) {
         table.spectators.push(requesterId);
       }
-    } else if (table.players.length < station.maxPlayers) {
+    } else {
       if (!table.playerSpots) table.playerSpots = {};
       const occupiedSpots = new Set();
       for (const pid of table.players) {
@@ -768,8 +811,6 @@ export class RoomController {
       }
       table.players.push(requesterId);
       table.playerSpots[requesterId] = assignedSpot;
-    } else if (station.allowSpectate) {
-      table.spectators.push(requesterId);
     }
 
     const tablesCopy = this._cloneGameTables();
@@ -780,6 +821,35 @@ export class RoomController {
       this.peerManager?.broadcast(evt, 'control');
       this.callbacks.onGameEvent?.(evt);
     }
+    this.callbacks.onGameTablesUpdated?.(tablesCopy);
+    this._emitSnapshot();
+  }
+
+  _processGameStartAsHost(requesterId, stationId) {
+    const station = GAME_STATION_MAP[stationId];
+    const table = this.gameTables[stationId];
+    if (!station || station.mode !== 'multiplayer' || !table) return;
+    if (table.status !== 'lobby') return;
+    if (table.players[0] !== requesterId) return;
+    if (table.players.length < (station.minPlayers || 2)) return;
+
+    table.status = 'playing';
+    const tablesCopy = this._cloneGameTables();
+    this.peerManager?.broadcast({ type: 'GAME_TABLES_SYNC', gameTables: tablesCopy }, 'control');
+    this.callbacks.onGameTablesUpdated?.(tablesCopy);
+    this._emitSnapshot();
+  }
+
+  _processGameResetAsHost(requesterId, stationId) {
+    const station = GAME_STATION_MAP[stationId];
+    const table = this.gameTables[stationId];
+    if (!station || station.mode !== 'multiplayer' || !table) return;
+    if (table.players[0] !== requesterId) return;
+    if (table.status === 'lobby') return;
+
+    table.status = 'lobby';
+    const tablesCopy = this._cloneGameTables();
+    this.peerManager?.broadcast({ type: 'GAME_TABLES_SYNC', gameTables: tablesCopy }, 'control');
     this.callbacks.onGameTablesUpdated?.(tablesCopy);
     this._emitSnapshot();
   }
@@ -795,6 +865,35 @@ export class RoomController {
       this.peerManager?.broadcast(evt, 'control');
       this.callbacks.onGameEvent?.(evt);
     }
+    this.callbacks.onGameTablesUpdated?.(tablesCopy);
+    this._emitSnapshot();
+  }
+
+  _processGameStartAsHost(requesterId, stationId) {
+    const station = GAME_STATION_MAP[stationId];
+    const table = this.gameTables[stationId];
+    if (!station || station.mode !== 'multiplayer' || !table) return;
+    if (table.status !== 'lobby') return;
+    if (table.players[0] !== requesterId) return;
+    if (table.players.length < (station.minPlayers || 2)) return;
+
+    table.status = 'playing';
+    const tablesCopy = this._cloneGameTables();
+    this.peerManager?.broadcast({ type: 'GAME_TABLES_SYNC', gameTables: tablesCopy }, 'control');
+    this.callbacks.onGameTablesUpdated?.(tablesCopy);
+    this._emitSnapshot();
+  }
+
+  _processGameResetAsHost(requesterId, stationId) {
+    const station = GAME_STATION_MAP[stationId];
+    const table = this.gameTables[stationId];
+    if (!station || station.mode !== 'multiplayer' || !table) return;
+    if (table.players[0] !== requesterId) return;
+    if (table.status === 'lobby') return;
+
+    table.status = 'lobby';
+    const tablesCopy = this._cloneGameTables();
+    this.peerManager?.broadcast({ type: 'GAME_TABLES_SYNC', gameTables: tablesCopy }, 'control');
     this.callbacks.onGameTablesUpdated?.(tablesCopy);
     this._emitSnapshot();
   }
@@ -845,6 +944,32 @@ export class RoomController {
       this.peerManager?.sendToPeer(
         this.hostId,
         { type: 'GAME_LEAVE', stationId },
+        'control'
+      );
+    }
+  }
+
+  requestStartGame(stationId) {
+    if (!GAME_STATION_MAP[stationId]) return;
+    if (this.isHost) {
+      this._processGameStartAsHost(this.localPeerId, stationId);
+    } else {
+      this.peerManager?.sendToPeer(
+        this.hostId,
+        { type: 'GAME_START_REQUEST', stationId },
+        'control'
+      );
+    }
+  }
+
+  requestResetGame(stationId) {
+    if (!GAME_STATION_MAP[stationId]) return;
+    if (this.isHost) {
+      this._processGameResetAsHost(this.localPeerId, stationId);
+    } else {
+      this.peerManager?.sendToPeer(
+        this.hostId,
+        { type: 'GAME_RESET_REQUEST', stationId },
         'control'
       );
     }

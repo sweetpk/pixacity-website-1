@@ -9,9 +9,9 @@ Zones:
   - 03_Main_Lounge: Large woven rug, wide U-shaped teal sectional sofa, wide coffee table,
     beanbags, low knit floor poufs
   - 04_Cafe_Bar: NW Cafe/Boba bar, mint mini-fridge, espresso machine, barstools & pendants;
-    SW Pool / Billiards Lounge with emerald felt pool table, racked balls, cues & billiard lamp
+    SW Carrom Lounge with elevated Carrom table, wooden board, coins, striker & pendant lamp
   - 05_Games_And_Music: NE Games_Space_Portal archway + neon gamepad; Games Zone with
-    Air Hockey table, Vinyl turntable console, & Upgraded Dual Arcades
+    elevated Snakes & Ladders table (10x10 board, 3D snakes, ladders, pawns, dice), Vinyl console & Dual Arcades
   - 06_Balcony_Lounge: Cedar sunset deck, glass/wood railings, Edison string lights,
     West L-bench pod, 4-stool railing viewpoint bar, East fire-bowl & 3 lounge chairs
 
@@ -515,8 +515,15 @@ def build_materials():
         "leaf_olive": create_matte_material("Mat_Leaf_Olive", 94, 148, 78, roughness=0.84, specular=0.10),
 
         "portal_indigo": create_matte_material("Mat_Portal_Indigo", 34, 32, 62, roughness=0.78, specular=0.15),
-        "airhockey_ice": create_matte_material("Mat_AirHockey_Ice", 232, 244, 255, roughness=0.22, specular=0.35),
-        "pool_felt": create_matte_material("Mat_Pool_Emerald", 28, 112, 86, roughness=0.92, specular=0.05),
+        "carrom_plywood": create_matte_material("Mat_Carrom_Plywood", 238, 212, 166, roughness=0.40, specular=0.22),
+        "carrom_ink": create_matte_material("Mat_Carrom_Ink", 32, 28, 30, roughness=0.75, specular=0.10),
+        "carrom_queen": create_matte_material("Mat_Carrom_Queen", 204, 34, 72, roughness=0.55, specular=0.20),
+        "sl_tile_cream": create_matte_material("Mat_SL_Tile_Cream", 248, 240, 218, roughness=0.72, specular=0.12),
+        "sl_tile_saffron": create_matte_material("Mat_SL_Tile_Saffron", 244, 192, 74, roughness=0.72, specular=0.12),
+        "sl_tile_teal": create_matte_material("Mat_SL_Tile_Teal", 78, 178, 168, roughness=0.72, specular=0.12),
+        "sl_tile_coral": create_matte_material("Mat_SL_Tile_Coral", 232, 108, 92, roughness=0.72, specular=0.12),
+        "sl_snake_green": create_matte_material("Mat_SL_Snake_Green", 42, 148, 72, roughness=0.58, specular=0.18),
+        "sl_snake_purple": create_matte_material("Mat_SL_Snake_Purple", 132, 62, 176, roughness=0.58, specular=0.18),
         "team_red": create_matte_material("Mat_Team_Red", 206, 58, 56, roughness=0.76, specular=0.15),
         "team_blue": create_matte_material("Mat_Team_Blue", 54, 114, 208, roughness=0.76, specular=0.15),
         "arcade_purple": create_matte_material("Mat_Arcade_Purple", 74, 52, 132, roughness=0.72, specular=0.18),
@@ -895,51 +902,97 @@ def build_cafe_bar_and_pool(mats, coll):
         add_cylinder(f"BarPendant_Shade_{idx}", 0.23, 0.07, 0.19, 10, (px, py, 2.68), mats["metal_brass"], coll)
         add_icosphere(f"BarPendant_Bulb_{idx}", 0.06, 1, (px, py, 2.61), (1, 1, 1), mats["emissive_warm"], coll, cast_shadow=False)
 
-    # --- SW Pool / Billiards Lounge (Game #1) ---
-    add_box_bounds("Pool_Rug_Base", -9.20, -5.20, -2.25, 1.05, 0.001, 0.014, mats["rug_indigo"], coll)
-    add_box_bounds("Pool_Rug_Trim", -9.00, -5.40, -2.05, 0.85, 0.002, 0.016, mats["cushion_terracotta"], coll)
-    add_box_bounds("Pool_Rug_Inner", -8.88, -5.52, -1.93, 0.73, 0.003, 0.018, mats["rug_indigo"], coll)
+    # --- SW Carrom Lounge (Game #1: Elevated Table + Carrom Board) ---
+    add_box_bounds("Carrom_Rug_Base", -9.20, -5.20, -2.25, 1.05, 0.001, 0.014, mats["rug_indigo"], coll)
+    add_box_bounds("Carrom_Rug_Trim", -9.00, -5.40, -2.05, 0.85, 0.002, 0.016, mats["cushion_terracotta"], coll)
+    add_box_bounds("Carrom_Rug_Inner", -8.88, -5.52, -1.93, 0.73, 0.003, 0.018, mats["rug_indigo"], coll)
 
-    px, py = -7.15, -0.55
-    # Cabinet & Legs (2.30m long along Y, 1.28m wide along X, height Z = 0.84m)
-    add_box_bounds("Pool_Apron", px - 0.56, px + 0.56, py - 1.06, py + 1.06, 0.58, 0.78, mats["wood_walnut"], coll, bevel=0.015)
-    add_box_bounds("Pool_FeltBed", px - 0.54, px + 0.54, py - 1.04, py + 1.04, 0.76, 0.80, mats["pool_felt"], coll)
-    # 4 Wooden Side Rails (leaving corners & side pocket notches)
-    add_box_bounds("Pool_Rail_N", px - 0.54, px + 0.54, py + 1.04, py + 1.15, 0.76, 0.84, mats["wood_slat"], coll, bevel=0.01)
-    add_box_bounds("Pool_Rail_S", px - 0.54, px + 0.54, py - 1.15, py - 1.04, 0.76, 0.84, mats["wood_slat"], coll, bevel=0.01)
-    add_box_bounds("Pool_Rail_W1", px - 0.64, px - 0.54, py - 1.00, py - 0.07, 0.76, 0.84, mats["wood_slat"], coll, bevel=0.01)
-    add_box_bounds("Pool_Rail_W2", px - 0.64, px - 0.54, py + 0.07, py + 1.00, 0.76, 0.84, mats["wood_slat"], coll, bevel=0.01)
-    add_box_bounds("Pool_Rail_E1", px + 0.54, px + 0.64, py - 1.00, py - 0.07, 0.76, 0.84, mats["wood_slat"], coll, bevel=0.01)
-    add_box_bounds("Pool_Rail_E2", px + 0.54, px + 0.64, py + 0.07, py + 1.00, 0.76, 0.84, mats["wood_slat"], coll, bevel=0.01)
-    # 6 Dark Pockets
-    for pok_x in (px - 0.56, px + 0.56):
-        for pok_y in (py - 1.05, py, py + 1.05):
-            add_cylinder(f"Pool_Pocket_{pok_x:.1f}_{pok_y:.1f}", 0.055, 0.055, 0.05, 8, (pok_x, pok_y, 0.81), mats["metal_dark"], coll)
-    # 4 Tapered Legs + Brass Feet
-    for lx in (px - 0.48, px + 0.48):
-        for ly in (py - 0.96, py + 0.96):
-            add_cylinder(f"Pool_Leg_{lx:.1f}_{ly:.1f}", 0.045, 0.068, 0.58, 8, (lx, ly, 0.29), mats["wood_walnut"], coll)
-            add_cylinder(f"Pool_Foot_{lx:.1f}_{ly:.1f}", 0.048, 0.048, 0.05, 8, (lx, ly, 0.025), mats["metal_brass"], coll)
-    # Billiard Balls (Cue ball + Triangle rack)
-    add_icosphere("Pool_CueBall", 0.032, 1, (px, py - 0.55, 0.832), (1, 1, 1), mats["ceramic_white"], coll)
-    ball_mats = [mats["cushion_mustard"], mats["team_blue"], mats["team_red"], mats["arcade_purple"], mats["cushion_coral"], mats["boba_matcha"], mats["metal_dark"], mats["book_gold"], mats["boba_pink"], mats["sofa_teal"]]
-    b_idx = 0
-    for row in range(4):
-        for col in range(row + 1):
-            bx_b = px + (col - row * 0.5) * 0.068
-            by_b = py + 0.42 + row * 0.060
-            add_icosphere(f"Pool_Ball_{b_idx}", 0.031, 1, (bx_b, by_b, 0.831), (1, 1, 1), ball_mats[b_idx % len(ball_mats)], coll)
-            b_idx += 1
-    # 2 Cue Sticks resting along rails
-    add_cylinder("Pool_Cue_1", 0.014, 0.008, 1.38, 6, (px + 0.59, py - 0.10, 0.852), mats["wood_cue"], coll, rot=(math.radians(90), 0, math.radians(2)))
-    add_cylinder("Pool_Cue_2", 0.014, 0.008, 1.38, 6, (px - 0.59, py + 0.12, 0.852), mats["wood_cue"], coll, rot=(math.radians(90), 0, math.radians(-2)))
+    cx, cy = -7.15, -0.55
+    # Elevated Carrom Table / Stand (outer footprint 1.18m x 1.18m, X in [-7.74, -6.56], Y in [-1.14, +0.04])
+    for lx in (cx - 0.46, cx + 0.46):
+        for ly in (cy - 0.46, cy + 0.46):
+            add_cylinder(f"Carrom_Leg_{lx:.2f}_{ly:.2f}", 0.036, 0.052, 0.64, 8, (lx, ly, 0.365), mats["wood_walnut"], coll)
+            add_cylinder(f"Carrom_Foot_{lx:.2f}_{ly:.2f}", 0.042, 0.042, 0.045, 8, (lx, ly, 0.0225), mats["metal_brass"], coll)
+    add_merged_boxes("Carrom_Table_Stretchers", [
+        ((cx - 0.46, cy, 0.22), (0.045, 0.90, 0.045)),
+        ((cx + 0.46, cy, 0.22), (0.045, 0.90, 0.045)),
+        ((cx, cy, 0.22), (0.90, 0.045, 0.045)),
+    ], mats["wood_walnut"], coll)
+    add_box_bounds("Carrom_Table_Apron", cx - 0.50, cx + 0.50, cy - 0.50, cy + 0.50, 0.63, 0.72, mats["wood_walnut"], coll, bevel=0.01)
+    add_box_bounds("Carrom_TableTop", cx - 0.59, cx + 0.59, cy - 0.59, cy + 0.59, 0.72, 0.76, mats["wood_slat"], coll, bevel=0.01)
 
-    # Dual-Shade Overhead Billiard Pendant Lamp (Z = 2.75 m)
-    add_box_bounds("PoolLamp_Bar", px - 0.03, px + 0.03, py - 0.48, py + 0.48, 2.94, 2.98, mats["metal_brass"], coll)
-    for ly in (py - 0.40, py + 0.40):
-        add_cylinder(f"PoolLamp_Cord_{ly:.1f}", 0.01, 0.01, 2.02, 6, (px, ly, 3.99), mats["wire_dark"], coll)
-        add_cylinder(f"PoolLamp_Shade_{ly:.1f}", 0.24, 0.08, 0.20, 10, (px, ly, 2.84), mats["pool_felt"], coll)
-        add_icosphere(f"PoolLamp_Bulb_{ly:.1f}", 0.06, 1, (px, ly, 2.76), (1, 1, 1), mats["emissive_warm"], coll, cast_shadow=False)
+    # Carrom Board resting on the TableTop (1.04m x 1.04m, Z = 0.76..0.825)
+    add_box_bounds("Carrom_Playfield", cx - 0.44, cx + 0.44, cy - 0.44, cy + 0.44, 0.76, 0.788, mats["carrom_plywood"], coll)
+    add_box_bounds("Carrom_Rail_N", cx - 0.52, cx + 0.52, cy + 0.44, cy + 0.52, 0.76, 0.825, mats["wood_walnut"], coll, bevel=0.008)
+    add_box_bounds("Carrom_Rail_S", cx - 0.52, cx + 0.52, cy - 0.52, cy - 0.44, 0.76, 0.825, mats["wood_walnut"], coll, bevel=0.008)
+    add_box_bounds("Carrom_Rail_W", cx - 0.52, cx - 0.44, cy - 0.44, cy + 0.44, 0.76, 0.825, mats["wood_walnut"], coll, bevel=0.008)
+    add_box_bounds("Carrom_Rail_E", cx + 0.44, cx + 0.52, cy - 0.44, cy + 0.44, 0.76, 0.825, mats["wood_walnut"], coll, bevel=0.008)
+    add_merged_boxes("Carrom_CornerCaps", [
+        ((cx - 0.48, cy - 0.48, 0.826), (0.082, 0.082, 0.006)),
+        ((cx + 0.48, cy - 0.48, 0.826), (0.082, 0.082, 0.006)),
+        ((cx - 0.48, cy + 0.48, 0.826), (0.082, 0.082, 0.006)),
+        ((cx + 0.48, cy + 0.48, 0.826), (0.082, 0.082, 0.006)),
+    ], mats["metal_brass"], coll)
+
+    # 4 Corner Pockets + Brass Trim Rings
+    for pk_idx, (px_off, py_off) in enumerate(((-0.39, -0.39), (0.39, -0.39), (-0.39, 0.39), (0.39, 0.39))):
+        add_cylinder(f"Carrom_Pocket_{pk_idx}", 0.045, 0.045, 0.005, 14, (cx + px_off, cy + py_off, 0.7885), mats["vinyl_black"], coll, cast_shadow=False)
+        add_flat_ring(f"Carrom_PocketRing_{pk_idx}", 0.045, 0.053, 0.7885, 0.7892, 14, (cx + px_off, cy + py_off), mats["metal_brass"], coll, cast_shadow=False)
+
+    # Flush Carrom Playfield Markings (Z = 0.789)
+    add_cylinder("Carrom_CenterSpot_Queen", 0.028, 0.028, 0.0018, 16, (cx, cy, 0.7890), mats["carrom_queen"], coll, cast_shadow=False)
+    add_flat_ring("Carrom_CenterRing_Red", 0.095, 0.103, 0.7885, 0.7896, 20, (cx, cy), mats["team_red"], coll, cast_shadow=False)
+    add_flat_ring("Carrom_CenterRing_Ink", 0.112, 0.124, 0.7885, 0.7896, 24, (cx, cy), mats["carrom_ink"], coll, cast_shadow=False)
+
+    add_merged_boxes("Carrom_Baselines", [
+        ((cx, cy + 0.31, 0.7892), (0.52, 0.006, 0.0016)),
+        ((cx, cy + 0.35, 0.7892), (0.52, 0.006, 0.0016)),
+        ((cx, cy - 0.31, 0.7892), (0.52, 0.006, 0.0016)),
+        ((cx, cy - 0.35, 0.7892), (0.52, 0.006, 0.0016)),
+        ((cx + 0.31, cy, 0.7892), (0.006, 0.52, 0.0016)),
+        ((cx + 0.35, cy, 0.7892), (0.006, 0.52, 0.0016)),
+        ((cx - 0.31, cy, 0.7892), (0.006, 0.52, 0.0016)),
+        ((cx - 0.35, cy, 0.7892), (0.006, 0.52, 0.0016)),
+    ], mats["carrom_ink"], coll, cast_shadow=False)
+
+    end_circle_coords = [
+        (-0.26, 0.33), (0.26, 0.33), (-0.26, -0.33), (0.26, -0.33),
+        (0.33, -0.26), (0.33, 0.26), (-0.33, -0.26), (-0.33, 0.26),
+    ]
+    for ec_i, (ex, ey) in enumerate(end_circle_coords):
+        add_cylinder(f"Carrom_BaseDot_{ec_i}", 0.020, 0.020, 0.0018, 12, (cx + ex, cy + ey, 0.7893), mats["team_red"], coll, cast_shadow=False)
+
+    for fa_i, (sx_s, sy_s) in enumerate(((-1, -1), (1, -1), (-1, 1), (1, 1))):
+        add_box(
+            f"Carrom_FoulArrow_{fa_i}",
+            (0.34, 0.007, 0.0016),
+            (cx + sx_s * 0.21, cy + sy_s * 0.21, 0.7892),
+            mats["carrom_ink"],
+            coll,
+            rot=(0, 0, math.atan2(sy_s, sx_s)),
+            cast_shadow=False,
+        )
+
+    # Carrom Coins (Center Queen + 6 inner + 12 outer hex rack) + Striker
+    add_cylinder("Carrom_Piece_Queen", 0.020, 0.020, 0.013, 12, (cx, cy, 0.7945), mats["carrom_queen"], coll)
+    coin_idx = 0
+    for ring_idx, (n_coins, ring_r) in enumerate(((6, 0.043), (12, 0.086))):
+        for k in range(n_coins):
+            ang = (2.0 * math.pi * k) / n_coins + (0.0 if ring_idx == 0 else math.pi / 12.0)
+            px_c = cx + math.cos(ang) * ring_r
+            py_c = cy + math.sin(ang) * ring_r
+            c_mat = mats["ceramic_white"] if (coin_idx % 2 == 0) else mats["vinyl_black"]
+            add_cylinder(f"Carrom_Coin_{coin_idx}", 0.020, 0.020, 0.013, 12, (px_c, py_c, 0.7945), c_mat, coll)
+            coin_idx += 1
+
+    add_cylinder("Carrom_Striker", 0.027, 0.027, 0.015, 14, (cx + 0.05, cy - 0.33, 0.7955), mats["cushion_mustard"], coll)
+    add_cylinder("Carrom_Striker_Dot", 0.009, 0.009, 0.002, 10, (cx + 0.05, cy - 0.33, 0.8032), mats["team_red"], coll, cast_shadow=False)
+
+    # Warm Dome Pendant Lamp over Carrom Table (Z = 2.74 .. 3.99 m)
+    add_cylinder("CarromLamp_Cord", 0.01, 0.01, 1.98, 6, (cx, cy, 3.99), mats["wire_dark"], coll)
+    add_cylinder("CarromLamp_Cap", 0.036, 0.036, 0.12, 10, (cx, cy, 2.95), mats["metal_brass"], coll)
+    add_cylinder("CarromLamp_Shade", 0.34, 0.10, 0.22, 12, (cx, cy, 2.82), mats["cushion_cream"], coll)
+    add_icosphere("CarromLamp_Bulb", 0.065, 1, (cx, cy, 2.74), (1, 1, 1), mats["emissive_warm"], coll, cast_shadow=False)
 
     # SW Corner Decor (Monstera, Brass Arc Lamp, Guitar on Stand, Skateboard)
     add_potted_plant("SW_Corner_Monstera", (-9.42, -2.28), 1.35, mats["pot_terracotta"], mats["soil"], mats["leaf_green"], coll, style="monstera")
@@ -964,7 +1017,7 @@ def build_cafe_bar_and_pool(mats, coll):
 
 
 # ---------------------------------------------------------------------------
-# Zone 5: East Wing — Games Space Portal + Air Hockey + Vinyl + Dual Arcades
+# Zone 5: East Wing — Games Space Portal + Snakes & Ladders + Vinyl + Dual Arcades
 # ---------------------------------------------------------------------------
 def build_games_and_music(mats, coll):
     # Games_Space_Portal Archway (X: 9.60 .. 10.00, Y: 3.60 .. 6.00, Z: 0.0 .. 3.35)
@@ -996,82 +1049,134 @@ def build_games_and_music(mats, coll):
     add_box_bounds("Games_Rug_Inset", 5.45, 9.40, -2.15, 2.65, 0.002, 0.017, mats["cushion_mustard"], coll)
     add_box_bounds("Games_Rug_Center", 5.56, 9.29, -2.04, 2.54, 0.003, 0.019, mats["rug_indigo"], coll)
 
-    # Game #2 — Game-Ready Air Hockey Table (Centered in Games Zone at X = 7.05, Y = +0.25)
-    # Outer footprint: X in [6.38, 7.72] (1.34m), Y in [-1.00, +1.50] (2.50m), rail top Z = 0.835
-    # Playfield top surface: exact Z = 0.790, inner X in [6.49, 7.61], Y in [-0.89, +1.39]
-    ah_x, ah_y = 7.05, 0.25
-    add_box_bounds("AirHockey_Cabinet", ah_x - 0.61, ah_x + 0.61, ah_y - 1.19, ah_y + 1.19, 0.56, 0.745, mats["portal_indigo"], coll, bevel=0.015)
-    add_box_bounds("AirHockey_Playfield", ah_x - 0.56, ah_x + 0.56, ah_y - 1.14, ah_y + 1.14, 0.745, 0.790, mats["airhockey_ice"], coll)
+    # Game #2 — Elevated Snakes & Ladders Game Table (Centered in Games Zone at X = 7.05, Y = +0.25)
+    # Outer footprint: X in [6.43, 7.67] (1.24m), Y in [-0.37, +0.87] (1.24m), tabletop Z = 0.76
+    sx, sy = 7.05, 0.25
+    sl_legs = []
+    sl_feet = []
+    for lx in (sx - 0.50, sx + 0.50):
+        for ly in (sy - 0.50, sy + 0.50):
+            sl_legs.append(((lx, ly, 0.37), (0.07, 0.07, 0.66)))
+            sl_feet.append(((lx, ly, 0.02), (0.09, 0.09, 0.04)))
+    sl_legs.append(((sx - 0.50, sy, 0.20), (0.045, 0.94, 0.045)))
+    sl_legs.append(((sx + 0.50, sy, 0.20), (0.045, 0.94, 0.045)))
+    sl_legs.append(((sx, sy, 0.20), (0.94, 0.045, 0.045)))
+    add_merged_boxes("SL_Table_Legs", sl_legs, mats["metal_dark"], coll)
+    add_merged_boxes("SL_Table_Feet", sl_feet, mats["metal_brass"], coll)
 
-    # 4 Pedestal Legs + Cross-Frame (merged into 1 matte + 1 chrome mesh)
-    ah_legs = []
-    ah_feet = []
-    for lx in (ah_x - 0.48, ah_x + 0.48):
-        for ly in (ah_y - 0.94, ah_y + 0.94):
-            ah_legs.append(((lx, ly, 0.305), (0.14, 0.18, 0.53)))
-            ah_feet.append(((lx, ly, 0.02), (0.16, 0.20, 0.04)))
-    ah_legs.append(((ah_x, ah_y, 0.17), (0.96, 0.08, 0.06)))
-    ah_legs.append(((ah_x - 0.48, ah_y, 0.17), (0.06, 1.88, 0.06)))
-    ah_legs.append(((ah_x + 0.48, ah_y, 0.17), (0.06, 1.88, 0.06)))
-    add_merged_boxes("AirHockey_Legs", ah_legs, mats["metal_dark"], coll)
-    add_merged_boxes("AirHockey_Feet", ah_feet, mats["metal_chrome"], coll)
+    add_box_bounds("SL_Table_Apron", sx - 0.54, sx + 0.54, sy - 0.54, sy + 0.54, 0.63, 0.72, mats["wood_walnut"], coll, bevel=0.01)
+    add_box_bounds("SL_TableTop", sx - 0.62, sx + 0.62, sy - 0.62, sy + 0.62, 0.72, 0.76, mats["wood_slat"], coll, bevel=0.01)
 
-    # Side & End Rails with Real Recessed Goal Slots (X in [6.83, 7.27], width 0.44m), merged into 1 mesh
-    add_merged_boxes("AirHockey_Rails", [
-        ((ah_x - 0.615, ah_y, 0.7925), (0.11, 2.50, 0.085)),
-        ((ah_x + 0.615, ah_y, 0.7925), (0.11, 2.50, 0.085)),
-        ((ah_x - 0.39, ah_y + 1.195, 0.7925), (0.34, 0.11, 0.085)),
-        ((ah_x + 0.39, ah_y + 1.195, 0.7925), (0.34, 0.11, 0.085)),
-        ((ah_x, ah_y + 1.2025, 0.8285), (0.44, 0.095, 0.013)),
-        ((ah_x - 0.39, ah_y - 1.195, 0.7925), (0.34, 0.11, 0.085)),
-        ((ah_x + 0.39, ah_y - 1.195, 0.7925), (0.34, 0.11, 0.085)),
-        ((ah_x, ah_y - 1.2025, 0.8285), (0.44, 0.095, 0.013)),
-    ], mats["metal_dark"], coll)
+    # Snakes & Ladders Board resting on the TableTop (1.00m x 1.00m, Z = 0.76..0.788)
+    add_box_bounds("SL_Board_Frame", sx - 0.50, sx + 0.50, sy - 0.50, sy + 0.50, 0.76, 0.788, mats["wood_walnut"], coll, bevel=0.006)
+    add_merged_boxes("SL_Board_Corners", [
+        ((sx - 0.475, sy - 0.475, 0.789), (0.05, 0.05, 0.004)),
+        ((sx + 0.475, sy - 0.475, 0.789), (0.05, 0.05, 0.004)),
+        ((sx - 0.475, sy + 0.475, 0.789), (0.05, 0.05, 0.004)),
+        ((sx + 0.475, sy + 0.475, 0.789), (0.05, 0.05, 0.004)),
+    ], mats["metal_brass"], coll)
 
-    # Dark Goal Pockets & Chrome Corner Caps (merged)
-    add_merged_boxes("AirHockey_GoalPockets", [
-        ((ah_x, ah_y + 1.195, 0.744), (0.44, 0.09, 0.088)),
-        ((ah_x, ah_y - 1.195, 0.744), (0.44, 0.09, 0.088)),
-    ], mats["vinyl_black"], coll, cast_shadow=False)
-    add_merged_boxes("AirHockey_CornerCaps", [
-        ((ah_x - 0.615, ah_y + 1.195, 0.797), (0.12, 0.12, 0.084)),
-        ((ah_x + 0.615, ah_y + 1.195, 0.797), (0.12, 0.12, 0.084)),
-        ((ah_x - 0.615, ah_y - 1.195, 0.797), (0.12, 0.12, 0.084)),
-        ((ah_x + 0.615, ah_y - 1.195, 0.797), (0.12, 0.12, 0.084)),
-    ], mats["metal_chrome"], coll)
+    # 10x10 Colorful Checkered Grid (0.90m x 0.90m, cell = 0.09m, merged into 4 meshes)
+    sl_cell = 0.09
+    tile_buckets = [[], [], [], []]
+    for row in range(10):
+        for col in range(10):
+            tx = sx - 0.45 + (col + 0.5) * sl_cell
+            ty = sy - 0.45 + (row + 0.5) * sl_cell
+            tile_buckets[(row * 3 + col) % 4].append(((tx, ty, 0.790), (0.085, 0.085, 0.004)))
 
-    # Low-Profile Rail-Mounted Scoreboard Pods (unobstructed gameplay camera)
-    add_merged_boxes("AirHockey_ScorePods", [
-        ((ah_x - 0.62, ah_y, 0.848), (0.12, 0.34, 0.028)),
-        ((ah_x + 0.62, ah_y, 0.848), (0.12, 0.34, 0.028)),
-    ], mats["screen_bezel"], coll)
+    for b_name, b_mat, b_specs in (
+        ("SL_Tiles_Cream", mats["sl_tile_cream"], tile_buckets[0]),
+        ("SL_Tiles_Saffron", mats["sl_tile_saffron"], tile_buckets[1]),
+        ("SL_Tiles_Teal", mats["sl_tile_teal"], tile_buckets[2]),
+        ("SL_Tiles_Coral", mats["sl_tile_coral"], tile_buckets[3]),
+    ):
+        add_merged_boxes(b_name, b_specs, b_mat, coll, cast_shadow=False)
 
-    # Emissive Neon Accents (North=Cyan, South=Coral — merged into 1 mesh per color)
-    add_merged_boxes("AirHockey_Neon_Cyan", [
-        ((ah_x - 0.616, ah_y + 0.58, 0.655), (0.014, 1.12, 0.028)),
-        ((ah_x + 0.616, ah_y + 0.58, 0.655), (0.014, 1.12, 0.028)),
-        ((ah_x, ah_y + 1.152, 0.822), (0.44, 0.014, 0.012)),
-        ((ah_x - 0.62, ah_y + 0.08, 0.864), (0.06, 0.10, 0.008)),
-        ((ah_x + 0.62, ah_y + 0.08, 0.864), (0.06, 0.10, 0.008)),
-    ], mats["emissive_cyan"], coll, cast_shadow=False)
-    add_merged_boxes("AirHockey_Neon_Coral", [
-        ((ah_x - 0.616, ah_y - 0.58, 0.655), (0.014, 1.12, 0.028)),
-        ((ah_x + 0.616, ah_y - 0.58, 0.655), (0.014, 1.12, 0.028)),
-        ((ah_x, ah_y - 1.152, 0.822), (0.44, 0.014, 0.012)),
-        ((ah_x - 0.62, ah_y - 0.08, 0.864), (0.06, 0.10, 0.008)),
-        ((ah_x + 0.62, ah_y - 0.08, 0.864), (0.06, 0.10, 0.008)),
-    ], mats["emissive_coral"], coll, cast_shadow=False)
+    def sl_cell_xy(c_idx, r_idx):
+        return (sx - 0.45 + (c_idx + 0.5) * sl_cell, sy - 0.45 + (r_idx + 0.5) * sl_cell)
 
-    # Flush Playfield Markings (Z = 0.7918; zero z-fighting, puck glides cleanly at Z >= 0.793)
-    add_box_bounds("AirHockey_CenterLine", ah_x - 0.55, ah_x + 0.55, ah_y - 0.012, ah_y + 0.012, 0.7905, 0.7920, mats["team_red"], coll, cast_shadow=False)
-    add_cylinder("AirHockey_CenterDot", 0.034, 0.034, 0.0016, 10, (ah_x, ah_y, 0.7913), mats["team_red"], coll, cast_shadow=False)
-    add_merged_boxes("AirHockey_ZoneLines", [
-        ((ah_x, ah_y + 0.42, 0.7912), (1.10, 0.016, 0.0014)),
-        ((ah_x, ah_y - 0.42, 0.7912), (1.10, 0.016, 0.0014)),
-    ], mats["team_blue"], coll, cast_shadow=False)
-    add_flat_ring("AirHockey_CenterRing", 0.175, 0.195, 0.7905, 0.7920, 14, (ah_x, ah_y), mats["team_blue"], coll, cast_shadow=False)
-    add_flat_ring("AirHockey_CreaseN", 0.22, 0.24, 0.7905, 0.7920, 8, (ah_x, ah_y + 1.14), mats["team_red"], coll, start_angle=math.pi, end_angle=2.0 * math.pi, cast_shadow=False)
-    add_flat_ring("AirHockey_CreaseS", 0.22, 0.24, 0.7905, 0.7920, 8, (ah_x, ah_y - 1.14), mats["team_red"], coll, start_angle=0.0, end_angle=math.pi, cast_shadow=False)
+    def add_board_ladder(name, c0, r0, c1, r1, mat):
+        x0, y0 = sl_cell_xy(c0, r0)
+        x1, y1 = sl_cell_xy(c1, r1)
+        dx, dy = x1 - x0, y1 - y0
+        length = math.hypot(dx, dy)
+        ang = math.atan2(dy, dx)
+        nx, ny = -dy / length, dx / length
+        mx, my = (x0 + x1) * 0.5, (y0 + y1) * 0.5
+        half_w = 0.021
+        add_box(f"{name}_RailL", (length, 0.009, 0.007), (mx + nx * half_w, my + ny * half_w, 0.7955), mat, coll, rot=(0, 0, ang))
+        add_box(f"{name}_RailR", (length, 0.009, 0.007), (mx - nx * half_w, my - ny * half_w, 0.7955), mat, coll, rot=(0, 0, ang))
+        n_rungs = max(3, int(length / 0.048))
+        for r_i in range(1, n_rungs):
+            t = r_i / n_rungs
+            rx = x0 + dx * t
+            ry = y0 + dy * t
+            add_box(f"{name}_Rung_{r_i}", (0.007, half_w * 2.0, 0.006), (rx, ry, 0.7955), mat, coll, rot=(0, 0, ang))
+
+    def add_board_snake(name, c0, r0, c1, r1, mat):
+        x0, y0 = sl_cell_xy(c0, r0)
+        x1, y1 = sl_cell_xy(c1, r1)
+        dx, dy = x1 - x0, y1 - y0
+        length = math.hypot(dx, dy)
+        nx, ny = -dy / length, dx / length
+        pts = []
+        n_segs = 8
+        for i in range(n_segs + 1):
+            t = i / n_segs
+            wave = math.sin(t * math.pi * 2.5) * 0.032 * (1.0 - 0.25 * t)
+            pts.append(Vector((x0 + dx * t + nx * wave, y0 + dy * t + ny * wave, 0.7975)))
+        add_icosphere(f"{name}_Head", 0.016, 1, (pts[0].x, pts[0].y, 0.7985), (1.15, 0.9, 0.75), mat, coll)
+        for i in range(n_segs):
+            a, b = pts[i], pts[i + 1]
+            diff = b - a
+            r1 = 0.012 - 0.006 * (i / n_segs)
+            r2 = 0.012 - 0.006 * ((i + 1) / n_segs)
+            add_cylinder(
+                f"{name}_Seg_{i}", r1, r2, diff.length + 0.006, 7,
+                (a + b) * 0.5, mat, coll, rot=diff.to_track_quat("Z", "Y").to_euler(),
+            )
+
+    # 5 Miniature 3D Ladders
+    for l_i, (c0, r0, c1, r1) in enumerate((
+        (1, 0, 2, 3),
+        (6, 0, 8, 3),
+        (1, 4, 3, 7),
+        (7, 4, 8, 8),
+        (3, 6, 5, 9),
+    )):
+        add_board_ladder(f"SL_Ladder_{l_i}", c0, r0, c1, r1, mats["wood_cue"])
+
+    # 5 Stylized Low-Poly 3D Snakes
+    for s_i, (c0, r0, c1, r1, smat) in enumerate((
+        (4, 3, 2, 1, mats["sl_snake_green"]),
+        (5, 6, 4, 2, mats["team_red"]),
+        (8, 6, 6, 2, mats["sl_snake_purple"]),
+        (2, 9, 1, 5, mats["sl_snake_green"]),
+        (7, 9, 5, 7, mats["team_red"]),
+    )):
+        add_board_snake(f"SL_Snake_{s_i}", c0, r0, c1, r1, smat)
+
+    # 4 Player Pawns on the board
+    pawn_specs = (
+        (0, 0, mats["team_red"]),
+        (1, 1, mats["team_blue"]),
+        (3, 2, mats["cushion_mustard"]),
+        (5, 4, mats["sl_snake_green"]),
+    )
+    for p_i, (pc, pr, pmat) in enumerate(pawn_specs):
+        px_p, py_p = sl_cell_xy(pc, pr)
+        add_cylinder(f"SL_PawnBase_{p_i}", 0.017, 0.015, 0.008, 10, (px_p, py_p, 0.796), pmat, coll)
+        add_cylinder(f"SL_PawnBody_{p_i}", 0.013, 0.006, 0.028, 10, (px_p, py_p, 0.813), pmat, coll)
+        add_icosphere(f"SL_PawnHead_{p_i}", 0.010, 1, (px_p, py_p, 0.831), (1, 1, 1), pmat, coll)
+
+    # 2 Dice resting on the oak tabletop margin beside the board
+    for d_i, (dx_d, dy_d, dz_rot) in enumerate((
+        (sx + 0.555, sy - 0.34, math.radians(18)),
+        (sx + 0.555, sy - 0.25, math.radians(-24)),
+    )):
+        add_box(f"SL_Dice_{d_i}", (0.034, 0.034, 0.034), (dx_d, dy_d, 0.777), mats["ceramic_white"], coll, rot=(0, 0, dz_rot), bevel=0.004)
+        add_cylinder(f"SL_DicePip_{d_i}", 0.0045, 0.0045, 0.002, 8, (dx_d, dy_d, 0.7945), mats["carrom_ink"], coll, cast_shadow=False)
 
     # Vinyl Turntable Console + Posters against East Wall (X: 9.36 .. 9.98, Y: 0.65 .. 2.35)
     add_box_bounds("Vinyl_CabBody", 9.36, 9.98, 0.65, 2.35, 0.16, 0.78, mats["wood_walnut"], coll, bevel=0.01)
@@ -1423,9 +1528,8 @@ def setup_world_and_lighting(light_coll):
         add_point_light(f"Light_CafePendant_{idx}", (-7.79, py, 2.48), 90.0, (255, 206, 138), 0.35, light_coll)
     add_point_light("Light_CafeBack", (-9.0, 3.7, 2.4), 85.0, (255, 212, 152), 0.5, light_coll)
 
-    # Pool table & SW Corner warm lights
-    add_point_light("Light_PoolLamp_1", (-7.15, -0.95, 2.60), 100.0, (255, 208, 142), 0.35, light_coll)
-    add_point_light("Light_PoolLamp_2", (-7.15, -0.15, 2.60), 100.0, (255, 208, 142), 0.35, light_coll)
+    # Carrom table & SW Corner warm lights
+    add_point_light("Light_CarromLamp", (-7.15, -0.55, 2.55), 140.0, (255, 208, 142), 0.35, light_coll)
     add_point_light("Light_SW_ArcLamp", (-9.05, -1.35, 1.78), 75.0, (255, 202, 134), 0.35, light_coll)
 
     # Games Zone & Portal lights
@@ -1493,6 +1597,20 @@ def setup_cameras(light_coll):
             loc=(-3.45, -4.35, 2.25),
             target=(1.35, 3.00, 1.30),
             lens=21.0,
+            coll=light_coll,
+        ),
+        "carrom_closeup": create_camera(
+            "Cam_Carrom_Closeup",
+            loc=(-5.85, -1.85, 1.80),
+            target=(-7.15, -0.55, 0.78),
+            lens=34.0,
+            coll=light_coll,
+        ),
+        "snakes_closeup": create_camera(
+            "Cam_Snakes_Closeup",
+            loc=(5.75, -1.05, 1.80),
+            target=(7.05, 0.25, 0.78),
+            lens=34.0,
             coll=light_coll,
         ),
     }
@@ -1610,12 +1728,12 @@ def place_scale_check_avatars(out_dir):
         # Cafe Bar
         (girl_objs, girl_z_off, -6.30, 3.05, -95),
         (boy_objs, boy_z_off, -6.30, 4.25, -110),
-        # Pool Table Lounge (SW)
-        (boy_objs, boy_z_off, -5.85, -0.55, -90),
-        (girl_objs, girl_z_off, -8.45, -0.45, 95),
-        # Air Hockey & Arcades & Portal (East Wing)
-        (boy_objs, boy_z_off, 7.05, 1.95, 180),
-        (girl_objs, girl_z_off, 7.05, -1.45, 0),
+        # Carrom Table Lounge (SW)
+        (boy_objs, boy_z_off, -6.10, -0.55, -90),
+        (girl_objs, girl_z_off, -8.20, -0.55, 90),
+        # Snakes & Ladders & Arcades & Portal (East Wing)
+        (boy_objs, boy_z_off, 7.05, 1.35, 180),
+        (girl_objs, girl_z_off, 7.05, -0.85, 0),
         (boy_objs, boy_z_off, 8.68, -2.10, -90),
         (girl_objs, girl_z_off, 8.68, -1.22, -90),
         (boy_objs, boy_z_off, 8.20, 4.80, 95),
@@ -1699,10 +1817,9 @@ def main():
         bpy.context.scene.render.filepath = filepath
         bpy.ops.render.render(write_still=True)
 
-    render_cam(cams["hero_wide"], "preview_hero_wide.png")
-    render_cam(cams["screen_stage"], "preview_screen_stage.png")
+    render_cam(cams["carrom_closeup"], "preview_carrom_table.png")
+    render_cam(cams["snakes_closeup"], "preview_snakes_table.png")
     render_cam(cams["cafe_and_games"], "preview_cafe_and_games.png")
-    render_cam(cams["balcony_sunset"], "preview_balcony_sunset.png")
 
     ceiling_hide_objs = [o for o in c_arch.objects if o.name.startswith("Ceiling_")] + [
         o for o in c_balcony.objects if o.name.startswith("LoftString_")
@@ -1712,9 +1829,6 @@ def main():
     render_cam(cams["topdown_plan"], "preview_topdown_plan.png")
     for o in ceiling_hide_objs:
         o.hide_render = False
-
-    if place_scale_check_avatars(out_dir):
-        render_cam(cams["avatars_scale"], "preview_avatars_scale.png")
 
     print(f"SUCCESS: Generated spacious 20x15m Hangout_Space in {out_dir}")
 

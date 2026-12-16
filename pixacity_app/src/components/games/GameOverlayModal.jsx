@@ -1,8 +1,8 @@
 import React from 'react';
 import { Eye, Gamepad2, Mic, MicOff, Trophy, Users, X } from 'lucide-react';
 import { GAME_STATION_MAP } from '../../config/hangoutSpaceConfig.js';
-import { PoolGame } from './PoolGame.jsx';
-import { AirHockeyGame } from './AirHockeyGame.jsx';
+import { CarromGame } from './CarromGame.jsx';
+import { SnakesLaddersGame } from './SnakesLaddersGame.jsx';
 import { SpaceInvadersGame } from './SpaceInvadersGame.jsx';
 import { BrickBreakerGame } from './BrickBreakerGame.jsx';
 
@@ -13,7 +13,8 @@ export function GameOverlayModal({
   isMobile,
   subscribeGamePackets,
   onSendGamePacket,
-  getGameTransportMode,
+  onStartMatch,
+  onResetTable,
   onSubmitArcadeScore,
   onToggleMic,
   onClose,
@@ -22,9 +23,14 @@ export function GameOverlayModal({
   const station = GAME_STATION_MAP[activeGame.stationId];
   if (!station) return null;
 
-  const table = roomState.gameTables?.[station.id] || { players: [], spectators: [] };
+  const table = roomState.gameTables?.[station.id] || {
+    players: [],
+    spectators: [],
+    status: 'lobby',
+  };
   const players = table.players || [];
   const spectators = table.spectators || [];
+  const tableStatus = table.status === 'playing' ? 'playing' : 'lobby';
   const localPeerId = roomState.localPeerId;
   const playerSlot = players.indexOf(localPeerId);
   const role = playerSlot >= 0 ? 'player' : 'spectator';
@@ -34,49 +40,65 @@ export function GameOverlayModal({
 
   let statusLabel = 'Solo Arcade';
   if (station.mode === 'multiplayer') {
+    const minP = station.minPlayers || 2;
+    const maxP = station.maxPlayers || 4;
     if (role === 'spectator') {
-      statusLabel =
-        players.length >= 2
-          ? `Watching: ${getName(players[0])} vs ${getName(players[1])}`
-          : players.length === 1
-            ? `Watching: ${getName(players[0])}`
+      if (tableStatus === 'playing') {
+        statusLabel = `Watching ${players.length}P Match`;
+      } else {
+        statusLabel =
+          players.length > 0
+            ? `Watching Lobby (${players.length}/${maxP})`
             : 'Table Empty';
-    } else if (players.length < 2) {
-      statusLabel = 'Practice · Waiting for Opponent';
+      }
+    } else if (tableStatus !== 'playing') {
+      statusLabel =
+        players.length < minP
+          ? `Lobby (${players.length}/${maxP}) · Waiting for players`
+          : `Lobby (${players.length}/${maxP}) · Ready to start`;
     } else {
-      statusLabel = `${getName(players[0])} vs ${getName(players[1])}`;
+      statusLabel = `Live Match · ${players.map(getName).join(' · ')}`;
     }
   }
 
   const highScores = roomState.highScores?.[station.id] || [];
 
   const renderGame = () => {
-    if (station.id === 'pool') {
+    if (station.id === 'carrom') {
       return (
-        <PoolGame
+        <CarromGame
           stationId={station.id}
           localPeerId={localPeerId}
           playerSlot={playerSlot}
           players={players}
           participants={roomState.participants}
+          tableStatus={tableStatus}
+          minPlayers={station.minPlayers || 2}
+          maxPlayers={station.maxPlayers || 4}
           isMobile={isMobile}
           subscribeGamePackets={subscribeGamePackets}
           onSendPacket={(payload, ch) => onSendGamePacket(station.id, payload, ch)}
+          onStartMatch={() => onStartMatch?.(station.id)}
+          onResetTable={() => onResetTable?.(station.id)}
         />
       );
     }
-    if (station.id === 'airhockey') {
+    if (station.id === 'snakes_ladders') {
       return (
-        <AirHockeyGame
+        <SnakesLaddersGame
           stationId={station.id}
           localPeerId={localPeerId}
           playerSlot={playerSlot}
           players={players}
           participants={roomState.participants}
+          tableStatus={tableStatus}
+          minPlayers={station.minPlayers || 2}
+          maxPlayers={station.maxPlayers || 4}
           isMobile={isMobile}
           subscribeGamePackets={subscribeGamePackets}
           onSendPacket={(payload, ch) => onSendGamePacket(station.id, payload, ch)}
-          getTransportMode={() => getGameTransportMode?.(station.id) || 'LOCAL'}
+          onStartMatch={() => onStartMatch?.(station.id)}
+          onResetTable={() => onResetTable?.(station.id)}
         />
       );
     }

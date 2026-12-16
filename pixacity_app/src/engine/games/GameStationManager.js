@@ -131,11 +131,18 @@ export class GameStationManager {
       clipText(participants.find((p) => p.peerId === peerId)?.name || 'Player', 9);
 
     for (const station of this.stations) {
-      const table = gameTables?.[station.id] || { players: [], spectators: [], playerSpots: {} };
+      const table = gameTables?.[station.id] || {
+        players: [],
+        spectators: [],
+        playerSpots: {},
+        status: 'lobby',
+      };
       const players = table.players || [];
+      const status = table.status === 'playing' ? 'playing' : 'lobby';
       this.tableState.set(station.id, {
         players: [...players],
         playerSpots: { ...(table.playerSpots || {}) },
+        status,
       });
 
       const entry = this.badges.get(station.id);
@@ -143,22 +150,31 @@ export class GameStationManager {
       const baseLabel = shortTitle(station);
 
       if (station.mode === 'multiplayer') {
+        const minPlayers = station.minPlayers || 2;
         if (players.length === 0) {
           this._drawBadge(entry, baseLabel, 'Walk up to play', '#22c55e', '#ffffff');
-        } else if (players.length === 1) {
+        } else if (status === 'playing') {
           this._drawBadge(
             entry,
-            `${baseLabel} (1/2)`,
-            `Wait: ${nameOf(players[0])}`,
-            '#facc15',
+            `${baseLabel} · Live`,
+            `${players.length}P playing · Watch`,
+            '#ff6b1a',
+            '#ffffff'
+          );
+        } else if (players.length >= station.maxPlayers) {
+          this._drawBadge(
+            entry,
+            `${baseLabel} (${players.length}/${station.maxPlayers})`,
+            'Lobby full · Watch',
+            '#ff6b1a',
             '#ffffff'
           );
         } else {
           this._drawBadge(
             entry,
-            `${nameOf(players[0])} vs ${nameOf(players[1])}`,
-            'Watch match',
-            '#ff6b1a',
+            `${baseLabel} (${players.length}/${station.maxPlayers})`,
+            players.length < minPlayers ? `Wait: ${nameOf(players[0])}` : 'Join lobby',
+            '#facc15',
             '#ffffff'
           );
         }
@@ -212,41 +228,43 @@ export class GameStationManager {
     if (!station) return null;
     const st = this.tableState.get(station.id);
     const players = st?.players || [];
+    const status = st?.status || 'lobby';
 
     if (station.mode === 'singleplayer') {
       if (players.length >= 1) return null;
       return { spot: station.playerSpots[0], spotIdx: 0, color: 0x22c55e };
     }
 
-    if (players.length >= 2) {
+    if (status === 'playing' || players.length >= station.maxPlayers) {
       if (station.spectateSpot) {
         return { spot: station.spectateSpot, spotIdx: null, color: 0x0ea5e9 };
       }
       return null;
     }
 
-    if (players.length === 1) {
-      const occupied = this._getOccupiedSpotSet(station);
-      let freeIdx = 0;
-      for (let i = 0; i < station.playerSpots.length; i += 1) {
-        if (!occupied.has(i)) {
-          freeIdx = i;
-          break;
-        }
+    // Open lobby: highlight the closest unoccupied player spot around the table
+    const occupied = this._getOccupiedSpotSet(station);
+    let bestSpot = null;
+    let bestIdx = null;
+    let bestDistSq = Infinity;
+
+    for (let i = 0; i < station.playerSpots.length; i += 1) {
+      if (occupied.has(i)) continue;
+      const spot = station.playerSpots[i];
+      if (!playerPos) {
+        bestSpot = spot;
+        bestIdx = i;
+        break;
       }
-      const spot = station.playerSpots[freeIdx];
-      return spot ? { spot, spotIdx: freeIdx, color: 0x22c55e } : null;
+      const dSq = (playerPos.x - spot.x) ** 2 + (playerPos.z - spot.z) ** 2;
+      if (dSq < bestDistSq) {
+        bestDistSq = dSq;
+        bestSpot = spot;
+        bestIdx = i;
+      }
     }
 
-    // 0 players: highlight the closer of the two opposing sides
-    const s0 = station.playerSpots[0];
-    const s1 = station.playerSpots[1];
-    if (!s1 || !playerPos) return { spot: s0, spotIdx: 0, color: 0x22c55e };
-    const d0 = (playerPos.x - s0.x) ** 2 + (playerPos.z - s0.z) ** 2;
-    const d1 = (playerPos.x - s1.x) ** 2 + (playerPos.z - s1.z) ** 2;
-    return d0 <= d1
-      ? { spot: s0, spotIdx: 0, color: 0x22c55e }
-      : { spot: s1, spotIdx: 1, color: 0x22c55e };
+    return bestSpot ? { spot: bestSpot, spotIdx: bestIdx, color: 0x22c55e } : null;
   }
 
   setRingVisible(visible) {
@@ -268,6 +286,8 @@ export class GameStationManager {
       const st = this.tableState.get(station.id);
       const players = st?.players || [];
 
+      const status = st?.status || 'lobby';
+
       if (station.mode === 'singleplayer') {
         const s0 = station.playerSpots[0];
         const dx = playerPos.x - s0.x;
@@ -280,29 +300,8 @@ export class GameStationManager {
         continue;
       }
 
-      if (players.length === 0) {
-        const active = this.getActiveSpotFor(station, playerPos);
-        if (!active?.spot) continue;
-        const dx = playerPos.x - active.spot.x;
-        const dz = playerPos.z - active.spot.z;
-        const distSq = dx * dx + dz * dz;
-        if (distSq <= 1.35 * 1.35 && distSq < bestDistSq) {
-          bestDistSq = distSq;
-          best = station;
-        }
-      } else if (players.length === 1) {
-        // Strictly allow joining only from the remaining FREE side
-        const active = this.getActiveSpotFor(station, playerPos);
-        if (!active?.spot) continue;
-        const dx = playerPos.x - active.spot.x;
-        const dz = playerPos.z - active.spot.z;
-        const distSq = dx * dx + dz * dz;
-        if (distSq <= 1.35 * 1.35 && distSq < bestDistSq) {
-          bestDistSq = distSq;
-          best = station;
-        }
-      } else {
-        // 2/2 Match in progress: allow spectating near spectateSpot or table center
+      if (status === 'playing' || players.length >= station.maxPlayers) {
+        // Match live or lobby full: allow spectating near spectateSpot or table center
         const spec = station.spectateSpot;
         const specDistSq = spec
           ? (playerPos.x - spec.x) ** 2 + (playerPos.z - spec.z) ** 2
@@ -312,6 +311,23 @@ export class GameStationManager {
         const rSq = station.interactRadius * station.interactRadius;
         if (specDistSq <= 1.65 * 1.65 || centerDistSq <= rSq) {
           const checkDistSq = Math.min(specDistSq, centerDistSq);
+          if (checkDistSq < bestDistSq) {
+            bestDistSq = checkDistSq;
+            best = station;
+          }
+        }
+      } else {
+        // Open lobby: allow joining from closest free spot or near table perimeter
+        const active = this.getActiveSpotFor(station, playerPos);
+        if (!active?.spot) continue;
+        const dx = playerPos.x - active.spot.x;
+        const dz = playerPos.z - active.spot.z;
+        const spotDistSq = dx * dx + dz * dz;
+        const centerDistSq =
+          (playerPos.x - station.pos[0]) ** 2 + (playerPos.z - station.pos[2]) ** 2;
+        const rSq = station.interactRadius * station.interactRadius;
+        if (spotDistSq <= 1.45 * 1.45 || centerDistSq <= rSq) {
+          const checkDistSq = Math.min(spotDistSq, centerDistSq);
           if (checkDistSq < bestDistSq) {
             bestDistSq = checkDistSq;
             best = station;

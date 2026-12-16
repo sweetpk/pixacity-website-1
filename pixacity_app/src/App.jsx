@@ -184,7 +184,8 @@ export default function App() {
               isMobile={device.isMobileLayout}
               subscribeGamePackets={session.subscribeGamePackets}
               onSendGamePacket={session.sendGamePacket}
-              getGameTransportMode={session.getGameTransportMode}
+              onStartMatch={session.startGameMatch}
+              onResetTable={session.resetGameTable}
               onSubmitArcadeScore={session.submitArcadeScore}
               onToggleMic={session.toggleMic}
               onClose={session.closeActiveGame}
