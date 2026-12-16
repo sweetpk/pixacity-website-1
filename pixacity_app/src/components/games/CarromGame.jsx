@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AlertTriangle, Crown, Play, RotateCcw, Users } from 'lucide-react';
+import { useBoxFit } from '../../hooks/useBoxFit.js';
 
 const BOARD_SIZE = 800;
 const FRAME = 58;
@@ -497,6 +498,83 @@ function computeAimHit(sx, sy, ux, uy, pieces) {
   };
 }
 
+function StrikerTrack({ value, disabled, blocked, compact = false, onChange }) {
+  const innerRef = useRef(null);
+  const draggingRef = useRef(false);
+
+  const emitFromClientX = (clientX) => {
+    const el = innerRef.current;
+    if (!el || disabled) return;
+    const rect = el.getBoundingClientRect();
+    if (rect.width <= 0) return;
+    const norm = (clientX - rect.left) / rect.width;
+    const clamped = Math.max(-1, Math.min(1, norm * 2 - 1));
+    onChange?.(Number(clamped.toFixed(3)));
+  };
+
+  const pct = ((Math.max(-1, Math.min(1, value)) + 1) * 50).toFixed(2);
+
+  return (
+    <div
+      style={{ touchAction: 'none' }}
+      onPointerDown={(e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        if (disabled) return;
+        draggingRef.current = true;
+        e.currentTarget.setPointerCapture?.(e.pointerId);
+        emitFromClientX(e.clientX);
+      }}
+      onPointerMove={(e) => {
+        if (!draggingRef.current || disabled) return;
+        e.stopPropagation();
+        emitFromClientX(e.clientX);
+      }}
+      onPointerUp={(e) => {
+        if (!draggingRef.current) return;
+        e.stopPropagation();
+        draggingRef.current = false;
+      }}
+      onPointerCancel={() => {
+        draggingRef.current = false;
+      }}
+      className={`relative w-full ${
+        compact ? 'h-9' : 'h-10'
+      } rounded-full border-2 border-[#111111] shadow-[2px_2px_0_#111111] px-4 flex items-center select-none touch-none-strict ${
+        disabled
+          ? 'bg-[#e2e8f0] opacity-55 cursor-not-allowed'
+          : blocked
+            ? 'bg-[#fee2e2] cursor-ew-resize'
+            : 'bg-[#fef3c7] cursor-ew-resize'
+      }`}
+    >
+      {/* Inner usable span */}
+      <div ref={innerRef} className="relative w-full h-full flex items-center pointer-events-none">
+        {/* Baseline groove + end dots + center tick */}
+        <div className="w-full h-1.5 rounded-full bg-[#78350f]/25 relative flex items-center">
+          <span className="absolute left-0 w-2.5 h-2.5 -translate-x-1/2 rounded-full bg-[#dc2626] border border-[#111111]" />
+          <span className="absolute left-1/2 w-0.5 h-3.5 -translate-x-1/2 rounded-full bg-[#111111]/35" />
+          <span className="absolute right-0 w-2.5 h-2.5 translate-x-1/2 rounded-full bg-[#dc2626] border border-[#111111]" />
+        </div>
+
+        {/* Tactile 30px striker puck thumb */}
+        <div
+          style={{ left: `${pct}%` }}
+          className={`absolute top-1/2 -translate-x-1/2 -translate-y-1/2 ${
+            compact ? 'w-7 h-7' : 'w-8 h-8'
+          } rounded-full border-[2.5px] border-[#111111] shadow-[1.5px_1.5px_0_#111111] flex items-center justify-center ${
+            blocked ? 'bg-[#ef4444]' : 'bg-[#0ea5e9]'
+          }`}
+        >
+          <span className="w-3.5 h-3.5 rounded-full bg-white border border-[#0284c7] flex items-center justify-center">
+            <span className="w-1.5 h-1.5 rounded-full bg-[#facc15]" />
+          </span>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export function CarromGame({
   stationId,
   localPeerId,
@@ -514,6 +592,7 @@ export function CarromGame({
 }) {
   const canvasRef = useRef(null);
   const bgCanvasRef = useRef(null);
+  const boardFit = useBoxFit(1, 500, 500);
 
   const isAuthority = players[0] === localPeerId;
   const isSpectator = playerSlot < 0;
@@ -532,11 +611,13 @@ export function CarromGame({
   const participantsRef = useRef(participants);
   const tableStatusRef = useRef(tableStatus);
   const isAuthorityRef = useRef(isAuthority);
+  const isMobileRef = useRef(isMobile);
 
   playersRef.current = players;
   participantsRef.current = participants;
   tableStatusRef.current = tableStatus;
   isAuthorityRef.current = isAuthority;
+  isMobileRef.current = isMobile;
 
   // Live physics simulation state (runs in RAF, never drives React renders per frame)
   const simRef = useRef({
@@ -550,7 +631,14 @@ export function CarromGame({
   });
 
   // Aiming & remote aim preview
-  const dragRef = useRef({ active: false, mode: null, currX: 0, currY: 0 });
+  const dragRef = useRef({
+    active: false,
+    mode: null,
+    anchorX: 0,
+    anchorY: 0,
+    currX: 0,
+    currY: 0,
+  });
   const remoteAimRef = useRef(null);
   const lastAimSentAtRef = useRef(0);
 
@@ -1217,22 +1305,30 @@ export function CarromGame({
               const invalidPos =
                 cur.subPhase === 'aiming' && !isStrikerClear(strikerObj.x, strikerObj.y, piecesToDraw);
 
-              // Draw local or remote aiming slingshot vector + raycast ghost contact
-              const aimTarget = isLocalActive && dragRef.current.active && dragRef.current.mode === 'aim'
-                ? { x: dragRef.current.currX, y: dragRef.current.currY }
-                : !isLocalActive && remoteAimRef.current?.aimX != null
-                  ? { x: remoteAimRef.current.aimX, y: remoteAimRef.current.aimY }
-                  : null;
+              // Compute local (direct or relative anywhere-on-board) or remote aim vector
+              const maxPull = isMobileRef.current ? 125 : MAX_PULL_PX;
+              let aimVec = null;
+              if (isLocalActive && dragRef.current.active) {
+                const d = dragRef.current;
+                aimVec =
+                  d.mode === 'direct'
+                    ? { dx: strikerObj.x - d.currX, dy: strikerObj.y - d.currY }
+                    : { dx: d.anchorX - d.currX, dy: d.anchorY - d.currY };
+              } else if (!isLocalActive && remoteAimRef.current?.aimX != null) {
+                aimVec = {
+                  dx: strikerObj.x - remoteAimRef.current.aimX,
+                  dy: strikerObj.y - remoteAimRef.current.aimY,
+                };
+              }
 
-              if (cur.subPhase === 'aiming' && aimTarget && !invalidPos) {
-                const dx = strikerObj.x - aimTarget.x;
-                const dy = strikerObj.y - aimTarget.y;
+              if (cur.subPhase === 'aiming' && aimVec && !invalidPos) {
+                const { dx, dy } = aimVec;
                 const pullDist = Math.hypot(dx, dy);
                 if (pullDist >= MIN_PULL_PX) {
-                  const clampedPull = Math.min(MAX_PULL_PX, pullDist);
+                  const clampedPull = Math.min(maxPull, pullDist);
                   const ux = dx / pullDist;
                   const uy = dy / pullDist;
-                  const powerRatio = clampedPull / MAX_PULL_PX;
+                  const powerRatio = clampedPull / maxPull;
 
                   // Power circle around striker
                   ctx.beginPath();
@@ -1242,8 +1338,8 @@ export function CarromGame({
                   ctx.stroke();
 
                   // Pull handle behind striker
-                  const pullEndX = strikerObj.x - ux * clampedPull;
-                  const pullEndY = strikerObj.y - uy * clampedPull;
+                  const pullEndX = strikerObj.x - ux * (clampedPull * 0.85);
+                  const pullEndY = strikerObj.y - uy * (clampedPull * 0.85);
                   ctx.beginPath();
                   ctx.moveTo(strikerObj.x, strikerObj.y);
                   ctx.lineTo(pullEndX, pullEndY);
@@ -1289,6 +1385,37 @@ export function CarromGame({
         }
 
         ctx.restore();
+
+        // Upright power/cancel HUD badge while local player is aiming
+        if (cur && cur.subPhase === 'aiming' && dragRef.current.active) {
+          const activePlayer = cur.roster[cur.turnIdx];
+          if (activePlayer?.peerId === localPeerId) {
+            const d = dragRef.current;
+            const dx =
+              d.mode === 'direct' ? sim.striker.x - d.currX : d.anchorX - d.currX;
+            const dy =
+              d.mode === 'direct' ? sim.striker.y - d.currY : d.anchorY - d.currY;
+            const pullDist = Math.hypot(dx, dy);
+            const maxPull = isMobileRef.current ? 125 : MAX_PULL_PX;
+            const pct = Math.round(Math.min(1, pullDist / maxPull) * 100);
+            const label = pullDist < MIN_PULL_PX ? 'Pull back to aim · Release to cancel' : `Power ${pct}%`;
+
+            ctx.save();
+            ctx.font = '800 18px Outfit, Inter, sans-serif';
+            const tw = ctx.measureText(label).width + 28;
+            drawRoundedRect(ctx, CENTER - tw * 0.5, 14, tw, 30, 15);
+            ctx.fillStyle = pullDist < MIN_PULL_PX ? 'rgba(15, 23, 42, 0.84)' : 'rgba(2, 132, 199, 0.92)';
+            ctx.fill();
+            ctx.strokeStyle = '#ffffff';
+            ctx.lineWidth = 2;
+            ctx.stroke();
+            ctx.fillStyle = '#ffffff';
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.fillText(label, CENTER, 29);
+            ctx.restore();
+          }
+        }
       }
 
       rafId = requestAnimationFrame(frame);
@@ -1362,26 +1489,25 @@ export function CarromGame({
 
     e.currentTarget.setPointerCapture?.(e.pointerId);
 
-    if (distToStriker <= 52) {
-      dragRef.current = { active: true, mode: 'aim', currX: pt.x, currY: pt.y };
-      return;
-    }
-
-    // Check if user tapped on their baseline to reposition striker directly
-    const bStart = baselinePos(active.side, -1);
-    const bEnd = baselinePos(active.side, 1);
-    const onHorizontal = active.side === 0 || active.side === 2;
-    const distToBaseline = onHorizontal
-      ? Math.abs(pt.y - bStart.y)
-      : Math.abs(pt.x - bStart.x);
-    const withinSpan = onHorizontal
-      ? pt.x >= Math.min(bStart.x, bEnd.x) - 24 && pt.x <= Math.max(bStart.x, bEnd.x) + 24
-      : pt.y >= Math.min(bStart.y, bEnd.y) - 24 && pt.y <= Math.max(bStart.y, bEnd.y) + 24;
-
-    if (distToBaseline <= 34 && withinSpan) {
-      const nextT = posToBaselineT(active.side, pt.x, pt.y);
-      handleSliderChange(nextT);
-      dragRef.current = { active: true, mode: 'slide', currX: pt.x, currY: pt.y };
+    // Grab near striker for direct slingshot, or drag ANYWHERE on board for thumb-friendly relative pull-back
+    if (distToStriker <= 95) {
+      dragRef.current = {
+        active: true,
+        mode: 'direct',
+        anchorX: sx,
+        anchorY: sy,
+        currX: pt.x,
+        currY: pt.y,
+      };
+    } else {
+      dragRef.current = {
+        active: true,
+        mode: 'relative',
+        anchorX: pt.x,
+        anchorY: pt.y,
+        currX: pt.x,
+        currY: pt.y,
+      };
     }
   };
 
@@ -1397,22 +1523,24 @@ export function CarromGame({
     dragRef.current.currX = pt.x;
     dragRef.current.currY = pt.y;
 
-    if (dragRef.current.mode === 'slide') {
-      handleSliderChange(posToBaselineT(active.side, pt.x, pt.y));
-    } else if (dragRef.current.mode === 'aim') {
-      broadcastAimThrottled(simRef.current.striker.x, simRef.current.striker.y, pt.x, pt.y);
+    const sx = simRef.current.striker.x;
+    const sy = simRef.current.striker.y;
+    const dx = dragRef.current.mode === 'direct' ? sx - pt.x : dragRef.current.anchorX - pt.x;
+    const dy = dragRef.current.mode === 'direct' ? sy - pt.y : dragRef.current.anchorY - pt.y;
+    if (Math.hypot(dx, dy) >= MIN_PULL_PX) {
+      broadcastAimThrottled(sx, sy, sx - dx, sy - dy);
+    } else {
+      broadcastAimThrottled(sx, sy, null, null);
     }
   };
 
   const handlePointerUp = (e) => {
     if (!dragRef.current.active) return;
     e.stopPropagation();
-    const mode = dragRef.current.mode;
+    const { mode, anchorX, anchorY } = dragRef.current;
     const pt = clientToBoard(e.clientX, e.clientY);
     dragRef.current.active = false;
     dragRef.current.mode = null;
-
-    if (mode !== 'aim') return;
 
     const cur = stateRef.current;
     if (!cur || cur.subPhase !== 'aiming') return;
@@ -1425,12 +1553,13 @@ export function CarromGame({
 
     if (!isStrikerClear(sx, sy, cur.pieces)) return;
 
-    const dx = sx - pt.x;
-    const dy = sy - pt.y;
+    const dx = mode === 'direct' ? sx - pt.x : anchorX - pt.x;
+    const dy = mode === 'direct' ? sy - pt.y : anchorY - pt.y;
     const pullDist = Math.hypot(dx, dy);
     if (pullDist < MIN_PULL_PX) return;
 
-    const powerRatio = Math.min(1, pullDist / MAX_PULL_PX);
+    const maxPull = isMobile ? 125 : MAX_PULL_PX;
+    const powerRatio = Math.min(1, pullDist / maxPull);
     const speed = Math.max(120, powerRatio * MAX_SHOT_SPEED);
     const vx = (dx / pullDist) * speed;
     const vy = (dy / pullDist) * speed;
@@ -1490,125 +1619,125 @@ export function CarromGame({
   return (
     <div
       className={`w-full h-full min-h-0 flex items-center justify-center overflow-hidden ${
-        isMobile ? 'flex-row gap-2.5' : 'flex-col sm:flex-row gap-4'
+        isMobile ? 'flex-row gap-2' : 'flex-col sm:flex-row gap-4'
       }`}
     >
-      {/* Left: Square Carrom Board + Striker Slider */}
-      <div className="flex flex-col items-center justify-center gap-1.5 shrink-0 min-h-0">
-        <div className="relative flex items-center justify-center">
-          <canvas
-            ref={canvasRef}
-            width={BOARD_SIZE}
-            height={BOARD_SIZE}
-            onPointerDown={handlePointerDown}
-            onPointerMove={handlePointerMove}
-            onPointerUp={handlePointerUp}
-            onPointerCancel={handlePointerUp}
-            className={`${
-              isMobile
-                ? 'h-[calc(100svh-104px)] w-auto max-w-[53vw]'
-                : 'w-[min(86vw,54vh)] sm:w-[min(52vw,66vh)] max-w-[500px]'
-            } aspect-square rounded-2xl border-[3px] border-[#111111] shadow-[4px_4px_0_#111111] bg-[#2d1409] touch-none-strict cursor-crosshair`}
-          />
-
-          {tableStatus !== 'playing' && (
-            <div className="pointer-events-none absolute top-2.5 left-1/2 -translate-x-1/2 rounded-full bg-[#111111]/85 border border-white/20 px-3 py-1 text-[10px] sm:text-[11px] font-extrabold text-[#ffd500] whitespace-nowrap">
-              Table Lobby · {players.length}/{maxPlayers} Seated
-            </div>
-          )}
-
-          {/* Winner Overlay */}
-          {tableStatus === 'playing' && matchState?.subPhase === 'finished' && (
-            <div className="absolute inset-0 rounded-2xl bg-[#07264d]/75 backdrop-blur-[2px] flex items-center justify-center p-3">
-              <div
-                className={`w-full max-w-xs pix-card rounded-2xl flex flex-col items-center text-center ${
-                  isMobile ? 'p-3 gap-2' : 'p-4 gap-3'
-                }`}
-              >
-                <div
-                  className={`${
-                    isMobile ? 'w-9 h-9 rounded-xl' : 'w-12 h-12 rounded-2xl'
-                  } bg-[#ffd500] border-2 border-[#111111] flex items-center justify-center`}
-                >
-                  <Crown className={isMobile ? 'w-5 h-5 text-[#111111]' : 'w-6 h-6 text-[#111111]'} />
-                </div>
-                <div>
-                  <div className={`${isMobile ? 'text-sm' : 'text-lg'} font-extrabold text-[#111111]`}>
-                    {winnerNames ? `${winnerNames} Won!` : 'Match Complete!'}
-                  </div>
-                  <div className="text-[11px] font-bold text-[#0662d1]">
-                    Carrom Freestyle · Final Scoreboard
-                  </div>
-                </div>
-
-                {isAuthority ? (
-                  <div className="w-full flex flex-col gap-1.5">
-                    <button
-                      type="button"
-                      onClick={handlePlayAgain}
-                      className="pix-btn w-full py-2 rounded-xl bg-[#ffd500] hover:bg-[#ffdf38] text-[#111111] text-xs font-extrabold flex items-center justify-center gap-1.5 cursor-pointer"
-                    >
-                      <RotateCcw className="w-3.5 h-3.5" />
-                      <span>Play Again</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => onResetTable?.()}
-                      className="pix-btn w-full py-1.5 rounded-xl bg-white hover:bg-[#eaf5ff] text-[#111111] text-xs font-extrabold cursor-pointer"
-                    >
-                      Reopen Lobby
-                    </button>
-                  </div>
-                ) : (
-                  <p className="text-[11px] font-bold text-[#64748b]">
-                    Waiting for {getName(players[0])}…
-                  </p>
-                )}
-              </div>
-            </div>
-          )}
-        </div>
-
-        {/* Tactile Striker Positioning Slider */}
+      {/* Left: Exact Pixel-Fitted Carrom Board (+ Desktop Striker Track below) */}
+      <div className="flex-1 min-w-0 h-full min-h-0 flex flex-col items-center justify-center gap-2">
         <div
-          className={`w-full rounded-xl border-2 border-[#111111] bg-[#f8fafc] px-2.5 flex items-center gap-2.5 touch-none-strict ${
-            isMobile ? 'h-8' : 'h-10 max-w-[480px]'
-          }`}
+          ref={boardFit.containerRef}
+          className="flex-1 min-h-0 w-full flex items-center justify-center overflow-hidden"
         >
-          <span className="text-[10px] sm:text-[11px] font-extrabold text-[#111111] shrink-0">
-            Striker
-          </span>
-          <input
-            type="range"
-            min={-1}
-            max={1}
-            step={0.01}
-            value={sliderT}
-            disabled={!isMyTurn}
-            onPointerDown={(e) => e.stopPropagation()}
-            onChange={(e) => handleSliderChange(e.target.value)}
-            className="flex-1 accent-[#0ea5e9] cursor-pointer disabled:opacity-40"
-          />
-          {strikerBlocked ? (
-            <span className="inline-flex items-center gap-1 text-[10px] font-extrabold text-[#b91c1c] shrink-0">
-              <AlertTriangle className="w-3 h-3" /> Clear
-            </span>
-          ) : (
-            <span className="text-[10px] font-bold text-[#64748b] shrink-0 hidden sm:inline">
-              {isMyTurn ? 'Drag striker back to shoot' : 'Wait turn'}
-            </span>
-          )}
+          <div
+            style={{ width: boardFit.size.width, height: boardFit.size.height }}
+            className="relative shrink-0"
+          >
+            <canvas
+              ref={canvasRef}
+              width={BOARD_SIZE}
+              height={BOARD_SIZE}
+              onPointerDown={handlePointerDown}
+              onPointerMove={handlePointerMove}
+              onPointerUp={handlePointerUp}
+              onPointerCancel={handlePointerUp}
+              className="w-full h-full block rounded-2xl border-[3px] border-[#111111] shadow-[4px_4px_0_#111111] bg-[#2d1409] touch-none-strict cursor-crosshair"
+            />
+
+            {tableStatus !== 'playing' && (
+              <div className="pointer-events-none absolute top-2 left-1/2 -translate-x-1/2 rounded-full bg-[#111111]/85 border border-white/20 px-2.5 py-0.5 text-[10px] sm:text-[11px] font-extrabold text-[#ffd500] whitespace-nowrap">
+                Table Lobby · {players.length}/{maxPlayers}
+              </div>
+            )}
+
+            {/* Winner Overlay */}
+            {tableStatus === 'playing' && matchState?.subPhase === 'finished' && (
+              <div className="absolute inset-0 rounded-2xl bg-[#07264d]/75 backdrop-blur-[2px] flex items-center justify-center p-2.5">
+                <div
+                  className={`w-full max-w-xs pix-card rounded-2xl flex flex-col items-center text-center ${
+                    isMobile ? 'p-2.5 gap-1.5' : 'p-4 gap-3'
+                  }`}
+                >
+                  <div
+                    className={`${
+                      isMobile ? 'w-8 h-8 rounded-lg' : 'w-12 h-12 rounded-2xl'
+                    } bg-[#ffd500] border-2 border-[#111111] flex items-center justify-center`}
+                  >
+                    <Crown className={isMobile ? 'w-4 h-4 text-[#111111]' : 'w-6 h-6 text-[#111111]'} />
+                  </div>
+                  <div>
+                    <div className={`${isMobile ? 'text-xs' : 'text-lg'} font-extrabold text-[#111111]`}>
+                      {winnerNames ? `${winnerNames} Won!` : 'Match Complete!'}
+                    </div>
+                    <div className="text-[10px] sm:text-xs font-bold text-[#0662d1]">
+                      Carrom Freestyle · Final Scoreboard
+                    </div>
+                  </div>
+
+                  {isAuthority ? (
+                    <div className="w-full flex flex-col gap-1.5">
+                      <button
+                        type="button"
+                        onClick={handlePlayAgain}
+                        className="pix-btn w-full py-1.5 sm:py-2 rounded-xl bg-[#ffd500] hover:bg-[#ffdf38] text-[#111111] text-[11px] sm:text-xs font-extrabold flex items-center justify-center gap-1.5 cursor-pointer"
+                      >
+                        <RotateCcw className="w-3.5 h-3.5" />
+                        <span>Play Again</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => onResetTable?.()}
+                        className="pix-btn w-full py-1 sm:py-1.5 rounded-xl bg-white hover:bg-[#eaf5ff] text-[#111111] text-[11px] sm:text-xs font-extrabold cursor-pointer"
+                      >
+                        Reopen Lobby
+                      </button>
+                    </div>
+                  ) : (
+                    <p className="text-[10px] sm:text-[11px] font-bold text-[#64748b]">
+                      Waiting for {getName(players[0])}…
+                    </p>
+                  )}
+                </div>
+              </div>
+            )}
+          </div>
         </div>
+
+        {/* Desktop Striker Track sits cleanly right below the board */}
+        {!isMobile && (
+          <div
+            style={{ width: Math.max(260, boardFit.size.width) }}
+            className="shrink-0 flex flex-col gap-1"
+          >
+            <StrikerTrack
+              value={sliderT}
+              disabled={!isMyTurn}
+              blocked={strikerBlocked}
+              onChange={handleSliderChange}
+            />
+            <div className="flex items-center justify-between px-1 text-[10px] font-bold text-[#64748b]">
+              <span>Slide striker along baseline</span>
+              {strikerBlocked ? (
+                <span className="inline-flex items-center gap-1 text-[#b91c1c] font-extrabold">
+                  <AlertTriangle className="w-3 h-3" /> Overlap — slide clear
+                </span>
+              ) : (
+                <span>{isMyTurn ? 'Drag anywhere on board to aim & shoot' : 'Wait for your turn'}</span>
+              )}
+            </div>
+          </div>
+        )}
       </div>
 
-      {/* Right: Pre-Game Lobby OR Live Turn Banner & Scoreboard */}
+      {/* Right: Pre-Game Lobby OR Mobile Controls + Turn Banner & Scoreboard */}
       <div
-        className={`flex flex-col gap-2 min-w-0 min-h-0 overflow-y-auto ${
-          isMobile ? 'flex-1 h-full pr-0.5' : 'w-full sm:w-80 shrink-0 max-h-full'
+        className={`min-h-0 flex flex-col overflow-y-auto pix-scroll ${
+          isMobile
+            ? 'w-[45%] min-w-[195px] max-w-[320px] h-full justify-between gap-1.5 pr-0.5'
+            : 'w-full sm:w-80 shrink-0 h-full justify-center gap-2.5'
         }`}
       >
         {tableStatus !== 'playing' ? (
-          <div className="rounded-2xl border-2 border-[#111111] bg-[#f8fafc] p-3 flex flex-col gap-2.5">
+          <div className="rounded-2xl border-2 border-[#111111] bg-[#f8fafc] p-2.5 sm:p-3 flex flex-col gap-2">
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-1.5">
                 <Users className="w-4 h-4 text-[#0662d1]" />
@@ -1653,38 +1782,38 @@ export function CarromGame({
             </div>
 
             {players.length < minPlayers ? (
-              <div className="rounded-xl bg-[#eff6ff] border border-[#bfdbfe] px-2.5 py-2 text-[11px] font-bold text-[#1d4ed8] text-center">
-                Need at least {minPlayers} players to start ({players.length}/{minPlayers})
+              <div className="rounded-xl bg-[#eff6ff] border border-[#bfdbfe] px-2.5 py-1.5 text-[11px] font-bold text-[#1d4ed8] text-center">
+                Need at least {minPlayers} players ({players.length}/{minPlayers})
               </div>
             ) : isAuthority ? (
               <button
                 type="button"
                 onClick={() => onStartMatch?.()}
-                className="pix-btn w-full py-2.5 rounded-xl bg-[#ffd500] hover:bg-[#ffdf38] text-[#111111] text-xs sm:text-sm font-extrabold flex items-center justify-center gap-1.5 cursor-pointer"
+                className="pix-btn w-full py-2 sm:py-2.5 rounded-xl bg-[#ffd500] hover:bg-[#ffdf38] text-[#111111] text-xs sm:text-sm font-extrabold flex items-center justify-center gap-1.5 cursor-pointer"
               >
                 <Play className="w-4 h-4" />
                 <span>Start Carrom ({players.length}P)</span>
               </button>
             ) : (
-              <div className="rounded-xl bg-[#eff6ff] border border-[#bfdbfe] px-2.5 py-2 text-[11px] font-bold text-[#1d4ed8] text-center">
+              <div className="rounded-xl bg-[#eff6ff] border border-[#bfdbfe] px-2.5 py-1.5 text-[11px] font-bold text-[#1d4ed8] text-center">
                 Waiting for {getName(players[0])} to start…
               </div>
             )}
 
             <div className="text-[10px] font-semibold text-[#64748b] leading-snug">
-              Locks once started so no one can join mid-game.
+              Table locks once started (latecomers can watch).
             </div>
           </div>
         ) : (
           <>
             {/* Status Banner */}
             <div
-              className={`rounded-2xl border-2 border-[#111111] p-2.5 ${
+              className={`rounded-xl sm:rounded-2xl border-2 border-[#111111] px-2.5 py-1.5 sm:p-2.5 ${
                 isMyTurn ? 'bg-[#fef9c3]' : 'bg-[#f8fafc]'
               }`}
             >
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-[10px] font-extrabold uppercase tracking-wider text-[#64748b]">
+              <div className="flex items-center justify-between gap-1.5">
+                <span className="text-[10px] font-extrabold uppercase tracking-wider text-[#64748b] truncate">
                   {matchState?.subPhase === 'finished'
                     ? 'Final Result'
                     : matchState?.subPhase === 'moving'
@@ -1694,23 +1823,54 @@ export function CarromGame({
                         : `${activePlayer?.name || 'Player'}'s Turn`}
                 </span>
                 {isMyTurn && (
-                  <span className="rounded-full bg-[#111111] text-[#ffd500] px-2 py-0.5 text-[9px] font-extrabold">
-                    AIM &amp; SHOOT
+                  <span className="rounded-full bg-[#111111] text-[#ffd500] px-1.5 py-0.5 text-[9px] font-extrabold shrink-0">
+                    PULL BOARD TO SHOOT
                   </span>
                 )}
               </div>
-              <div className="text-[11px] sm:text-xs font-extrabold text-[#111111] mt-0.5 leading-snug">
+              <div className="text-[11px] sm:text-xs font-extrabold text-[#111111] mt-0.5 leading-snug line-clamp-2">
                 {matchState?.statusText || 'Syncing board…'}
               </div>
               {matchState?.queenPendingBy && (
-                <div className="mt-1 inline-block rounded-full bg-[#ffe4e6] border border-[#be123c] px-2 py-0.5 text-[10px] font-extrabold text-[#9f1239]">
+                <div className="mt-1 inline-block rounded-full bg-[#ffe4e6] border border-[#be123c] px-2 py-0.5 text-[9px] sm:text-[10px] font-extrabold text-[#9f1239]">
                   Queen cover needed: {getName(matchState.queenPendingBy)}
                 </div>
               )}
             </div>
 
-            {/* Scoreboard */}
-            <div className="rounded-2xl border-2 border-[#111111] bg-white p-2 flex flex-col gap-1">
+            {/* Mobile Fat Tactile Striker Track inside right panel so board stays huge */}
+            {isMobile && (
+              <div className="rounded-xl border-2 border-[#111111] bg-[#f8fafc] p-1.5 flex flex-col gap-1">
+                <div className="flex items-center justify-between px-0.5 text-[10px] font-extrabold">
+                  <span className="text-[#111111]">Position Striker</span>
+                  {strikerBlocked ? (
+                    <span className="inline-flex items-center gap-0.5 text-[#b91c1c]">
+                      <AlertTriangle className="w-3 h-3" /> Slide clear
+                    </span>
+                  ) : (
+                    <span className="text-[#0662d1]">
+                      {isMyTurn ? 'Slide · Drag board to aim' : 'Locked'}
+                    </span>
+                  )}
+                </div>
+                <StrikerTrack
+                  value={sliderT}
+                  disabled={!isMyTurn}
+                  blocked={strikerBlocked}
+                  compact
+                  onChange={handleSliderChange}
+                />
+              </div>
+            )}
+
+            {/* Scoreboard (2x2 compact grid on mobile 3-4P so all fit without scroll) */}
+            <div
+              className={`rounded-xl sm:rounded-2xl border-2 border-[#111111] bg-white p-1.5 sm:p-2 ${
+                isMobile && (matchState?.roster?.length || 0) > 2
+                  ? 'grid grid-cols-2 gap-1'
+                  : 'flex flex-col gap-1'
+              }`}
+            >
               {(matchState?.roster || []).map((p) => {
                 const badge = PLAYER_BADGES[p.side % 4];
                 const isActive =
@@ -1719,7 +1879,7 @@ export function CarromGame({
                 return (
                   <div
                     key={p.peerId}
-                    className={`rounded-xl px-2 py-1.5 flex items-center justify-between gap-2 border-2 ${
+                    className={`rounded-lg sm:rounded-xl px-1.5 sm:px-2 py-1 sm:py-1.5 flex items-center justify-between gap-1 border-2 ${
                       isActive
                         ? 'border-[#111111] bg-[#fef9c3]'
                         : 'border-transparent bg-[#f8fafc]'
@@ -1728,24 +1888,24 @@ export function CarromGame({
                     <div className="flex items-center gap-1.5 min-w-0">
                       <span
                         style={{ backgroundColor: badge.color }}
-                        className="w-3 h-3 rounded-full border border-[#111111] shrink-0"
+                        className="w-2.5 h-2.5 rounded-full border border-[#111111] shrink-0"
                       />
                       <div className="min-w-0">
-                        <div className="text-[11px] sm:text-xs font-extrabold text-[#111111] truncate">
+                        <div className="text-[10px] sm:text-xs font-extrabold text-[#111111] truncate">
                           {p.name}
                           {p.peerId === localPeerId ? ' (You)' : ''}
                           {p.left ? ' · Left' : ''}
                         </div>
-                        <div className="text-[9px] sm:text-[10px] font-bold text-[#64748b] flex items-center gap-1.5">
+                        <div className="text-[9px] font-bold text-[#64748b] flex items-center gap-1">
                           <span>W:{p.pocketedWhite}</span>
                           <span>B:{p.pocketedBlack}</span>
                           {p.hasQueen && (
-                            <span className="text-[#be123c] font-extrabold">· Queen</span>
+                            <span className="text-[#be123c] font-extrabold">· Q</span>
                           )}
                         </div>
                       </div>
                     </div>
-                    <span className="text-xs font-extrabold tabular-nums text-[#0662d1] shrink-0">
+                    <span className="text-[11px] sm:text-xs font-extrabold tabular-nums text-[#0662d1] shrink-0">
                       {p.score}
                     </span>
                   </div>
@@ -1753,10 +1913,10 @@ export function CarromGame({
               })}
             </div>
 
-            {/* Remaining Coins & Scoring Legend */}
-            <div className="rounded-2xl border-2 border-[#111111] bg-[#f8fafc] px-2.5 py-2 flex flex-col gap-1 text-[10px] font-bold text-[#475569]">
+            {/* Remaining Coins */}
+            <div className="rounded-xl sm:rounded-2xl border-2 border-[#111111] bg-[#f8fafc] px-2.5 py-1.5 flex flex-col gap-0.5 text-[10px] font-bold text-[#475569]">
               <div className="flex items-center justify-between text-[#111111] font-extrabold">
-                <span>Board</span>
+                <span>Remaining</span>
                 <span className="flex items-center gap-2">
                   <span className="inline-flex items-center gap-1">
                     <span className="w-2.5 h-2.5 rounded-full bg-[#fffcf2] border border-[#6b4423]" />

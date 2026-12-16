@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Heart, MoveHorizontal, RotateCcw, Trophy } from 'lucide-react';
+import { useBoxFit } from '../../hooks/useBoxFit.js';
 
 const W = 520;
 const H = 380;
@@ -34,6 +35,7 @@ function createBricks(level) {
 
 export function BrickBreakerGame({ highScores = [], isMobile = false, onSubmitScore }) {
   const canvasRef = useRef(null);
+  const fit = useBoxFit(W / H, 560, 420);
   const keysRef = useRef({ left: false, right: false });
   const submitRef = useRef(onSubmitScore);
   submitRef.current = onSubmitScore;
@@ -265,40 +267,44 @@ export function BrickBreakerGame({ highScores = [], isMobile = false, onSubmitSc
 
   return (
     <div
-      className={`w-full min-h-0 flex items-center justify-center overflow-hidden ${
-        isMobile ? 'h-full flex-row gap-2.5' : 'flex-col sm:flex-row sm:items-stretch gap-4'
+      className={`w-full h-full min-h-0 flex items-center justify-center overflow-hidden ${
+        isMobile ? 'flex-row gap-2' : 'flex-col sm:flex-row sm:items-stretch gap-4'
       }`}
     >
-      {/* Left: Retro CRT Cabinet + Mobile Thumb-Steer Track */}
-      <div className="flex flex-col items-center justify-center gap-1.5 shrink-0 min-h-0">
-        <div className="rounded-2xl border-[3px] border-[#111111] shadow-[4px_4px_0_#111111] bg-[#0c0a16] overflow-hidden flex flex-col">
-          {/* Integrated CRT Top HUD Strip */}
-          <div className="bg-[#16122b] border-b-2 border-[#27204a] px-3 py-1.5 flex items-center justify-between gap-3 text-[11px] font-extrabold text-white">
-            <div className="flex items-center gap-2">
-              <span className="text-[#94a3b8] uppercase text-[9px] tracking-wider">Score</span>
-              <span className="font-mono text-[#ffd500] text-xs">{hud.score}</span>
-            </div>
-            <span className="rounded-full bg-[#27204a] px-2 py-0.5 text-[10px] text-[#26d2f5]">
-              Level {hud.level}
-            </span>
-            <div className="flex items-center gap-0.5 text-[#f43f5e]">
-              {Array.from({ length: 3 }).map((_, i) => (
-                <Heart
-                  key={i}
-                  className={`w-3.5 h-3.5 ${
-                    i < hud.lives ? 'fill-[#f43f5e] text-[#f43f5e]' : 'text-[#334155]'
-                  }`}
-                />
-              ))}
-            </div>
+      {/* Left: Exact Pixel-Fitted CRT Cabinet + Mobile Thumb-Steer Track */}
+      <div className="flex-1 min-w-0 h-full min-h-0 flex flex-col items-center justify-center gap-1">
+        {/* Top CRT HUD Strip (matches exact fitted canvas width) */}
+        <div
+          style={{ width: fit.size.width }}
+          className="shrink-0 h-7 rounded-xl border-2 border-[#111111] bg-[#16122b] px-2.5 flex items-center justify-between gap-2 text-[11px] font-extrabold text-white"
+        >
+          <div className="flex items-center gap-1.5">
+            <span className="text-[#94a3b8] uppercase text-[9px] tracking-wider">Score</span>
+            <span className="font-mono text-[#ffd500] text-xs">{hud.score}</span>
           </div>
+          <span className="rounded-full bg-[#27204a] px-2 py-0.5 text-[10px] text-[#26d2f5]">
+            Level {hud.level}
+          </span>
+          <div className="flex items-center gap-0.5 text-[#f43f5e]">
+            {Array.from({ length: 3 }).map((_, i) => (
+              <Heart
+                key={i}
+                className={`w-3.5 h-3.5 ${
+                  i < hud.lives ? 'fill-[#f43f5e] text-[#f43f5e]' : 'text-[#334155]'
+                }`}
+              />
+            ))}
+          </div>
+        </div>
 
+        {/* Flex-measured CRT Canvas Slot */}
+        <div
+          ref={fit.containerRef}
+          className="flex-1 min-h-0 w-full flex items-center justify-center overflow-hidden"
+        >
           <div
-            className={`relative aspect-[520/380] ${
-              isMobile
-                ? 'h-[calc(100svh-130px)] w-auto max-w-[58vw]'
-                : 'w-[min(86vw,540px)] sm:w-[min(56vw,calc(62svh*520/380))] max-w-[560px]'
-            }`}
+            style={{ width: fit.size.width, height: fit.size.height }}
+            className="relative shrink-0 rounded-xl overflow-hidden border-[3px] border-[#111111] shadow-[4px_4px_0_#111111] bg-[#0c0a16]"
           >
             <canvas
               ref={canvasRef}
@@ -321,14 +327,14 @@ export function BrickBreakerGame({ highScores = [], isMobile = false, onSubmitSc
             />
 
             {!hud.launched && !hud.gameOver && (
-              <div className="pointer-events-none absolute bottom-10 left-1/2 -translate-x-1/2 px-3 py-1 rounded-full bg-black/75 text-[#ffd500] text-[10px] sm:text-[11px] font-extrabold border border-[#ffd500]/50 whitespace-nowrap">
+              <div className="pointer-events-none absolute bottom-8 left-1/2 -translate-x-1/2 px-2.5 py-1 rounded-full bg-black/75 text-[#ffd500] text-[10px] sm:text-[11px] font-extrabold border border-[#ffd500]/50 whitespace-nowrap">
                 {isMobile ? 'Tap board or track to launch' : 'Click or press Space to launch'}
               </div>
             )}
 
             {hud.gameOver && (
-              <div className="absolute inset-0 bg-[#07264d]/82 backdrop-blur-[1px] flex flex-col items-center justify-center gap-2 p-4">
-                <div className="text-lg sm:text-xl font-extrabold text-white">Game Over!</div>
+              <div className="absolute inset-0 bg-[#07264d]/82 backdrop-blur-[1px] flex flex-col items-center justify-center gap-2 p-3">
+                <div className="text-base sm:text-xl font-extrabold text-white">Game Over!</div>
                 <div className="text-xs sm:text-sm font-bold text-[#ffd500]">
                   Final Score: {hud.score}
                 </div>
@@ -339,7 +345,7 @@ export function BrickBreakerGame({ highScores = [], isMobile = false, onSubmitSc
                     e.stopPropagation();
                     restartGame();
                   }}
-                  className="pix-btn px-4 py-2 rounded-full bg-[#ffd500] hover:bg-[#ffdf38] text-[#111111] text-xs font-extrabold flex items-center gap-1.5 cursor-pointer"
+                  className="pix-btn px-4 py-1.5 sm:py-2 rounded-full bg-[#ffd500] hover:bg-[#ffdf38] text-[#111111] text-xs font-extrabold flex items-center gap-1.5 cursor-pointer"
                 >
                   <RotateCcw className="w-3.5 h-3.5" />
                   <span>Play Again</span>
@@ -351,7 +357,7 @@ export function BrickBreakerGame({ highScores = [], isMobile = false, onSubmitSc
 
         {isMobile ? (
           <div
-            style={{ touchAction: 'none' }}
+            style={{ width: fit.size.width, touchAction: 'none' }}
             onPointerDown={(e) => {
               e.preventDefault();
               e.stopPropagation();
@@ -365,13 +371,13 @@ export function BrickBreakerGame({ highScores = [], isMobile = false, onSubmitSc
                 movePaddleFromElement(e.currentTarget, e.clientX);
               }
             }}
-            className="w-full h-8 rounded-xl bg-[#16122b] border-2 border-[#111111] flex items-center justify-center gap-2 text-[10px] font-extrabold text-[#26d2f5] select-none touch-none-strict"
+            className="shrink-0 h-8 rounded-xl bg-[#16122b] border-2 border-[#111111] flex items-center justify-center gap-1.5 text-[10px] font-extrabold text-[#26d2f5] select-none touch-none-strict"
           >
             <MoveHorizontal className="w-3.5 h-3.5" />
-            <span>{hud.launched ? 'Slide Thumb Here to Move Paddle' : 'Tap to Launch · Slide to Move'}</span>
+            <span>{hud.launched ? 'Slide Thumb to Move Paddle' : 'Tap to Launch · Slide to Move'}</span>
           </div>
         ) : (
-          <div className="text-[11px] font-bold text-[#555555] text-center">
+          <div className="shrink-0 text-[11px] font-bold text-[#555555] text-center">
             Move mouse or A/D / Arrows to steer paddle · Space to launch
           </div>
         )}
@@ -379,8 +385,8 @@ export function BrickBreakerGame({ highScores = [], isMobile = false, onSubmitSc
 
       {/* Session Top-5 Highscores */}
       <div
-        className={`rounded-2xl bg-[#f4f9ff] border-2 border-[#111111] p-2.5 flex flex-col gap-1.5 min-w-0 overflow-y-auto ${
-          isMobile ? 'flex-1 h-full' : 'w-full sm:w-56 shrink-0'
+        className={`rounded-2xl bg-[#f4f9ff] border-2 border-[#111111] p-2.5 flex flex-col gap-1.5 min-w-0 min-h-0 overflow-y-auto pix-scroll ${
+          isMobile ? 'w-[34%] min-w-[140px] max-w-[205px] h-full' : 'w-full sm:w-56 shrink-0 max-h-full'
         }`}
       >
         <div className="flex items-center gap-1.5 text-[11px] sm:text-xs font-extrabold uppercase tracking-wider text-[#0662d1]">

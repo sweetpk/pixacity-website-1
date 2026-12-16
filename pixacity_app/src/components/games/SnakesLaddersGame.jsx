@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Crown, Dices, Play, RotateCcw, Users } from 'lucide-react';
+import { useBoxFit } from '../../hooks/useBoxFit.js';
 
 const BOARD_SIZE = 600;
 const MARGIN = 18;
@@ -321,6 +322,7 @@ export function SnakesLaddersGame({
 }) {
   const canvasRef = useRef(null);
   const bgCanvasRef = useRef(null);
+  const boardFit = useBoxFit(1, 540, 540);
 
   const isAuthority = players[0] === localPeerId;
   const isSpectator = playerSlot < 0;
@@ -872,93 +874,99 @@ export function SnakesLaddersGame({
   return (
     <div
       className={`w-full h-full min-h-0 flex items-center justify-center overflow-hidden ${
-        isMobile ? 'flex-row gap-2.5' : 'flex-col sm:flex-row gap-4'
+        isMobile ? 'flex-row gap-2' : 'flex-col sm:flex-row gap-4'
       }`}
     >
-      {/* Left: Square 10x10 Snakes & Ladders Board */}
-      <div className="relative flex items-center justify-center shrink-0 min-h-0">
-        <canvas
-          ref={canvasRef}
-          width={BOARD_SIZE}
-          height={BOARD_SIZE}
-          className={`${
-            isMobile
-              ? 'h-[calc(100svh-66px)] w-auto max-w-[52vw]'
-              : 'w-[min(86vw,54vh)] sm:w-[min(54vw,72vh)] max-w-[530px]'
-          } aspect-square rounded-2xl border-[3px] border-[#111111] shadow-[4px_4px_0_#111111] bg-[#5c341f]`}
-        />
+      {/* Left: Exact Pixel-Fitted 10x10 Snakes & Ladders Board */}
+      <div
+        ref={boardFit.containerRef}
+        className="flex-1 min-w-0 h-full min-h-0 flex items-center justify-center overflow-hidden"
+      >
+        <div
+          style={{ width: boardFit.size.width, height: boardFit.size.height }}
+          className="relative shrink-0"
+        >
+          <canvas
+            ref={canvasRef}
+            width={BOARD_SIZE}
+            height={BOARD_SIZE}
+            className="w-full h-full block rounded-2xl border-[3px] border-[#111111] shadow-[4px_4px_0_#111111] bg-[#5c341f]"
+          />
 
-        {tableStatus !== 'playing' && (
-          <div className="pointer-events-none absolute top-2.5 left-1/2 -translate-x-1/2 rounded-full bg-[#111111]/85 border border-white/20 px-3 py-1 text-[10px] sm:text-[11px] font-extrabold text-[#ffd500] whitespace-nowrap">
-            Table Lobby · {players.length}/{maxPlayers} Seated
-          </div>
-        )}
-
-        {/* Winner Overlay */}
-        {tableStatus === 'playing' && winnerEntry && (
-          <div className="absolute inset-0 rounded-2xl bg-[#07264d]/75 backdrop-blur-[2px] flex items-center justify-center p-3">
-            <div
-              className={`w-full max-w-xs pix-card rounded-2xl flex flex-col items-center text-center ${
-                isMobile ? 'p-3 gap-2' : 'p-4 gap-3'
-              }`}
-            >
-              <div
-                className={`${
-                  isMobile ? 'w-9 h-9 rounded-xl' : 'w-12 h-12 rounded-2xl'
-                } bg-[#ffd500] border-2 border-[#111111] flex items-center justify-center`}
-              >
-                <Crown className={isMobile ? 'w-5 h-5 text-[#111111]' : 'w-6 h-6 text-[#111111]'} />
-              </div>
-              <div>
-                <div className={`${isMobile ? 'text-sm' : 'text-lg'} font-extrabold text-[#111111]`}>
-                  {winnerEntry.peerId === localPeerId ? 'You Won!' : `${winnerEntry.name} Wins!`}
-                </div>
-                <div className="text-[11px] font-bold text-[#0662d1]">
-                  Reached tile 100 · Snakes &amp; Ladders
-                </div>
-              </div>
-
-              {isAuthority ? (
-                <div className="w-full flex flex-col gap-1.5">
-                  <button
-                    type="button"
-                    onClick={handlePlayAgain}
-                    className="pix-btn w-full py-2 rounded-xl bg-[#ffd500] hover:bg-[#ffdf38] text-[#111111] text-xs font-extrabold flex items-center justify-center gap-1.5 cursor-pointer"
-                  >
-                    <RotateCcw className="w-3.5 h-3.5" />
-                    <span>Play Again</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => onResetTable?.()}
-                    className="pix-btn w-full py-1.5 rounded-xl bg-white hover:bg-[#eaf5ff] text-[#111111] text-xs font-extrabold cursor-pointer"
-                  >
-                    Reopen Lobby
-                  </button>
-                </div>
-              ) : (
-                <p className="text-[11px] font-bold text-[#64748b]">
-                  Waiting for {getName(players[0])}…
-                </p>
-              )}
+          {tableStatus !== 'playing' && (
+            <div className="pointer-events-none absolute top-2 left-1/2 -translate-x-1/2 rounded-full bg-[#111111]/85 border border-white/20 px-2.5 py-0.5 text-[10px] sm:text-[11px] font-extrabold text-[#ffd500] whitespace-nowrap">
+              Table Lobby · {players.length}/{maxPlayers}
             </div>
-          </div>
-        )}
+          )}
+
+          {/* Winner Overlay */}
+          {tableStatus === 'playing' && winnerEntry && (
+            <div className="absolute inset-0 rounded-2xl bg-[#07264d]/75 backdrop-blur-[2px] flex items-center justify-center p-2.5">
+              <div
+                className={`w-full max-w-xs pix-card rounded-2xl flex flex-col items-center text-center ${
+                  isMobile ? 'p-2.5 gap-1.5' : 'p-4 gap-3'
+                }`}
+              >
+                <div
+                  className={`${
+                    isMobile ? 'w-8 h-8 rounded-lg' : 'w-12 h-12 rounded-2xl'
+                  } bg-[#ffd500] border-2 border-[#111111] flex items-center justify-center`}
+                >
+                  <Crown className={isMobile ? 'w-4 h-4 text-[#111111]' : 'w-6 h-6 text-[#111111]'} />
+                </div>
+                <div>
+                  <div className={`${isMobile ? 'text-xs' : 'text-lg'} font-extrabold text-[#111111]`}>
+                    {winnerEntry.peerId === localPeerId ? 'You Won!' : `${winnerEntry.name} Wins!`}
+                  </div>
+                  <div className="text-[10px] sm:text-xs font-bold text-[#0662d1]">
+                    Reached tile 100 · Snakes &amp; Ladders
+                  </div>
+                </div>
+
+                {isAuthority ? (
+                  <div className="w-full flex flex-col gap-1.5">
+                    <button
+                      type="button"
+                      onClick={handlePlayAgain}
+                      className="pix-btn w-full py-1.5 sm:py-2 rounded-xl bg-[#ffd500] hover:bg-[#ffdf38] text-[#111111] text-[11px] sm:text-xs font-extrabold flex items-center justify-center gap-1.5 cursor-pointer"
+                    >
+                      <RotateCcw className="w-3.5 h-3.5" />
+                      <span>Play Again</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onResetTable?.()}
+                      className="pix-btn w-full py-1 sm:py-1.5 rounded-xl bg-white hover:bg-[#eaf5ff] text-[#111111] text-[11px] sm:text-xs font-extrabold cursor-pointer"
+                    >
+                      Reopen Lobby
+                    </button>
+                  </div>
+                ) : (
+                  <p className="text-[10px] sm:text-[11px] font-bold text-[#64748b]">
+                    Waiting for {getName(players[0])}…
+                  </p>
+                )}
+              </div>
+            </div>
+          )}
+        </div>
       </div>
 
       {/* Right: Pre-Game Lobby OR Turn Controls, Dice, Roster & Feed */}
       <div
-        className={`flex flex-col gap-2 min-w-0 min-h-0 overflow-y-auto ${
-          isMobile ? 'flex-1 h-full pr-0.5' : 'w-full sm:w-80 shrink-0 max-h-full'
+        className={`min-h-0 flex flex-col overflow-y-auto pix-scroll ${
+          isMobile
+            ? 'w-[45%] min-w-[195px] max-w-[310px] h-full justify-between gap-1.5 pr-0.5'
+            : 'w-full sm:w-80 shrink-0 h-full justify-center gap-2.5'
         }`}
       >
         {tableStatus !== 'playing' ? (
-          <div className="rounded-2xl border-2 border-[#111111] bg-[#f8fafc] p-3 flex flex-col gap-2.5">
+          <div className="rounded-2xl border-2 border-[#111111] bg-[#f8fafc] p-2.5 sm:p-3 flex flex-col gap-2">
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-1.5">
                 <Users className="w-4 h-4 text-[#0662d1]" />
                 <span className="text-xs sm:text-sm font-extrabold text-[#111111]">
-                  Snakes &amp; Ladders Lobby
+                  Snakes &amp; Ladders
                 </span>
               </div>
               <span className="rounded-full bg-[#e0f2fe] border border-[#0284c7]/40 px-2 py-0.5 text-[10px] font-extrabold text-[#0369a1]">
@@ -997,41 +1005,41 @@ export function SnakesLaddersGame({
             </div>
 
             {players.length < minPlayers ? (
-              <div className="rounded-xl bg-[#eff6ff] border border-[#bfdbfe] px-2.5 py-2 text-[11px] font-bold text-[#1d4ed8] text-center">
-                Need at least {minPlayers} players to start ({players.length}/{minPlayers})
+              <div className="rounded-xl bg-[#eff6ff] border border-[#bfdbfe] px-2.5 py-1.5 text-[11px] font-bold text-[#1d4ed8] text-center">
+                Need at least {minPlayers} players ({players.length}/{minPlayers})
               </div>
             ) : isAuthority ? (
               <button
                 type="button"
                 onClick={() => onStartMatch?.()}
-                className="pix-btn w-full py-2.5 rounded-xl bg-[#ffd500] hover:bg-[#ffdf38] text-[#111111] text-xs sm:text-sm font-extrabold flex items-center justify-center gap-1.5 cursor-pointer"
+                className="pix-btn w-full py-2 sm:py-2.5 rounded-xl bg-[#ffd500] hover:bg-[#ffdf38] text-[#111111] text-xs sm:text-sm font-extrabold flex items-center justify-center gap-1.5 cursor-pointer"
               >
                 <Play className="w-4 h-4" />
                 <span>Start Match ({players.length}P)</span>
               </button>
             ) : (
-              <div className="rounded-xl bg-[#eff6ff] border border-[#bfdbfe] px-2.5 py-2 text-[11px] font-bold text-[#1d4ed8] text-center">
+              <div className="rounded-xl bg-[#eff6ff] border border-[#bfdbfe] px-2.5 py-1.5 text-[11px] font-bold text-[#1d4ed8] text-center">
                 Waiting for {getName(players[0])} to start…
               </div>
             )}
 
             <div className="text-[10px] font-semibold text-[#64748b] leading-snug">
-              Locks once started so no one can join mid-game.
+              Table locks once started (latecomers can watch).
             </div>
           </div>
         ) : (
           <>
             {/* Dice + Roll Action */}
             <div
-              className={`rounded-2xl border-2 border-[#111111] ${
+              className={`rounded-xl sm:rounded-2xl border-2 border-[#111111] ${
                 isMyTurn ? 'bg-[#fef9c3]' : 'bg-[#f8fafc]'
-              } ${isMobile ? 'p-2.5' : 'p-3'} flex items-center justify-between gap-2.5`}
+              } ${isMobile ? 'p-2' : 'p-3'} flex items-center justify-between gap-2`}
             >
-              <div className="flex items-center gap-2.5 min-w-0">
+              <div className="flex items-center gap-2 min-w-0">
                 <DiceFace value={displayDice} rolling={isAnimating} compact={isMobile} />
                 <div className="min-w-0">
-                  <div className="text-[10px] font-extrabold uppercase tracking-wider text-[#64748b]">
-                    {winnerEntry ? 'Match Over' : isMyTurn ? 'Your Turn' : 'Current Turn'}
+                  <div className="text-[9px] sm:text-[10px] font-extrabold uppercase tracking-wider text-[#64748b]">
+                    {winnerEntry ? 'Match Over' : isMyTurn ? 'Your Turn' : 'Turn'}
                   </div>
                   <div className="text-xs sm:text-sm font-extrabold text-[#111111] truncate">
                     {winnerEntry
@@ -1041,7 +1049,7 @@ export function SnakesLaddersGame({
                         : activePlayer?.name || 'Player'}
                   </div>
                   {matchState?.consecutiveSixes > 0 && !winnerEntry && (
-                    <div className="text-[10px] font-extrabold text-[#ff6b1a]">
+                    <div className="text-[9px] sm:text-[10px] font-extrabold text-[#ff6b1a]">
                       6 streak: {matchState.consecutiveSixes}/3
                     </div>
                   )}
@@ -1065,8 +1073,14 @@ export function SnakesLaddersGame({
               </button>
             </div>
 
-            {/* Player Progress List */}
-            <div className="rounded-2xl border-2 border-[#111111] bg-white p-2 flex flex-col gap-1.5">
+            {/* Player Progress List (2x2 on mobile 3-4P so all players stay visible) */}
+            <div
+              className={`rounded-xl sm:rounded-2xl border-2 border-[#111111] bg-white p-1.5 sm:p-2 ${
+                isMobile && (matchState?.roster?.length || 0) > 2
+                  ? 'grid grid-cols-2 gap-1'
+                  : 'flex flex-col gap-1'
+              }`}
+            >
               {(matchState?.roster || []).map((p) => {
                 const theme = PLAYER_COLORS[p.colorIdx % PLAYER_COLORS.length];
                 const isActive =
@@ -1074,26 +1088,26 @@ export function SnakesLaddersGame({
                 return (
                   <div
                     key={p.peerId}
-                    className={`rounded-xl px-2 py-1.5 flex flex-col gap-1 border-2 ${
+                    className={`rounded-lg sm:rounded-xl px-1.5 sm:px-2 py-1 sm:py-1.5 flex flex-col gap-1 border-2 ${
                       isActive
                         ? 'border-[#111111] bg-[#fef9c3]'
                         : 'border-transparent bg-[#f8fafc]'
                     } ${p.left ? 'opacity-45' : ''}`}
                   >
-                    <div className="flex items-center justify-between gap-2">
-                      <div className="flex items-center gap-1.5 min-w-0">
+                    <div className="flex items-center justify-between gap-1">
+                      <div className="flex items-center gap-1 min-w-0">
                         <span
                           style={{ backgroundColor: theme.fill }}
-                          className="w-3 h-3 rounded-full border border-[#111111] shrink-0"
+                          className="w-2.5 h-2.5 rounded-full border border-[#111111] shrink-0"
                         />
-                        <span className="text-[11px] sm:text-xs font-extrabold text-[#111111] truncate">
+                        <span className="text-[10px] sm:text-xs font-extrabold text-[#111111] truncate">
                           {p.name}
                           {p.peerId === localPeerId ? ' (You)' : ''}
                           {p.left ? ' · Left' : ''}
                         </span>
                       </div>
-                      <span className="text-[11px] font-extrabold tabular-nums text-[#0662d1] shrink-0">
-                        {p.pos}/100
+                      <span className="text-[10px] sm:text-[11px] font-extrabold tabular-nums text-[#0662d1] shrink-0">
+                        {p.pos}
                       </span>
                     </div>
                     <div className="w-full h-1.5 rounded-full bg-[#e2e8f0] overflow-hidden">
@@ -1112,8 +1126,8 @@ export function SnakesLaddersGame({
 
             {/* Last Move Highlight + Recent Feed */}
             {matchState?.log?.length > 0 && (
-              <div className={`rounded-2xl border-2 px-2.5 py-2 flex flex-col gap-1 ${feedTone}`}>
-                <div className="text-[11px] font-extrabold leading-snug">
+              <div className={`rounded-xl sm:rounded-2xl border-2 px-2.5 py-1.5 sm:py-2 flex flex-col gap-0.5 ${feedTone}`}>
+                <div className="text-[10px] sm:text-[11px] font-extrabold leading-snug line-clamp-2">
                   {matchState.log[0]}
                 </div>
                 {!isMobile && matchState.log.slice(1, 4).map((line, i) => (

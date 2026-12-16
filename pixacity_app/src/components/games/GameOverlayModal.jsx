@@ -160,8 +160,18 @@ export function GameOverlayModal({
 
   return (
     <div
-      className={`fixed inset-0 z-40 flex items-center justify-center bg-[#07264d]/82 safe-px safe-pt safe-pb touch-none-strict ${
-        isMobile ? 'p-1' : 'p-2 sm:p-4'
+      style={
+        isMobile
+          ? {
+              paddingTop: 'max(4px, env(safe-area-inset-top, 0px))',
+              paddingBottom: 'max(4px, env(safe-area-inset-bottom, 0px))',
+              paddingLeft: 'max(6px, env(safe-area-inset-left, 0px))',
+              paddingRight: 'max(6px, env(safe-area-inset-right, 0px))',
+            }
+          : undefined
+      }
+      className={`fixed inset-0 z-40 flex items-center justify-center bg-[#07264d]/82 touch-none-strict ${
+        isMobile ? '' : 'p-3 sm:p-4 safe-px safe-pt safe-pb'
       }`}
       onPointerDown={(e) => e.stopPropagation()}
     >
@@ -171,32 +181,36 @@ export function GameOverlayModal({
         aria-label={station.label}
         className={`pix-card flex flex-col overflow-hidden ${
           isMobile
-            ? 'w-full h-full max-w-none max-h-none rounded-2xl p-2 gap-1.5'
-            : 'w-full max-w-5xl max-h-[94svh] rounded-3xl p-3 sm:p-4 gap-2.5'
+            ? 'w-full h-full max-w-none max-h-none rounded-xl p-1.5 gap-1'
+            : 'w-full max-w-5xl h-[min(92svh,700px)] rounded-3xl p-3.5 sm:p-4 gap-2.5'
         }`}
       >
         {/* Top Game Header */}
-        <div className="shrink-0 flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2 min-w-0">
+        <div
+          className={`shrink-0 flex items-center justify-between gap-2 ${
+            isMobile ? 'h-7' : ''
+          }`}
+        >
+          <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
             <span
               className={`${
-                isMobile ? 'w-7 h-7 rounded-lg' : 'w-8 h-8 rounded-xl'
+                isMobile ? 'w-6 h-6 rounded-md' : 'w-8 h-8 rounded-xl'
               } bg-[#ffd500] border-2 border-[#111111] flex items-center justify-center shrink-0`}
             >
               {station.mode === 'singleplayer' ? (
-                <Trophy className="w-4 h-4 text-[#111111]" />
+                <Trophy className={isMobile ? 'w-3.5 h-3.5 text-[#111111]' : 'w-4 h-4 text-[#111111]'} />
               ) : role === 'spectator' ? (
-                <Eye className="w-4 h-4 text-[#0662d1]" />
+                <Eye className={isMobile ? 'w-3.5 h-3.5 text-[#0662d1]' : 'w-4 h-4 text-[#0662d1]'} />
               ) : (
-                <Gamepad2 className="w-4 h-4 text-[#111111]" />
+                <Gamepad2 className={isMobile ? 'w-3.5 h-3.5 text-[#111111]' : 'w-4 h-4 text-[#111111]'} />
               )}
             </span>
-            <div className="flex items-center gap-2 min-w-0 flex-wrap">
+            <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
               <div className="text-xs sm:text-sm font-extrabold text-[#111111] truncate">
                 {station.label}
               </div>
               <span
-                className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] sm:text-[11px] font-extrabold truncate max-w-full ${badgeTone}`}
+                className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] sm:text-[11px] font-extrabold truncate max-w-[190px] sm:max-w-xs ${badgeTone}`}
               >
                 {liveDot && (
                   <span className="w-1.5 h-1.5 rounded-full bg-current animate-pulse shrink-0" />
@@ -224,7 +238,7 @@ export function GameOverlayModal({
                 onToggleMic();
               }}
               className={`pix-btn ${
-                isMobile ? 'h-7 px-2' : 'h-8 px-2.5'
+                isMobile ? 'h-6 px-2' : 'h-8 px-2.5'
               } rounded-full text-[11px] font-extrabold flex items-center gap-1 touch-none-strict cursor-pointer ${
                 micEnabled && !roomState.localMutedByHost
                   ? 'bg-[#bae6fd] text-[#111111]'
@@ -258,7 +272,7 @@ export function GameOverlayModal({
                 onClose();
               }}
               className={`pix-btn ${
-                isMobile ? 'h-7 px-2.5' : 'h-8 px-3'
+                isMobile ? 'h-6 px-2' : 'h-8 px-3'
               } rounded-full bg-[#fee2e2] hover:bg-[#fecaca] text-[#b91c1c] text-[11px] font-extrabold flex items-center gap-1 touch-none-strict cursor-pointer`}
             >
               <X className="w-3.5 h-3.5" />
@@ -268,7 +282,7 @@ export function GameOverlayModal({
         </div>
 
         {/* Game Body */}
-        <div className="flex-1 min-h-0 flex flex-col items-center justify-center overflow-hidden">
+        <div className="flex-1 min-h-0 w-full flex items-center justify-center overflow-hidden">
           {renderGame()}
         </div>
       </div>
