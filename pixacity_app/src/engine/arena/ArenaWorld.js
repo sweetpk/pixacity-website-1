@@ -2,33 +2,52 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import {
+  ARENA_BOUNDS,
   ARENA_PICKUP_PADS,
   ARENA_PLAYER_RADIUS,
   ARENA_SPAWN_POINTS,
   ARENA_WAYPOINTS,
-  getArenaSurfaceHeight,
-  resolveArenaCollisions,
 } from './arenaConfig.js';
 
-const SKIP_RAYCAST_PREFIXES = ['Sky', 'Cloud', 'Foliage', 'Canopy', 'Leaf', 'Leaves'];
+let _cachedArenaGlbBuffer = null;
+let _cachedCollisionGrid = null;
 
-function shouldSkipRaycastMesh(name) {
+function shouldSkipCollisionMesh(name) {
   if (!name) return false;
   if (
+    name.includes('Sky') ||
+    name.includes('Cloud') ||
+    name.includes('Foliage') ||
+    name.includes('_Leaf_') ||
+    name.includes('Leaf') ||
+    name.includes('Leaves') ||
+    name.includes('_Bloom_') ||
+    name.startsWith('BuntingCable_') ||
+    name.startsWith('BuntingFlag_') ||
+    name.startsWith('BuntingBulb_') ||
+    name.includes('Bunting') ||
+    name.includes('Banner') ||
+    (name.startsWith('Canopy_') && !name.includes('_Post')) ||
+    name.includes('_Tie_') ||
+    (name.includes('Tree_') && name.includes('Canopy')) ||
+    name.startsWith('Chowk_PlanterBush') ||
+    name.startsWith('Chowk_PlanterBloom') ||
+    name.startsWith('ChaiTapri_Lantern') ||
+    name.startsWith('ChaiTapri_Jar_') ||
+    name.startsWith('ChaiTapri_Kulhad') ||
+    name.startsWith('Auto_HeadlightGlow') ||
+    name.startsWith('Auto_Tail') ||
+    name.startsWith('Auto_FrontBlinker') ||
     name.includes('WindscreenGlass') ||
     name.includes('RearWindowGlass') ||
-    name.startsWith('ChaiTapri_Jar_') ||
+    name.startsWith('Auto_Wiper') ||
+    name.startsWith('Auto_Mirror') ||
     name.includes('Bulb') ||
-    name.includes('HeadlightGlow') ||
     name.includes('LanternGlow') ||
-    name.includes('TailRed') ||
-    name.includes('Banner') ||
-    name.includes('Bunting')
+    name.startsWith('Center_Objective') ||
+    name.startsWith('Spawn_')
   ) {
     return true;
-  }
-  for (let i = 0; i < SKIP_RAYCAST_PREFIXES.length; i += 1) {
-    if (name.includes(SKIP_RAYCAST_PREFIXES[i])) return true;
   }
   return false;
 }
@@ -40,18 +59,19 @@ function shouldSkipRaycastMesh(name) {
  * and manages Health & Supply pickups + multi-level spawn/waypoint graphs.
  */
 export class ArenaWorld {
-  constructor(scene, quality = 'high', isMobile = false) {
+  constructor(scene, quality = 'high', isMobile = false, renderer = null) {
     this.scene = scene;
     this.quality = quality;
     this.isMobile = Boolean(isMobile);
+    this.renderer = renderer;
     this.disposed = false;
 
     this.root = null;
     this.skyDome = null;
+    this._envRT = null;
     this.sunLight = null;
     this.hemiLight = null;
     this.bounceLight = null;
-    this.pointLights = [];
     this.drawCallsCount = 0;
 
     this.spawns = ARENA_SPAWN_POINTS.map((s) => ({
@@ -73,11 +93,11 @@ export class ArenaWorld {
     this._pickupDummy = new THREE.Object3D();
     this.scene.add(this._pickupGroup);
 
-    // 2D spatial hash grid for fast DDA raycast & sphere collision ([-20, 20] in 2m cells)
-    this.cellSize = 2.0;
-    this.gridMin = -20.0;
-    this.gridDim = 20;
-    this.grid = Array.from({ length: this.gridDim * this.gridDim }, () => []);
+    // 2D spatial hash grid for fast DDA raycast, 3D capsule collision & sphere push-out ([-18, 18] in 1.5m cells)
+    this.cellSize = 1.5;
+    this.gridMin = -18.0;
+    this.gridDim = 24;
+    this.grid = [];
     this.triCount = 0;
     this._triAx = null;
     this._triAy = null;
@@ -97,8 +117,12 @@ export class ArenaWorld {
     this._triNx = null;
     this._triNy = null;
     this._triNz = null;
+    this._triMinX = null;
+    this._triMaxX = null;
     this._triMinY = null;
     this._triMaxY = null;
+    this._triMinZ = null;
+    this._triMaxZ = null;
     this._triStamp = null;
     this._stampId = 0;
     this._candBuf = [];
@@ -107,34 +131,96 @@ export class ArenaWorld {
     this._closest = new THREE.Vector3();
     this._sphereCenter = new THREE.Vector3();
     this._h = new THREE.Vector3();
-    this._s = new THREE.Vector3();
-    this._q = new THREE.Vector3();
+    this._yOffsets = [0, 0, 0];
+    this._hsl = { h: 0, s: 0, l: 0 };
+    this._camOrigin = new THREE.Vector3();
+    this._camHit = { distance: 0, point: new THREE.Vector3(), normal: new THREE.Vector3() };
+    this._camDistRes = { centerDist: 2.15, whiskerDist: 2.15 };
     this._moveRes = { grounded: false };
     this._elapsed = 0;
   }
 
   async load() {
     const loader = new GLTFLoader();
-    const gltf = await loader.loadAsync('./models/arena_shooter_space.glb');
+    if (!_cachedArenaGlbBuffer) {
+      const res = await fetch('./models/arena_shooter_space.glb');
+      if (!res.ok) throw new Error(`Failed to fetch arena GLB (${res.status})`);
+      _cachedArenaGlbBuffer = await res.arrayBuffer();
+    }
+    const gltf = await loader.parseAsync(_cachedArenaGlbBuffer.slice(0), './models/');
     if (this.disposed) return;
 
     this._setupSkyAndLighting();
+    this._setupEnvironmentIBL();
     this._buildMergedEnvironment(gltf.scene);
     this._buildPickups();
   }
 
-  _setupSkyAndLighting() {
-    // Warm sunlit Indian afternoon PBR atmosphere (no cel-shading)
-    this.scene.background = new THREE.Color(0xffe7a3);
-    this.scene.fog = new THREE.FogExp2(0xffe7a3, 0.0020);
+  _setupEnvironmentIBL() {
+    if (!this.renderer || this.quality === 'low') return;
+    const pmrem = new THREE.PMREMGenerator(this.renderer);
+    pmrem.compileEquirectangularShader?.();
 
-    const skyGeo = new THREE.SphereGeometry(115, 16, 12);
+    const envScene = new THREE.Scene();
+    const envGeo = new THREE.SphereGeometry(12, 16, 10);
+    const envMat = new THREE.ShaderMaterial({
+      side: THREE.BackSide,
+      uniforms: {
+        sunDir: { value: new THREE.Vector3(-0.48, 0.62, 0.46).normalize() },
+      },
+      vertexShader: `
+        varying vec3 vDir;
+        void main() {
+          vDir = normalize(position);
+          gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+        }
+      `,
+      fragmentShader: `
+        varying vec3 vDir;
+        uniform vec3 sunDir;
+        void main() {
+          float h = clamp(vDir.y, -1.0, 1.0);
+          vec3 cGround  = vec3(0.88, 0.60, 0.30);
+          vec3 cHorizon = vec3(1.00, 0.86, 0.54);
+          vec3 cMidSky  = vec3(0.56, 0.80, 0.96);
+          vec3 cZenith  = vec3(0.24, 0.58, 0.90);
+
+          vec3 col = mix(cGround, cHorizon, smoothstep(-0.25, 0.04, h));
+          col = mix(col, cMidSky, smoothstep(0.04, 0.38, h));
+          col = mix(col, cZenith, smoothstep(0.38, 0.85, h));
+
+          float sunAmt = max(dot(normalize(vDir), sunDir), 0.0);
+          col += vec3(1.0, 0.88, 0.58) * pow(sunAmt, 14.0) * 0.68;
+          gl_FragColor = vec4(col, 1.0);
+        }
+      `,
+    });
+    const envMesh = new THREE.Mesh(envGeo, envMat);
+    envScene.add(envMesh);
+
+    this._envRT = pmrem.fromScene(envScene, 0.04);
+    this.scene.environment = this._envRT.texture;
+    if ('environmentIntensity' in this.scene) {
+      this.scene.environmentIntensity = this.quality === 'high' ? 0.55 : 0.42;
+    }
+
+    envGeo.dispose();
+    envMat.dispose();
+    pmrem.dispose();
+  }
+
+  _setupSkyAndLighting() {
+    // Vibrant golden sunlit Indian Chowk courtyard PBR atmosphere (zero cel-shading, zero daytime bulbs/point lights)
+    this.scene.background = new THREE.Color(0xc2e2ff);
+    this.scene.fog = new THREE.FogExp2(0xffe09c, 0.00155);
+
+    const skyGeo = new THREE.SphereGeometry(115, 18, 12);
     const skyMat = new THREE.ShaderMaterial({
       side: THREE.BackSide,
       depthWrite: false,
       fog: false,
       uniforms: {
-        sunDir: { value: new THREE.Vector3(-0.48, 0.60, 0.48).normalize() },
+        sunDir: { value: new THREE.Vector3(-0.48, 0.62, 0.46).normalize() },
       },
       vertexShader: `
         varying vec3 vWorldDir;
@@ -149,21 +235,21 @@ export class ArenaWorld {
         uniform vec3 sunDir;
         void main() {
           float h = clamp(vWorldDir.y, -0.2, 1.0);
-          vec3 cBelow   = vec3(0.950, 0.800, 0.480);
-          vec3 cHorizon = vec3(1.000, 0.920, 0.640);
-          vec3 cLowSky  = vec3(1.000, 0.890, 0.660);
-          vec3 cMidSky  = vec3(0.760, 0.880, 0.940);
-          vec3 cZenith  = vec3(0.420, 0.720, 0.940);
+          vec3 cBelow   = vec3(0.950, 0.770, 0.460);
+          vec3 cHorizon = vec3(1.000, 0.870, 0.560);
+          vec3 cLowSky  = vec3(0.920, 0.890, 0.740);
+          vec3 cMidSky  = vec3(0.540, 0.780, 0.960);
+          vec3 cZenith  = vec3(0.240, 0.580, 0.900);
 
           float sunAmt = max(dot(normalize(vWorldDir), sunDir), 0.0001);
 
           vec3 col = mix(cBelow, cHorizon, smoothstep(-0.15, 0.02, h));
           col = mix(col, cLowSky, smoothstep(0.02, 0.14, h));
-          col = mix(col, cMidSky, smoothstep(0.14, 0.34, h));
-          col = mix(col, cZenith, smoothstep(0.34, 0.68, h));
-          col += vec3(1.0, 0.90, 0.50) * pow(sunAmt, 5.0) * 0.24;
-          col += vec3(1.0, 0.93, 0.60) * pow(sunAmt, 24.0) * 0.42;
-          col += vec3(1.0, 0.97, 0.82) * smoothstep(0.995, 0.9992, sunAmt) * 0.75;
+          col = mix(col, cMidSky, smoothstep(0.14, 0.36, h));
+          col = mix(col, cZenith, smoothstep(0.36, 0.72, h));
+          col += vec3(1.0, 0.88, 0.50) * pow(sunAmt, 6.0) * 0.25;
+          col += vec3(1.0, 0.92, 0.62) * pow(sunAmt, 26.0) * 0.46;
+          col += vec3(1.0, 0.97, 0.84) * smoothstep(0.995, 0.9992, sunAmt) * 0.78;
           gl_FragColor = vec4(col, 1.0);
           #include <tonemapping_fragment>
           #include <colorspace_fragment>
@@ -176,13 +262,13 @@ export class ArenaWorld {
     this.skyDome.updateMatrix();
     this.scene.add(this.skyDome);
 
-    this.hemiLight = new THREE.HemisphereLight(0xfff0c8, 0x8a5b58, 0.78);
+    this.hemiLight = new THREE.HemisphereLight(0xc8e4ff, 0xe09b52, 1.12);
     this.hemiLight.position.set(0, 14, 0);
     this.hemiLight.matrixAutoUpdate = false;
     this.hemiLight.updateMatrix();
     this.scene.add(this.hemiLight);
 
-    this.sunLight = new THREE.DirectionalLight(0xffe07d, 2.55);
+    this.sunLight = new THREE.DirectionalLight(0xffe3a3, 3.15);
     this.sunLight.position.set(-16.0, 23.0, 15.0);
     this.sunLight.target.position.set(1.5, 0.0, -1.5);
     const useShadows = this.quality !== 'low';
@@ -202,30 +288,11 @@ export class ArenaWorld {
     }
     this.scene.add(this.sunLight, this.sunLight.target);
 
-    this.bounceLight = new THREE.DirectionalLight(0xffdf8c, 0.32);
+    this.bounceLight = new THREE.DirectionalLight(0xffc66e, 0.72);
     this.bounceLight.position.set(14.0, 10.0, -14.0);
     this.bounceLight.matrixAutoUpdate = false;
     this.bounceLight.updateMatrix();
     this.scene.add(this.bounceLight);
-
-    // Practical warm courtyard lights only on desktop high quality (keeps mobile GPU fast)
-    if (!this.isMobile && this.quality === 'high') {
-      const defs = [
-        [0.0, 4.1, 0.0, 0xffe19c, 8.5, 16, 1.45],
-        [-15.65, 2.08, 6.55, 0xffd482, 5.2, 11, 1.55],
-        [-14.0, 2.35, -14.0, 0xffe8b8, 7.2, 14, 1.45],
-        [14.0, 2.35, 14.0, 0xffe8b8, 7.2, 14, 1.45],
-        [15.2, 3.5, -8.1, 0xffe5ae, 6.0, 12, 1.5],
-      ];
-      for (const [x, y, z, color, intensity, distance, decay] of defs) {
-        const p = new THREE.PointLight(color, intensity, distance, decay);
-        p.position.set(x, y, z);
-        p.matrixAutoUpdate = false;
-        p.updateMatrix();
-        this.scene.add(p);
-        this.pointLights.push(p);
-      }
-    }
   }
 
   _mergeStaticParts(items, bakeVertexColors = true) {
@@ -286,14 +353,79 @@ export class ArenaWorld {
     const optimizedRoot = new THREE.Group();
     optimizedRoot.name = 'ArenaOptimizedRoot';
 
-    // 1. Collect flat typed-array triangles for Amanatides-Woo DDA raycast & collision before merging
-    this._collectTrianglesFromScene(rawScene);
+    // 1. Collect or reuse cached flat typed-array triangles for 2D DDA raycast & 3D capsule collision
+    if (_cachedCollisionGrid) {
+      const c = _cachedCollisionGrid;
+      this.cellSize = c.cellSize;
+      this.gridMin = c.gridMin;
+      this.gridDim = c.gridDim;
+      this.grid = c.grid;
+      this.triCount = c.triCount;
+      this._triAx = c.triAx;
+      this._triAy = c.triAy;
+      this._triAz = c.triAz;
+      this._triBx = c.triBx;
+      this._triBy = c.triBy;
+      this._triBz = c.triBz;
+      this._triCx = c.triCx;
+      this._triCy = c.triCy;
+      this._triCz = c.triCz;
+      this._triE1x = c.triE1x;
+      this._triE1y = c.triE1y;
+      this._triE1z = c.triE1z;
+      this._triE2x = c.triE2x;
+      this._triE2y = c.triE2y;
+      this._triE2z = c.triE2z;
+      this._triNx = c.triNx;
+      this._triNy = c.triNy;
+      this._triNz = c.triNz;
+      this._triMinX = c.triMinX;
+      this._triMaxX = c.triMaxX;
+      this._triMinY = c.triMinY;
+      this._triMaxY = c.triMaxY;
+      this._triMinZ = c.triMinZ;
+      this._triMaxZ = c.triMaxZ;
+      this._triStamp = new Int32Array(this.triCount);
+    } else {
+      this._collectTrianglesFromScene(rawScene);
+      _cachedCollisionGrid = {
+        cellSize: this.cellSize,
+        gridMin: this.gridMin,
+        gridDim: this.gridDim,
+        grid: this.grid,
+        triCount: this.triCount,
+        triAx: this._triAx,
+        triAy: this._triAy,
+        triAz: this._triAz,
+        triBx: this._triBx,
+        triBy: this._triBy,
+        triBz: this._triBz,
+        triCx: this._triCx,
+        triCy: this._triCy,
+        triCz: this._triCz,
+        triE1x: this._triE1x,
+        triE1y: this._triE1y,
+        triE1z: this._triE1z,
+        triE2x: this._triE2x,
+        triE2y: this._triE2y,
+        triE2z: this._triE2z,
+        triNx: this._triNx,
+        triNy: this._triNy,
+        triNz: this._triNz,
+        triMinX: this._triMinX,
+        triMaxX: this._triMaxX,
+        triMinY: this._triMinY,
+        triMaxY: this._triMaxY,
+        triMinZ: this._triMinZ,
+        triMaxZ: this._triMaxZ,
+      };
+    }
 
-    // 2. Super-merge static opaque, emissive & glass meshes into minimal PBR draw calls
+    // 2. Super-merge static opaque & glass meshes into minimal shaded PBR draw calls (unlit daytime bulbs)
     const buckets = new Map();
-    const emissiveItems = [];
     const glassItems = [];
     const unmergeable = [];
+    const hsl = this._hsl;
 
     rawScene.traverse((obj) => {
       if (!obj.isMesh || !obj.geometry) return;
@@ -306,14 +438,6 @@ export class ArenaWorld {
         n.includes('RearWindowGlass') ||
         n.startsWith('ChaiTapri_Jar_');
 
-      const emissiveSum = mat.emissive ? mat.emissive.r + mat.emissive.g + mat.emissive.b : 0;
-      const isEmissive =
-        n.includes('Bulb') ||
-        n.includes('HeadlightGlow') ||
-        n.includes('LanternGlow') ||
-        n.includes('TailRed') ||
-        ((mat.emissiveIntensity ?? 1) > 0.45 && emissiveSum > 0.35);
-
       if (isGlass) {
         if (!mat.map && !Array.isArray(obj.material)) {
           glassItems.push({ mesh: obj });
@@ -323,6 +447,10 @@ export class ArenaWorld {
           glassMat.opacity = 0.24;
           glassMat.depthWrite = false;
           glassMat.roughness = 0.08;
+          if (glassMat.emissive) {
+            glassMat.emissive.setHex(0x000000);
+            glassMat.emissiveIntensity = 0;
+          }
           obj.material = glassMat;
           obj.castShadow = false;
           obj.receiveShadow = false;
@@ -331,28 +459,66 @@ export class ArenaWorld {
         return;
       }
 
-      if (isEmissive && !mat.map && !mat.emissiveMap && !Array.isArray(obj.material) && !mat.transparent) {
-        const ei = Math.min(1.35, mat.emissiveIntensity ?? 1);
-        const er = emissiveSum > 0.05 ? mat.emissive.r * ei + (mat.color?.r ?? 0) * 0.25 : mat.color?.r ?? 1;
-        const eg = emissiveSum > 0.05 ? mat.emissive.g * ei + (mat.color?.g ?? 0) * 0.25 : mat.color?.g ?? 0.9;
-        const eb = emissiveSum > 0.05 ? mat.emissive.b * ei + (mat.color?.b ?? 0) * 0.25 : mat.color?.b ?? 0.6;
-        emissiveItems.push({
-          mesh: obj,
-          bakeColor: new THREE.Color(Math.min(1, er), Math.min(1, eg), Math.min(1, eb)),
-        });
-        return;
-      }
-
-      if (isEmissive || mat.map || mat.emissiveMap || Array.isArray(obj.material) || mat.transparent) {
-        obj.castShadow = !isEmissive;
-        obj.receiveShadow = !isEmissive;
+      if (mat.map || mat.emissiveMap || Array.isArray(obj.material) || mat.transparent) {
+        if (!Array.isArray(obj.material) && mat.emissive) {
+          mat.emissive.setHex(0x000000);
+          mat.emissiveIntensity = 0;
+        }
+        const noCast =
+          n.startsWith('Ground_') ||
+          n.includes('Floor') ||
+          n.startsWith('Paving_') ||
+          n.includes('Center_Objective') ||
+          n.includes('Bulb') ||
+          n.includes('Lantern');
+        obj.castShadow = !noCast && this.quality !== 'low';
+        obj.receiveShadow = this.quality !== 'low';
         unmergeable.push(obj);
         return;
       }
 
-      const roughBucket = Math.round((mat.roughness ?? 0.85) * 4) / 4;
-      const metalBucket = Math.round((mat.metalness ?? 0.0) * 4) / 4;
-      const castShadow = !n.startsWith('Ground_') && !n.includes('Floor');
+      // Daytime unlit fixtures (bunting bulbs, lanterns, auto headlights/taillights look like natural daylight glass/plastic)
+      const isBulbOrLantern = n.includes('Bulb') || n.includes('LanternGlow') || n.includes('BuntingBulb');
+      const isHeadlight = n.includes('HeadlightGlow');
+      const isTailLight = n.includes('TailRed');
+
+      let roughVal = Math.min(0.86, mat.roughness ?? 0.82);
+      let metalVal = mat.metalness ?? 0.0;
+      let bakeColor;
+
+      if (isBulbOrLantern) {
+        bakeColor = new THREE.Color(0xf4e8d0);
+        roughVal = 0.35;
+        metalVal = 0.05;
+      } else if (isHeadlight) {
+        bakeColor = new THREE.Color(0xdce7f2);
+        roughVal = 0.18;
+        metalVal = 0.2;
+      } else if (isTailLight) {
+        bakeColor = new THREE.Color(0xa82424);
+        roughVal = 0.25;
+        metalVal = 0.1;
+      } else {
+        bakeColor = mat.color ? mat.color.clone() : new THREE.Color(0xffffff);
+        bakeColor.getHSL(hsl);
+        if (hsl.s > 0.06) {
+          hsl.s = Math.min(1.0, hsl.s * 1.14 + 0.02);
+          hsl.l = Math.min(0.94, hsl.l * 1.04);
+          bakeColor.setHSL(hsl.h, hsl.s, hsl.l);
+        }
+      }
+
+      const roughBucket = Math.round(roughVal * 4) / 4;
+      const metalBucket = Math.round(metalVal * 4) / 4;
+      const castShadow =
+        !isBulbOrLantern &&
+        !isHeadlight &&
+        !isTailLight &&
+        !n.startsWith('Ground_') &&
+        !n.includes('Floor') &&
+        !n.startsWith('Paving_') &&
+        !n.includes('Center_Objective') &&
+        !n.startsWith('Bunting');
       const key = `${roughBucket}_${metalBucket}_${castShadow ? 1 : 0}_${mat.side ?? 0}`;
 
       let bucket = buckets.get(key);
@@ -366,7 +532,6 @@ export class ArenaWorld {
         };
         buckets.set(key, bucket);
       }
-      const bakeColor = mat.color ? mat.color.clone() : new THREE.Color(0xffffff);
       bucket.items.push({ mesh: obj, bakeColor });
     });
 
@@ -389,26 +554,6 @@ export class ArenaWorld {
         for (const { mesh } of bucket.items) {
           mesh.castShadow = bucket.castShadow && this.quality !== 'low';
           mesh.receiveShadow = this.quality !== 'low';
-          optimizedRoot.attach(mesh);
-        }
-      }
-    }
-
-    if (emissiveItems.length > 0) {
-      const mergedEmissive = this._mergeStaticParts(emissiveItems, true);
-      if (mergedEmissive) {
-        const emMat = new THREE.MeshBasicMaterial({ vertexColors: true });
-        const emMesh = new THREE.Mesh(mergedEmissive, emMat);
-        emMesh.name = 'MergedEmissives';
-        emMesh.castShadow = false;
-        emMesh.receiveShadow = false;
-        emMesh.matrixAutoUpdate = false;
-        emMesh.updateMatrix();
-        optimizedRoot.add(emMesh);
-      } else {
-        for (const { mesh } of emissiveItems) {
-          mesh.castShadow = false;
-          mesh.receiveShadow = false;
           optimizedRoot.attach(mesh);
         }
       }
@@ -464,6 +609,8 @@ export class ArenaWorld {
     const edge2 = new THREE.Vector3();
     const nTmp = new THREE.Vector3();
 
+    this.grid = Array.from({ length: this.gridDim * this.gridDim }, () => []);
+
     const ax = [];
     const ay = [];
     const az = [];
@@ -482,12 +629,16 @@ export class ArenaWorld {
     const nx = [];
     const ny = [];
     const nz = [];
+    const minXs = [];
+    const maxXs = [];
     const minYs = [];
     const maxYs = [];
+    const minZs = [];
+    const maxZs = [];
 
     rawScene.traverse((obj) => {
       if (!obj.isMesh || !obj.geometry) return;
-      if (shouldSkipRaycastMesh(obj.name)) return;
+      if (shouldSkipCollisionMesh(obj.name)) return;
 
       const geo = obj.geometry;
       const pos = geo.attributes.position;
@@ -526,8 +677,12 @@ export class ArenaWorld {
         e1x.push(edge1.x); e1y.push(edge1.y); e1z.push(edge1.z);
         e2x.push(edge2.x); e2y.push(edge2.y); e2z.push(edge2.z);
         nx.push(nTmp.x); ny.push(nTmp.y); nz.push(nTmp.z);
+        minXs.push(minX);
+        maxXs.push(maxX);
         minYs.push(minY);
         maxYs.push(maxY);
+        minZs.push(minZ);
+        maxZs.push(maxZ);
 
         const gx0 = Math.max(0, Math.min(this.gridDim - 1, Math.floor((minX - this.gridMin) / this.cellSize)));
         const gx1 = Math.max(0, Math.min(this.gridDim - 1, Math.floor((maxX - this.gridMin) / this.cellSize)));
@@ -562,8 +717,12 @@ export class ArenaWorld {
     this._triNx = new Float32Array(nx);
     this._triNy = new Float32Array(ny);
     this._triNz = new Float32Array(nz);
+    this._triMinX = new Float32Array(minXs);
+    this._triMaxX = new Float32Array(maxXs);
     this._triMinY = new Float32Array(minYs);
     this._triMaxY = new Float32Array(maxYs);
+    this._triMinZ = new Float32Array(minZs);
+    this._triMaxZ = new Float32Array(maxZs);
     for (let c = 0; c < this.grid.length; c += 1) {
       this.grid[c] = new Uint32Array(this.grid[c]);
     }
@@ -769,47 +928,224 @@ export class ArenaWorld {
   }
 
   /**
-   * Moves character capsule smoothly across Chowk ramps, Chhat rooftops, underpasses & props.
+   * Moves character capsule using 3D GLB triangle-mesh collision, sphere-chord wall sliding,
+   * ramp climbing/descent, step-up clamping, and ceiling checks.
    */
   moveCharacter(pos, vel, radius = ARENA_PLAYER_RADIUS, height = 1.76, dt = 0.016, wasGrounded = false) {
-    const startY = pos.y;
-    const prevFloorY = getArenaSurfaceHeight(pos.x, pos.z, startY);
+    const stepHeight = 0.26;
+    const prevY = pos.y;
 
-    pos.x += vel.x * dt;
-    pos.z += vel.z * dt;
-    resolveArenaCollisions(pos, startY, radius, height);
-
-    const nextFloorY = getArenaSurfaceHeight(pos.x, pos.z, startY);
-    pos.y += vel.y * dt;
+    const horizDist = Math.hypot(vel.x * dt, vel.z * dt);
+    const substeps = Math.max(1, Math.min(6, Math.ceil(horizDist / 0.15)));
+    const subDt = dt / substeps;
 
     let grounded = false;
-    if (pos.y <= nextFloorY + 0.025 && vel.y <= 0.1) {
-      pos.y = nextFloorY;
-      vel.y = 0;
-      grounded = true;
-    } else if (wasGrounded && vel.y <= 0 && prevFloorY >= nextFloorY && pos.y - nextFloorY < 0.32) {
-      // Smoothly glue to downward ramps without hopping
-      pos.y = nextFloorY;
-      vel.y = 0;
-      grounded = true;
+    let subGrounded = wasGrounded;
+
+    const lowY = Math.min(stepHeight + radius, Math.max(radius, height - radius));
+    const headY = Math.max(lowY, height - radius);
+    const midY = (lowY + headY) * 0.5;
+    const yOffsets = this._yOffsets;
+    yOffsets[0] = lowY;
+    yOffsets[1] = midY;
+    yOffsets[2] = headY;
+
+    const closest = this._closest;
+    const triAx = this._triAx;
+    const triAy = this._triAy;
+    const triAz = this._triAz;
+    const triBx = this._triBx;
+    const triBy = this._triBy;
+    const triBz = this._triBz;
+    const triCx = this._triCx;
+    const triCy = this._triCy;
+    const triCz = this._triCz;
+    const triNy = this._triNy;
+    const triMinX = this._triMinX;
+    const triMaxX = this._triMaxX;
+    const triMinY = this._triMinY;
+    const triMaxY = this._triMaxY;
+    const triMinZ = this._triMinZ;
+    const triMaxZ = this._triMaxZ;
+    const rSq = radius * radius;
+    const minBoundX = ARENA_BOUNDS.minX + radius;
+    const maxBoundX = ARENA_BOUNDS.maxX - radius;
+    const minBoundZ = ARENA_BOUNDS.minZ + radius;
+    const maxBoundZ = ARENA_BOUNDS.maxZ - radius;
+
+    for (let s = 0; s < substeps; s += 1) {
+      pos.x += vel.x * subDt;
+      pos.z += vel.z * subDt;
+      pos.y += vel.y * subDt;
+
+      if (pos.x < minBoundX) pos.x = minBoundX;
+      else if (pos.x > maxBoundX) pos.x = maxBoundX;
+      if (pos.z < minBoundZ) pos.z = minBoundZ;
+      else if (pos.z > maxBoundZ) pos.z = maxBoundZ;
+
+      const candidates = this._collectCandidates(
+        pos.x - radius - 0.12,
+        pos.x + radius + 0.12,
+        pos.z - radius - 0.12,
+        pos.z + radius + 0.12
+      );
+
+      // 1. Wall & obstacle sliding pass (sphere-chord horizontal push against non-walkable tris)
+      if (triAx) {
+        for (let iter = 0; iter < 2; iter += 1) {
+          for (let ci = 0; ci < candidates.length; ci += 1) {
+            const ti = candidates[ci];
+            if (Math.abs(triNy[ti]) > 0.62) continue;
+            if (triMaxX[ti] + radius < pos.x || triMinX[ti] - radius > pos.x) continue;
+            if (triMaxZ[ti] + radius < pos.z || triMinZ[ti] - radius > pos.z) continue;
+            if (triMaxY[ti] < pos.y - 0.05 || triMinY[ti] > pos.y + height + 0.05) continue;
+
+            for (let oi = 0; oi < 3; oi += 1) {
+              const cy = pos.y + yOffsets[oi];
+              if (triMaxY[ti] + radius < cy || triMinY[ti] - radius > cy) continue;
+
+              this._closestPointOnTriCoords(
+                pos.x, cy, pos.z,
+                triAx[ti], triAy[ti], triAz[ti],
+                triBx[ti], triBy[ti], triBz[ti],
+                triCx[ti], triCy[ti], triCz[ti],
+                closest
+              );
+              const ddx = pos.x - closest.x;
+              const ddy = cy - closest.y;
+              const ddz = pos.z - closest.z;
+              const horizD2 = ddx * ddx + ddz * ddz;
+              const vertRem = rSq - ddy * ddy;
+              if (vertRem > 0 && horizD2 < vertRem && horizD2 > 1e-10) {
+                const horizD = Math.sqrt(horizD2);
+                const push = Math.sqrt(vertRem) - horizD;
+                const hnx = ddx / horizD;
+                const hnz = ddz / horizD;
+                pos.x += hnx * push;
+                pos.z += hnz * push;
+                const vn = vel.x * hnx + vel.z * hnz;
+                if (vn < 0) {
+                  vel.x -= vn * hnx;
+                  vel.z -= vn * hnz;
+                }
+              }
+            }
+          }
+        }
+      }
+
+      if (pos.x < minBoundX) pos.x = minBoundX;
+      else if (pos.x > maxBoundX) pos.x = maxBoundX;
+      if (pos.z < minBoundZ) pos.z = minBoundZ;
+      else if (pos.z > maxBoundZ) pos.z = maxBoundZ;
+
+      // 2. Walkable floor, ramp step-up/down & ceiling pass
+      let bestFloorY = 0.0;
+      let ceilY = Infinity;
+
+      if (triAx) {
+        for (let ci = 0; ci < candidates.length; ci += 1) {
+          const ti = candidates[ci];
+          if (triMaxX[ti] < pos.x - radius || triMinX[ti] > pos.x + radius) continue;
+          if (triMaxZ[ti] < pos.z - radius || triMinZ[ti] > pos.z + radius) continue;
+
+          const ny = triNy[ti];
+          if (ny > 0.62) {
+            if (triMinY[ti] > pos.y + stepHeight + 0.08) continue;
+            this._closestPointOnTriCoords(
+              pos.x, pos.y + stepHeight, pos.z,
+              triAx[ti], triAy[ti], triAz[ti],
+              triBx[ti], triBy[ti], triBz[ti],
+              triCx[ti], triCy[ti], triCz[ti],
+              closest
+            );
+            const hDist = Math.hypot(closest.x - pos.x, closest.z - pos.z);
+            if (hDist <= radius * 0.80 && closest.y <= pos.y + stepHeight + 0.04) {
+              if (closest.y > bestFloorY) bestFloorY = closest.y;
+            }
+          } else if (ny < -0.62) {
+            this._closestPointOnTriCoords(
+              pos.x, pos.y + height - radius, pos.z,
+              triAx[ti], triAy[ti], triAz[ti],
+              triBx[ti], triBy[ti], triBz[ti],
+              triCx[ti], triCy[ti], triCz[ti],
+              closest
+            );
+            const hDist = Math.hypot(closest.x - pos.x, closest.z - pos.z);
+            if (hDist <= radius * 0.78 && closest.y >= pos.y + height * 0.5 && closest.y < pos.y + height + 0.05) {
+              if (closest.y < ceilY) ceilY = closest.y;
+            }
+          }
+        }
+      }
+
+      const snapTolerance = subGrounded && vel.y <= 0.5 ? 0.26 : 0.06;
+      if (pos.y <= bestFloorY + snapTolerance && vel.y <= 1.2) {
+        if (bestFloorY > pos.y) {
+          pos.y = THREE.MathUtils.lerp(pos.y, bestFloorY, 0.72);
+          if (bestFloorY - pos.y < 0.025) pos.y = bestFloorY;
+        } else {
+          pos.y = bestFloorY;
+        }
+        if (vel.y < 0) vel.y = 0;
+        grounded = true;
+        subGrounded = true;
+      } else {
+        subGrounded = false;
+      }
+
+      if (ceilY < pos.y + height) {
+        pos.y = Math.max(bestFloorY, Math.min(pos.y, ceilY - height));
+        if (vel.y > 0) vel.y = 0;
+      }
     }
 
-    // Ceiling bump check for underpasses & Chhatri dome
-    if (vel.y > 0) {
-      const headY = pos.y + height;
-      const ceilHit = this.raycast(
-        this._sphereCenter.set(pos.x, pos.y + 0.6, pos.z),
-        this._h.set(0, 1, 0),
-        height - 0.5
-      );
-      if (ceilHit && ceilHit.point.y < headY) {
-        pos.y = Math.max(nextFloorY, ceilHit.point.y - height);
-        vel.y = 0;
-      }
+    if (pos.y < 0 && prevY >= -0.05) {
+      pos.y = 0;
+      if (vel.y < 0) vel.y = 0;
+      grounded = true;
     }
 
     this._moveRes.grounded = grounded;
     return this._moveRes;
+  }
+
+  /**
+   * Computes center and whisker boom clearances behind pivot using a 5-whisker DDA raycast bundle
+   * with zero allocations, separating hard wall ceiling from smooth whisker avoidance.
+   */
+  resolveCameraPosition(pivot, backDir, camRight, camUp, desiredDist, camRadius = 0.22, outResult = null) {
+    const out = outResult || this._camDistRes;
+    const probeDist = desiredDist + camRadius;
+    const hit = this._camHit;
+    const orig = this._camOrigin;
+
+    let centerDist = desiredDist;
+    let whiskerDist = desiredDist;
+
+    const rw = camRadius * 0.55;
+    const ru = camRadius * 0.45;
+
+    for (let i = 0; i < 5; i += 1) {
+      orig.copy(pivot);
+      if (i === 1) orig.addScaledVector(camRight, rw);
+      else if (i === 2) orig.addScaledVector(camRight, -rw);
+      else if (i === 3) orig.addScaledVector(camUp, ru);
+      else if (i === 4) orig.addScaledVector(camUp, -ru * 0.75);
+
+      const res = this.raycast(orig, backDir, probeDist, hit);
+      if (res) {
+        if (i === 0) {
+          centerDist = Math.min(centerDist, Math.max(0.24, res.distance - camRadius * 0.85));
+        }
+        const safe = Math.max(0.24, res.distance - camRadius);
+        if (safe < whiskerDist) whiskerDist = safe;
+      }
+    }
+
+    out.centerDist = centerDist;
+    out.whiskerDist = whiskerDist;
+    return out;
   }
 
   /**
@@ -999,16 +1335,16 @@ export class ArenaWorld {
   }
 
   /**
-   * Resolves sphere vs world triangles + courtyard floor/bounds (for grenades & ragdolls).
+   * Resolves sphere vs world triangles + courtyard floor/bounds (for grenades, ragdolls & camera).
    */
   resolveSphere(pos, vel, radius = 0.12, bounce = 0.45, friction = 0.85) {
     let hitAny = false;
     const rSq = radius * radius;
-    const floorH = getArenaSurfaceHeight(pos.x, pos.z, pos.y + 0.35);
+    const floorH = 0.0;
 
     if (pos.y - radius < floorH) {
       pos.y = floorH + radius;
-      if (vel.y < 0) {
+      if (vel && vel.y < 0) {
         vel.y = -vel.y * bounce;
         vel.x *= friction;
         vel.z *= friction;
@@ -1032,71 +1368,81 @@ export class ArenaWorld {
     const triCx = this._triCx;
     const triCy = this._triCy;
     const triCz = this._triCz;
+    const triMinX = this._triMinX;
+    const triMaxX = this._triMaxX;
     const triMinY = this._triMinY;
     const triMaxY = this._triMaxY;
+    const triMinZ = this._triMinZ;
+    const triMaxZ = this._triMaxZ;
 
-    for (let i = 0; i < candidates.length; i += 1) {
-      const ti = candidates[i];
-      if (triMaxY[ti] + radius < pos.y || triMinY[ti] - radius > pos.y) continue;
-      this._closestPointOnTriCoords(
-        pos.x,
-        pos.y,
-        pos.z,
-        triAx[ti],
-        triAy[ti],
-        triAz[ti],
-        triBx[ti],
-        triBy[ti],
-        triBz[ti],
-        triCx[ti],
-        triCy[ti],
-        triCz[ti],
-        closest
-      );
-      const dx = pos.x - closest.x;
-      const dy = pos.y - closest.y;
-      const dz = pos.z - closest.z;
-      const distSq = dx * dx + dy * dy + dz * dz;
-      if (distSq < rSq && distSq > 1e-9) {
-        const dist = Math.sqrt(distSq);
-        const nx = dx / dist;
-        const ny = dy / dist;
-        const nz = dz / dist;
-        const push = radius - dist;
-        pos.x += nx * push;
-        pos.y += ny * push;
-        pos.z += nz * push;
+    if (triAx) {
+      for (let i = 0; i < candidates.length; i += 1) {
+        const ti = candidates[i];
+        if (triMaxX[ti] + radius < pos.x || triMinX[ti] - radius > pos.x) continue;
+        if (triMaxZ[ti] + radius < pos.z || triMinZ[ti] - radius > pos.z) continue;
+        if (triMaxY[ti] + radius < pos.y || triMinY[ti] - radius > pos.y) continue;
+        this._closestPointOnTriCoords(
+          pos.x,
+          pos.y,
+          pos.z,
+          triAx[ti],
+          triAy[ti],
+          triAz[ti],
+          triBx[ti],
+          triBy[ti],
+          triBz[ti],
+          triCx[ti],
+          triCy[ti],
+          triCz[ti],
+          closest
+        );
+        const dx = pos.x - closest.x;
+        const dy = pos.y - closest.y;
+        const dz = pos.z - closest.z;
+        const distSq = dx * dx + dy * dy + dz * dz;
+        if (distSq < rSq && distSq > 1e-9) {
+          const dist = Math.sqrt(distSq);
+          const nx = dx / dist;
+          const ny = dy / dist;
+          const nz = dz / dist;
+          const push = radius - dist;
+          pos.x += nx * push;
+          pos.y += ny * push;
+          pos.z += nz * push;
 
-        const vn = vel.x * nx + vel.y * ny + vel.z * nz;
-        if (vn < 0) {
-          vel.x -= (1 + bounce) * vn * nx;
-          vel.y -= (1 + bounce) * vn * ny;
-          vel.z -= (1 + bounce) * vn * nz;
-          if (ny > 0.65) {
-            vel.x *= friction;
-            vel.z *= friction;
+          if (vel) {
+            const vn = vel.x * nx + vel.y * ny + vel.z * nz;
+            if (vn < 0) {
+              vel.x -= (1 + bounce) * vn * nx;
+              vel.y -= (1 + bounce) * vn * ny;
+              vel.z -= (1 + bounce) * vn * nz;
+              if (ny > 0.65) {
+                vel.x *= friction;
+                vel.z *= friction;
+              }
+            }
           }
+          hitAny = true;
         }
-        hitAny = true;
       }
     }
 
-    if (pos.x < -17.6 + radius) {
-      pos.x = -17.6 + radius;
-      vel.x = Math.abs(vel.x) * bounce;
+    if (pos.x < ARENA_BOUNDS.minX + radius) {
+      pos.x = ARENA_BOUNDS.minX + radius;
+      if (vel) vel.x = Math.abs(vel.x) * bounce;
       hitAny = true;
-    } else if (pos.x > 17.6 - radius) {
-      pos.x = 17.6 - radius;
-      vel.x = -Math.abs(vel.x) * bounce;
+    } else if (pos.x > ARENA_BOUNDS.maxX - radius) {
+      pos.x = ARENA_BOUNDS.maxX - radius;
+      if (vel) vel.x = -Math.abs(vel.x) * bounce;
       hitAny = true;
     }
-    if (pos.z < -17.6 + radius) {
-      pos.z = -17.6 + radius;
-      vel.z = Math.abs(vel.z) * bounce;
+    if (pos.z < ARENA_BOUNDS.minZ + radius) {
+      pos.z = ARENA_BOUNDS.minZ + radius;
+      if (vel) vel.z = Math.abs(vel.z) * bounce;
       hitAny = true;
-    } else if (pos.z > 17.6 - radius) {
-      pos.z = 17.6 - radius;
-      vel.z = -Math.abs(vel.z) * bounce;
+    } else if (pos.z > ARENA_BOUNDS.maxZ - radius) {
+      pos.z = ARENA_BOUNDS.maxZ - radius;
+      if (vel) vel.z = -Math.abs(vel.z) * bounce;
       hitAny = true;
     }
 
@@ -1147,6 +1493,13 @@ export class ArenaWorld {
 
   dispose() {
     this.disposed = true;
+    if (this._envRT) {
+      this._envRT.dispose();
+      this._envRT = null;
+    }
+    if (this.scene) {
+      this.scene.environment = null;
+    }
     if (this.skyDome) {
       this.skyDome.geometry?.dispose?.();
       this.skyDome.material?.dispose?.();
@@ -1180,8 +1533,6 @@ export class ArenaWorld {
       this.scene.remove(this.sunLight.target);
     }
     if (this.bounceLight) this.scene.remove(this.bounceLight);
-    for (const p of this.pointLights) this.scene.remove(p);
-    this.pointLights = [];
     this.triCount = 0;
     this._triAx = null;
     this._triAy = null;
@@ -1201,8 +1552,12 @@ export class ArenaWorld {
     this._triNx = null;
     this._triNy = null;
     this._triNz = null;
+    this._triMinX = null;
+    this._triMaxX = null;
     this._triMinY = null;
     this._triMaxY = null;
+    this._triMinZ = null;
+    this._triMaxZ = null;
     this._triStamp = null;
     this.grid = [];
   }

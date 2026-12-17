@@ -62,6 +62,7 @@ export function useRoomSession(deviceProfile) {
   const [micEnabled, setMicEnabled] = useState(true);
   const [speakerMuted, setSpeakerMuted] = useState(false);
   const [masterVolume, setMasterVolume] = useState(1.0);
+  const [arenaGameVolume, setArenaGameVolume] = useState(0.8);
   const [isSpeaking, setIsSpeaking] = useState(false);
   const [quality, setQuality] = useState(deviceProfile.isMobileLayout ? 'medium' : 'high');
   const [sensitivity, setSensitivity] = useState(1.0);
@@ -949,6 +950,8 @@ export function useRoomSession(deviceProfile) {
     micEnabled,
     speakerMuted,
     masterVolume,
+    arenaGameVolume,
+    setArenaGameVolume,
     selectedMicId,
     selectedSpeakerId,
     isSpeaking,

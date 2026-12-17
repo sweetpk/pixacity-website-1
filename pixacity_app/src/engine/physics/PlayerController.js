@@ -227,7 +227,7 @@ export class PlayerController {
       const tag = document.activeElement?.tagName;
       if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
 
-      if ((e.code === 'KeyM' || e.code === 'KeyV') && !e.repeat) {
+      if (e.code === 'KeyM' && !e.repeat) {
         this.onToggleMicRequested?.();
         return;
       }

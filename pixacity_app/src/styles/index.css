@@ -140,17 +140,33 @@ input[type='range'].pix-slider::-moz-range-thumb {
 }
 
 /* Subtle custom scrollbar for panels */
+.pix-scroll {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(17, 17, 17, 0.28) transparent;
+  scrollbar-gutter: stable;
+}
+
 .pix-scroll::-webkit-scrollbar {
-  width: 6px;
+  width: 7px;
+  height: 7px;
 }
 
 .pix-scroll::-webkit-scrollbar-track {
   background: transparent;
+  margin-block: 6px;
 }
 
 .pix-scroll::-webkit-scrollbar-thumb {
-  background: rgba(17, 17, 17, 0.25);
+  background: rgba(17, 17, 17, 0.26);
   border-radius: 999px;
+  border: 2px solid transparent;
+  background-clip: content-box;
+}
+
+.pix-scroll::-webkit-scrollbar-thumb:hover {
+  background: rgba(17, 17, 17, 0.42);
+  border: 2px solid transparent;
+  background-clip: content-box;
 }
 
 @keyframes pulse-ring {

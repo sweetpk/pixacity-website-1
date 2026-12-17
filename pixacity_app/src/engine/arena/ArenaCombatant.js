@@ -261,9 +261,9 @@ export class ArenaCombatant {
     this.reloadTimer = 0;
   }
 
-  syncTransform() {
+  syncTransform(visualY = null) {
     if (!this.charInst) return;
-    this.charInst.root.position.copy(this.pos);
+    this.charInst.root.position.set(this.pos.x, visualY ?? this.pos.y, this.pos.z);
     this.charInst.root.rotation.y = this.yaw;
     this._hitSpheresDirty = true;
   }
@@ -279,8 +279,10 @@ export class ArenaCombatant {
     }
   }
 
-  updateAnimation(dt) {
+  updateAnimation(dt, visualY = null) {
     if (!this.charInst || !this.animator || !this.alive) return;
+    // Sync root transform BEFORE animator.update so arm/weapon IK solves against current frame matrixWorld
+    this.syncTransform(visualY);
     const st = WEAPON_STATS[this.activeWeapon];
     const reloadProg = this.isReloading && st.reloadTime > 0 ? 1 - this.reloadTimer / st.reloadTime : 0;
     this.animator.update(dt, {
@@ -296,19 +298,34 @@ export class ArenaCombatant {
     if (this.nameSprite) {
       this.nameSprite.position.y = 2.02 - this.crouchAlpha * 0.45 - this.getStanceDrop();
     }
-    this.syncTransform();
+    this._hitSpheresDirty = true;
   }
 
   applyRemoteSnapshot(snap) {
     if (!snap) return;
+
+    if (snap.alive === false && this.alive) {
+      this.alive = false;
+      if (this.charInst?.root) this.charInst.root.visible = false;
+      if (this.nameSprite) this.nameSprite.visible = false;
+    } else if (snap.alive === true && !this.alive) {
+      const spPos = snap.pos
+        ? new THREE.Vector3(snap.pos[0], snap.pos[1], snap.pos[2])
+        : this.pos.clone();
+      this.spawnAt(spPos, typeof snap.yaw === 'number' ? snap.yaw : this.yaw);
+    }
+
+    let snappedPos = false;
     if (snap.pos) {
       if (!this.netTargetPos) {
         this.netTargetPos = new THREE.Vector3(snap.pos[0], snap.pos[1], snap.pos[2]);
         this.pos.copy(this.netTargetPos);
+        snappedPos = true;
       } else {
         this.netTargetPos.set(snap.pos[0], snap.pos[1], snap.pos[2]);
         if (this.pos.distanceToSquared(this.netTargetPos) > 4.5 * 4.5) {
           this.pos.copy(this.netTargetPos);
+          snappedPos = true;
         }
       }
     }
@@ -336,12 +353,17 @@ export class ArenaCombatant {
     if (snap.weapon && snap.weapon !== this.activeWeapon && this.alive && this.canUseWeapon(snap.weapon)) {
       this.switchWeapon(snap.weapon);
     }
+
+    if (snappedPos) {
+      if (typeof snap.yaw === 'number') this.yaw = snap.yaw;
+      this.syncTransform();
+    }
   }
 
   updateRemoteInterpolation(dt) {
     if (!this.alive || !this.netTargetPos) return;
-    const posAlpha = 1 - Math.exp(-18 * dt);
-    const rotAlpha = 1 - Math.exp(-20 * dt);
+    const posAlpha = 1 - Math.exp(-14 * dt);
+    const rotAlpha = 1 - Math.exp(-18 * dt);
 
     this.pos.lerp(this.netTargetPos, posAlpha);
 
@@ -360,6 +382,7 @@ export class ArenaCombatant {
     this.isReloading = this.netTargetReloading;
 
     if (this.charInst && this.animator) {
+      this.syncTransform();
       this.animator.update(dt, {
         vel: this.vel,
         yaw: this.yaw,
@@ -373,7 +396,7 @@ export class ArenaCombatant {
       if (this.nameSprite) {
         this.nameSprite.position.y = 2.02 - this.crouchAlpha * 0.45 - this.getStanceDrop();
       }
-      this.syncTransform();
+      this._hitSpheresDirty = true;
     }
   }
 

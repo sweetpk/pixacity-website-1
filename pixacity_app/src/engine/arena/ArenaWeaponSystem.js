@@ -4,6 +4,12 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 
 const _tracerColor = new THREE.Color();
 const MAX_TRACERS = 32;
+const _cachedWeaponGlbBuffers = new Map();
+const WEAPON_GLB_URLS = {
+  knife: './models/weapons/knife.glb',
+  rifle: './models/weapons/rifle.glb',
+  grenade: './models/weapons/grenade.glb',
+};
 
 function getPbrBucketKey(mat) {
   if (!mat) return 'default';
@@ -20,10 +26,11 @@ function getPbrBucketKey(mat) {
  * and manages zero-allocation pooled tracers, sparks, shells, grenades, and explosions.
  */
 export class ArenaWeaponSystem {
-  constructor(scene, camera, quality = 'high') {
+  constructor(scene, camera, quality = 'high', isMobile = false) {
     this.scene = scene;
     this.camera = camera;
     this.quality = quality;
+    this.isMobile = Boolean(isMobile);
 
     this.templates = {};
     this.shells = [];
@@ -233,10 +240,21 @@ export class ArenaWeaponSystem {
 
   async load() {
     const loader = new GLTFLoader();
+    const parseWeapon = async (id, url) => {
+      let buf = _cachedWeaponGlbBuffers.get(id);
+      if (!buf) {
+        const res = await fetch(url);
+        if (!res.ok) throw new Error(`Failed to fetch ${url} (${res.status})`);
+        buf = await res.arrayBuffer();
+        _cachedWeaponGlbBuffers.set(id, buf);
+      }
+      return loader.parseAsync(buf.slice(0), './models/weapons/');
+    };
+
     const [knife, rifle, grenade] = await Promise.all([
-      loader.loadAsync('./models/weapons/knife.glb'),
-      loader.loadAsync('./models/weapons/rifle.glb'),
-      loader.loadAsync('./models/weapons/grenade.glb'),
+      parseWeapon('knife', WEAPON_GLB_URLS.knife),
+      parseWeapon('rifle', WEAPON_GLB_URLS.rifle),
+      parseWeapon('grenade', WEAPON_GLB_URLS.grenade),
     ]);
 
     const rawTemplates = {
@@ -274,7 +292,8 @@ export class ArenaWeaponSystem {
     this.vmRoot.add(flashGroup);
     this.muzzleFlashMesh = flashGroup;
 
-    if (this.quality !== 'low') {
+    const useDynamicMuzzleLights = this.quality === 'high' && !this.isMobile;
+    if (useDynamicMuzzleLights) {
       this.muzzleLight = new THREE.PointLight(0xffb84d, 0, 7.0);
       this.vmRoot.add(this.muzzleLight);
     }
@@ -282,7 +301,7 @@ export class ArenaWeaponSystem {
     this.tpsMuzzleFlash = flashGroup.clone();
     this.tpsMuzzleFlash.visible = false;
     this.scene.add(this.tpsMuzzleFlash);
-    if (this.quality !== 'low') {
+    if (useDynamicMuzzleLights) {
       this.tpsMuzzleLight = new THREE.PointLight(0xffb84d, 0, 7.5);
       this.scene.add(this.tpsMuzzleLight);
     }

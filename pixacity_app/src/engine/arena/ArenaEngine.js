@@ -38,6 +38,7 @@ const _tpsCamUp = new THREE.Vector3();
 const _tpsPivot = new THREE.Vector3();
 const _tpsShoulderPivot = new THREE.Vector3();
 const _tpsBackDir = new THREE.Vector3();
+const _tpsUpProbeOrigin = new THREE.Vector3();
 const _touchCamDir = new THREE.Vector3();
 const _fireDir = new THREE.Vector3();
 const _fireMuzzle = new THREE.Vector3();
@@ -53,6 +54,7 @@ const _bleedSpurtPos = new THREE.Vector3();
 const _bleedVel = new THREE.Vector3();
 const _deathFocus = new THREE.Vector3();
 const _deathBack = new THREE.Vector3();
+const _deathRight = new THREE.Vector3();
 const _deathTarget = new THREE.Vector3();
 const _rayHitScratch = {
   distance: 0,
@@ -104,7 +106,7 @@ export class ArenaEngine {
       this.isMobilePerf || this.quality !== 'high' ? THREE.PCFShadowMap : THREE.PCFSoftShadowMap;
     this.renderer.shadowMap.autoUpdate = !(this.isMobilePerf || this.quality === 'medium');
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.02;
+    this.renderer.toneMappingExposure = 1.10;
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.domElement.className = 'block w-full h-full touch-none-strict outline-none cursor-crosshair';
     container.appendChild(this.renderer.domElement);
@@ -125,10 +127,11 @@ export class ArenaEngine {
     this._cullSphere = new THREE.Sphere(new THREE.Vector3(), 1.35);
     this._lastPointerUnlockAt = 0;
     this._lastHudKey = '';
+    this._smoothEyeY = null;
 
-    this.arena = new ArenaWorld(this.scene, this.quality, this.isMobilePerf);
+    this.arena = new ArenaWorld(this.scene, this.quality, this.isMobilePerf, this.renderer);
     this.charFactory = new ArenaCharacterFactory(this.quality);
-    this.weaponSystem = new ArenaWeaponSystem(this.scene, this.camera, this.quality);
+    this.weaponSystem = new ArenaWeaponSystem(this.scene, this.camera, this.quality, this.isMobilePerf);
     this.sound = new ArenaSoundEngine();
     this.ragdolls = null;
 
@@ -170,6 +173,10 @@ export class ArenaEngine {
     this.tpsActualDist = 2.15;
     this.tpsAdsAlpha = 0;
     this.tpsRecoilZ = 0;
+    this._tpsRightOff = 0.46;
+    this._tpsUpOff = 0.18;
+    this._lastTouchDragAt = 0;
+    this._lastTouchDragSpeed = 0;
 
     // Touch controls state
     this.touchMoveX = 0;
@@ -282,7 +289,7 @@ export class ArenaEngine {
   }
 
   requestPointerLock() {
-    if (this.isTouchMode || this.paused || this.state !== 'playing') return;
+    if (this.disposed || this.isTouchMode || this.paused || this.state !== 'playing') return;
     if (document.pointerLockElement !== this.canvas && this.canvas.requestPointerLock) {
       try {
         const res = this.canvas.requestPointerLock();
@@ -372,6 +379,11 @@ export class ArenaEngine {
     this.tpsCamDist = 2.15;
     this.tpsAdsAlpha = 0;
     this.tpsRecoilZ = 0;
+    this._tpsRightOff = 0.46;
+    this._tpsUpOff = 0.18;
+    this._smoothEyeY = null;
+    this._lastTouchDragAt = 0;
+    this._lastTouchDragSpeed = 0;
     this.mouseDown = false;
     this.adsDown = false;
     this.camRecoilPitch = 0;
@@ -432,6 +444,7 @@ export class ArenaEngine {
     });
 
     return {
+      matchId: `match_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
       bloodEnabled: settings.bloodEnabled !== false,
       difficulty: settings.botDifficulty || 'hard',
       scoreLimit: Number(settings.scoreLimit) || 20,
@@ -452,6 +465,7 @@ export class ArenaEngine {
 
   // ---- Mobile Touch Controls API ----
   setTouchJoystick(x, y, sprint = false) {
+    if (this.state !== 'playing') return;
     this.touchMoveX = THREE.MathUtils.clamp(x, -1, 1);
     this.touchMoveY = THREE.MathUtils.clamp(y, -1, 1);
     this.touchSprint = Boolean(sprint);
@@ -463,23 +477,23 @@ export class ArenaEngine {
   applyTouchLook(dx, dy) {
     if (this.state !== 'playing' || this.paused || !this.player?.alive) return;
     this.touchLooking = true;
-    const baseSens = 0.0046 * this.sensitivity * (this.adsDown ? 0.58 : 1.0);
-    const speedMag = Math.hypot(dx, dy);
-    const accel = 1.0 + Math.min(0.65, speedMag * 0.016);
-    const lookSens = baseSens * accel;
+    const cdx = Math.max(-90, Math.min(90, dx));
+    const cdy = Math.max(-90, Math.min(90, dy));
+    this._lastTouchDragAt = performance.now();
+    this._lastTouchDragSpeed = Math.hypot(cdx, cdy);
 
-    let assistMult = 1.0;
-    const assistTarget = this._findTouchAimTarget(0.992, 42);
-    if (assistTarget && assistTarget.dot > 0.996) {
-      assistMult = 0.58;
-    }
+    const canAds = this.adsDown && this.player.hasLeftArm() && this.player.hasRightArm();
+    const assistTarget = this._findTouchAimTarget(0.986, 28);
+    const stickyMult = assistTarget ? 0.72 : 1.0;
 
-    this.player.yaw -= dx * lookSens * assistMult;
+    const lookSens = 0.0044 * this.sensitivity * (canAds ? 0.62 : 1.0) * stickyMult;
+    this.player.yaw -= cdx * lookSens;
     this.player.pitch = THREE.MathUtils.clamp(
-      this.player.pitch - dy * lookSens * 0.85 * assistMult,
+      this.player.pitch - cdy * lookSens * 0.88,
       -1.45,
       1.45
     );
+    this.weaponSystem.addSway(cdx * 1.4, cdy * 1.4);
   }
 
   setTouchLooking(active) {
@@ -487,9 +501,13 @@ export class ArenaEngine {
   }
 
   setTouchFire(down, isClick = false) {
+    if (this.state !== 'playing') {
+      this.mouseDown = false;
+      return;
+    }
     this.sound.init();
     this.mouseDown = Boolean(down);
-    if (isClick && this.state === 'playing' && !this.paused) {
+    if (isClick && !this.paused) {
       this._tryPlayerFire(true);
     }
   }
@@ -538,6 +556,7 @@ export class ArenaEngine {
   }
 
   switchWeapon(weaponId) {
+    if (this.state !== 'playing' || this.paused) return;
     this._switchPlayerWeapon(weaponId);
   }
 
@@ -599,6 +618,7 @@ export class ArenaEngine {
     };
 
     this._onMouseUp = (e) => {
+      if (this.isTouchMode) return;
       if (e.button === 0) this.mouseDown = false;
       if (e.button === 2) this.adsDown = false;
     };
@@ -619,13 +639,13 @@ export class ArenaEngine {
     };
 
     this._onKeyDown = (e) => {
+      if (this.state !== 'playing') return;
       this.keys[e.code] = true;
-      if (e.code === 'Tab' && this.state === 'playing' && !this.paused) {
+      if (e.code === 'Tab' && !this.paused) {
         e.preventDefault();
         this.callbacks.onScoreboardToggle?.(true);
         return;
       }
-      if (this.state !== 'playing') return;
 
       if (e.code === 'KeyM' && !e.repeat) {
         this.callbacks.onToggleMicRequested?.();
@@ -687,7 +707,10 @@ export class ArenaEngine {
         this.tpsCamDist = 2.15;
         this.tpsAdsAlpha = 0;
         this.tpsRecoilZ = 0;
+        this._tpsRightOff = 0.46;
+        this._tpsUpOff = 0.18;
       }
+      this._smoothEyeY = null;
     }
     this.sound.playSwitch();
     this._emitHudState(true);
@@ -705,7 +728,7 @@ export class ArenaEngine {
     }
   }
 
-  _findTouchAimTarget(minCos = 0.985, maxRange = 46) {
+  _findTouchAimTarget(minCos = 0.985, maxRange = 28) {
     if (!this.isTouchMode || !this.player?.alive) return null;
     if (
       this._touchAimCacheFrame === this._frameId &&
@@ -715,8 +738,9 @@ export class ArenaEngine {
       return this._touchAimCacheRes;
     }
 
-    const eye = _touchEye.copy(this.camera.position);
-    const camDir = _touchCamDir.set(0, 0, -1).applyQuaternion(this.camera.quaternion).normalize();
+    const { origin: aimOrigin, dir: aimDir } = this._getPlayerAimRay();
+    const eye = _touchEye.copy(aimOrigin);
+    const camDir = _touchCamDir.copy(aimDir);
     let best = null;
     let bestScore = minCos;
 
@@ -753,26 +777,39 @@ export class ArenaEngine {
   }
 
   _applyTouchAimMagnetism(dt) {
-    if (!this.isTouchMode || !this.player?.alive) return;
-    const isKnife = this.player.activeWeapon === 'knife';
+    const p = this.player;
+    if (!this.isTouchMode || !p?.alive || p.activeWeapon === 'grenade') return;
+    if (!this.mouseDown && !this.adsDown) return;
+
+    const isKnife = p.activeWeapon === 'knife';
     const minCos = isKnife ? 0.94 : this.adsDown ? 0.985 : 0.988;
-    const range = isKnife ? 3.5 : 44;
+    const range = isKnife ? 3.5 : 26;
     const target = this._findTouchAimTarget(minCos, range);
     if (!target) return;
 
-    _touchDelta.subVectors(target.aimPt, this.camera.position);
+    // Pull relative to player's own eye so 3P boom offset never introduces parallax oscillation
+    const eyeHeight = Math.max(0.45, 1.60 - p.crouchAlpha * 0.58 - p.getStanceDrop());
+    _touchEye.set(p.pos.x, p.pos.y + eyeHeight, p.pos.z);
+    _touchDelta.subVectors(target.aimPt, _touchEye);
     const desiredYaw = Math.atan2(-_touchDelta.x, -_touchDelta.z);
-    const desiredPitch = Math.atan2(_touchDelta.y, Math.hypot(_touchDelta.x, _touchDelta.z));
+    const desiredPitch = THREE.MathUtils.clamp(
+      Math.atan2(_touchDelta.y, Math.max(0.01, Math.hypot(_touchDelta.x, _touchDelta.z))),
+      -1.42,
+      1.42
+    );
 
-    let dyaw = desiredYaw - this.player.yaw;
+    let dyaw = desiredYaw - p.yaw;
     while (dyaw > Math.PI) dyaw -= Math.PI * 2;
     while (dyaw < -Math.PI) dyaw += Math.PI * 2;
 
-    const strength = this.mouseDown ? 7.5 : this.adsDown ? 6.2 : 4.2;
+    const activelySwiping =
+      performance.now() - this._lastTouchDragAt < 120 && this._lastTouchDragSpeed > 2.5;
+    const baseStrength = this.mouseDown ? 3.4 : 2.0;
+    const strength = activelySwiping ? baseStrength * 0.30 : baseStrength;
     const alpha = 1 - Math.exp(-strength * dt);
-    this.player.yaw += dyaw * alpha;
-    this.player.pitch = THREE.MathUtils.clamp(
-      THREE.MathUtils.lerp(this.player.pitch, desiredPitch, alpha),
+    p.yaw += dyaw * alpha;
+    p.pitch = THREE.MathUtils.clamp(
+      THREE.MathUtils.lerp(p.pitch, desiredPitch, alpha * 0.75),
       -1.45,
       1.45
     );
@@ -1383,7 +1420,9 @@ export class ArenaEngine {
 
     if (this.isMultiplayer && !this.isHost && shooter.isPlayer) {
       const hits = [];
+      let anyVulnerableHit = false;
       for (const [victim, info] of victimHits.entries()) {
+        if (victim.spawnProtectTimer <= 0) anyVulnerableHit = true;
         hits.push({
           victimId: victim.id,
           dmg: info.dmg,
@@ -1406,7 +1445,7 @@ export class ArenaEngine {
         'control',
         this.options.hostId
       );
-      if (anyHit) {
+      if (anyHit && anyVulnerableHit) {
         if (st.id === 'knife') {
           this.sound.playKnifeHit();
           this.camShake = Math.min(0.06, this.camShake + 0.022);
@@ -1637,6 +1676,34 @@ export class ArenaEngine {
     }
   }
 
+  _clearAllActiveInputs() {
+    this.keys = {};
+    this.mouseDown = false;
+    this.adsDown = false;
+    this.jumpBufferTimer = 0;
+    this.coyoteTimer = 0;
+    this.resetTouchInputs();
+    this.sound.stopReload();
+    this.exitPointerLock();
+    if (document.pointerLockElement) {
+      try {
+        document.exitPointerLock?.();
+      } catch {
+        // Ignore pointer lock exit failure
+      }
+    }
+  }
+
+  forceGameOver() {
+    this.state = 'gameover';
+    this.paused = false;
+    this._clearAllActiveInputs();
+    this.sound.resume();
+    if (this.player) {
+      this.weaponSystem.setActiveViewmodel(this.player.activeWeapon, false);
+    }
+  }
+
   _endMatch() {
     if (this.state === 'gameover') return;
     const standings = this.getStandings();
@@ -1645,10 +1712,8 @@ export class ArenaEngine {
     }
     this.state = 'gameover';
     this.paused = false;
-    this.sound.stopReload();
-    this.resetTouchInputs();
+    this._clearAllActiveInputs();
     this.sound.resume();
-    this.exitPointerLock();
     if (this.player) {
       this.weaponSystem.setActiveViewmodel(this.player.activeWeapon, false);
     }
@@ -1731,18 +1796,21 @@ export class ArenaEngine {
         this.callbacks.onHudEvent?.({ type: 'respawn_countdown', sec });
       }
       if (this.thirdPerson) {
-        const focus = _deathFocus.set(p.pos.x, p.pos.y + 0.45, p.pos.z);
+        const focus = _deathFocus.set(p.pos.x, p.pos.y + 0.52, p.pos.z);
         const backDir = _deathBack.set(Math.sin(p.yaw), 0.36, Math.cos(p.yaw)).normalize();
-        const wall = this.arena.raycast(focus, backDir, 2.5, _rayHitScratch);
-        const dist = wall ? Math.max(0.6, wall.distance - 0.2) : 2.3;
-        const targetPos = _deathTarget.copy(focus).addScaledVector(backDir, dist);
-        targetPos.y = Math.max(p.pos.y + 0.35, targetPos.y);
-        this.camera.position.lerp(targetPos, Math.min(1, dt * 6));
+        const deathRight = _deathRight.crossVectors(_upVec, backDir).normalize();
+        const camRes = this.arena.resolveCameraPosition(focus, backDir, deathRight, _upVec, 2.3, 0.22);
+        _deathTarget.copy(focus).addScaledVector(backDir, camRes.centerDist);
+        _deathTarget.y = Math.max(p.pos.y + 0.35, _deathTarget.y);
+        this.camera.position.lerp(_deathTarget, Math.min(1, dt * 6));
+        this.arena.resolveSphere(this.camera.position, null, 0.16, 0, 1);
         this.camera.lookAt(focus);
       } else {
-        _deathBack.set(p.pos.x + Math.sin(p.yaw) * 0.45, p.pos.y + 0.52, p.pos.z + Math.cos(p.yaw) * 0.45);
-        this.camera.position.lerp(_deathBack, dt * 4);
-        this.camera.rotation.z = THREE.MathUtils.lerp(this.camera.rotation.z, 0.38, dt * 5);
+        _deathBack.set(p.pos.x + Math.sin(p.yaw) * 0.42, p.pos.y + 0.52, p.pos.z + Math.cos(p.yaw) * 0.42);
+        this.arena.resolveSphere(_deathBack, null, 0.16, 0, 1);
+        this.camera.position.lerp(_deathBack, Math.min(1, dt * 4));
+        this.arena.resolveSphere(this.camera.position, null, 0.14, 0, 1);
+        this.camera.rotation.z = THREE.MathUtils.lerp(this.camera.rotation.z, 0.38, Math.min(1, dt * 5));
       }
       if ((!this.isMultiplayer || this.isHost) && p.respawnTimer <= 0) {
         const sp = this._pickBestSpawn();
@@ -1752,9 +1820,12 @@ export class ArenaEngine {
         this.jumpBufferTimer = 0;
         this.wasPlayerGrounded = true;
         this.landDip = 0;
+        this._smoothEyeY = null;
         this.tpsCamDist = 2.15;
         this.tpsAdsAlpha = 0;
         this.tpsRecoilZ = 0;
+        this._tpsRightOff = 0.46;
+        this._tpsUpOff = 0.18;
         this.camera.rotation.z = 0;
         this.weaponSystem.setActiveViewmodel(p.activeWeapon, !this.thirdPerson);
         this._lastCountdownSec = -1;
@@ -1885,14 +1956,7 @@ export class ArenaEngine {
       }
     }
 
-    if (this.mouseDown && (this.pointerLocked || this.isTouchMode) && p.canAttack()) {
-      if (!p.isReloading && p.ammo[p.activeWeapon]?.mag > 0) {
-        this.weaponSystem.fireHoldTimer = Math.max(this.weaponSystem.fireHoldTimer, 0.22);
-      }
-      this._tryPlayerFire(false);
-    }
-
-    if (this.isTouchMode && (this.mouseDown || this.touchLooking || Math.hypot(this.touchMoveX, this.touchMoveY) > 0.22)) {
+    if (this.isTouchMode && (this.mouseDown || this.adsDown)) {
       this._applyTouchAimMagnetism(dt);
     }
 
@@ -1909,6 +1973,13 @@ export class ArenaEngine {
     const shakeY = (Math.random() - 0.5) * this.camShake;
     const bob = p.grounded && horizSpeed > 0.5 ? Math.sin(this.weaponSystem.bobPhase * 2) * (wantCrouch ? 0.012 : 0.022) : 0;
     const eyeHeight = Math.max(0.45, 1.60 - p.crouchAlpha * 0.58 - p.getStanceDrop());
+    const targetEyeY = p.pos.y + eyeHeight;
+    if (this._smoothEyeY === null || Math.abs(targetEyeY - this._smoothEyeY) > 1.2) {
+      this._smoothEyeY = targetEyeY;
+    } else {
+      this._smoothEyeY = THREE.MathUtils.lerp(this._smoothEyeY, targetEyeY, 1 - Math.exp(-16 * dt));
+    }
+
     const camPitch = THREE.MathUtils.clamp(p.pitch + this.camRecoilPitch + shakeY, -1.52, 1.52);
     const camYaw = p.yaw + this.camRecoilYaw + shakeX;
 
@@ -1923,42 +1994,93 @@ export class ArenaEngine {
       const camRight = _tpsCamRight.set(1, 0, 0).applyQuaternion(_tpsQCam);
       const camUp = _tpsCamUp.set(0, 1, 0).applyQuaternion(_tpsQCam);
 
-      const pivot = _tpsPivot.set(p.pos.x, p.pos.y + eyeHeight + bob * 0.4 - this.landDip, p.pos.z);
-      let rightOff = THREE.MathUtils.lerp(0.46, 0.38, this.tpsAdsAlpha);
-      const upOff = THREE.MathUtils.lerp(0.18, 0.10, this.tpsAdsAlpha);
+      const pivot = _tpsPivot.set(p.pos.x, this._smoothEyeY - this.landDip, p.pos.z);
+      let targetRight = THREE.MathUtils.lerp(0.46, 0.38, this.tpsAdsAlpha);
+      let targetUp = THREE.MathUtils.lerp(0.18, 0.10, this.tpsAdsAlpha);
       const desiredBack = THREE.MathUtils.lerp(2.15, 1.32, this.tpsAdsAlpha);
 
-      const shoulderWall = this.arena.raycast(pivot, camRight, rightOff + 0.18, _rayHitScratch);
-      if (shoulderWall && shoulderWall.distance < rightOff + 0.18) {
-        rightOff = Math.max(0.05, shoulderWall.distance - 0.18);
+      const upWall = this.arena.raycast(pivot, camUp, targetUp + 0.20, _rayHitScratch);
+      if (upWall && upWall.distance < targetUp + 0.20) {
+        targetUp = Math.max(0.02, upWall.distance - 0.20);
       }
+
+      const shoulderWallA = this.arena.raycast(pivot, camRight, targetRight + 0.24, _rayHitScratch);
+      if (shoulderWallA && shoulderWallA.distance < targetRight + 0.24) {
+        targetRight = Math.max(0.02, shoulderWallA.distance - 0.24);
+      }
+      _tpsUpProbeOrigin.copy(pivot).addScaledVector(camUp, targetUp);
+      const shoulderWallB = this.arena.raycast(_tpsUpProbeOrigin, camRight, targetRight + 0.24, _rayHitScratch);
+      if (shoulderWallB && shoulderWallB.distance < targetRight + 0.24) {
+        targetRight = Math.max(0.02, shoulderWallB.distance - 0.24);
+      }
+
+      const offInAlpha = 1 - Math.exp(-24 * dt);
+      const offOutAlpha = 1 - Math.exp(-10 * dt);
+      this._tpsRightOff = THREE.MathUtils.lerp(
+        this._tpsRightOff,
+        targetRight,
+        targetRight < this._tpsRightOff ? offInAlpha : offOutAlpha
+      );
+      this._tpsUpOff = THREE.MathUtils.lerp(
+        this._tpsUpOff,
+        targetUp,
+        targetUp < this._tpsUpOff ? offInAlpha : offOutAlpha
+      );
 
       const shoulderPivot = _tpsShoulderPivot
         .copy(pivot)
-        .addScaledVector(camRight, rightOff)
-        .addScaledVector(camUp, upOff);
+        .addScaledVector(camRight, this._tpsRightOff)
+        .addScaledVector(camUp, this._tpsUpOff);
+
       const backDir = _tpsBackDir.copy(camFwd).negate();
-      const backWall = this.arena.raycast(shoulderPivot, backDir, desiredBack + 0.22, _rayHitScratch);
-      const targetDist = backWall ? Math.max(0.35, backWall.distance - 0.18) : desiredBack;
-      const distLerp = targetDist < this.tpsCamDist ? Math.min(1, dt * 24) : Math.min(1, dt * 10);
-      this.tpsCamDist = THREE.MathUtils.lerp(this.tpsCamDist, targetDist, distLerp);
-      const maxSafeDist = backWall ? Math.max(0.35, backWall.distance - 0.14) : this.tpsCamDist + this.tpsRecoilZ;
-      const finalDist = Math.min(this.tpsCamDist + this.tpsRecoilZ, maxSafeDist);
+      const camRes = this.arena.resolveCameraPosition(
+        shoulderPivot,
+        backDir,
+        camRight,
+        camUp,
+        desiredBack,
+        0.22
+      );
+
+      const distAlpha = camRes.whiskerDist < this.tpsCamDist ? 1 - Math.exp(-26 * dt) : 1 - Math.exp(-9 * dt);
+      this.tpsCamDist = THREE.MathUtils.lerp(this.tpsCamDist, camRes.whiskerDist, distAlpha);
+      const finalDist = Math.min(this.tpsCamDist + this.tpsRecoilZ, camRes.centerDist);
       this.tpsActualDist = finalDist;
 
-      this.camera.position.copy(shoulderPivot).addScaledVector(camFwd, -finalDist);
+      this.camera.position.copy(shoulderPivot).addScaledVector(backDir, finalDist);
+      this.arena.resolveSphere(this.camera.position, null, 0.16, 0, 1);
       this.camera.position.y = Math.max(p.pos.y + 0.22, this.camera.position.y);
       this.camera.rotation.set(tpsPitch, camYaw, 0);
+      this.camera.updateMatrixWorld();
+
+      if (this.mouseDown && (this.pointerLocked || this.isTouchMode) && p.canAttack()) {
+        if (!p.isReloading && p.ammo[p.activeWeapon]?.mag > 0) {
+          this.weaponSystem.fireHoldTimer = Math.max(this.weaponSystem.fireHoldTimer, 0.22);
+        }
+        this._tryPlayerFire(false);
+      }
 
       if (p.charInst) {
         p.charInst.root.visible = true;
-        p.updateAnimation(dt);
+        // Align visual root Y smoothly with smoothed eye height on steps/ramps BEFORE animator IK
+        const candidateY = this._smoothEyeY - eyeHeight;
+        const visualY = Math.abs(candidateY - p.pos.y) < 0.22 ? candidateY : null;
+        p.updateAnimation(dt, visualY);
       }
       this.weaponSystem.setActiveViewmodel(p.activeWeapon, false);
     } else {
-      this.camera.position.set(p.pos.x, p.pos.y + eyeHeight + bob - this.landDip, p.pos.z);
+      this.camera.position.set(p.pos.x, this._smoothEyeY + bob - this.landDip, p.pos.z);
+      this.arena.resolveSphere(this.camera.position, null, 0.14, 0, 1);
       this.camera.rotation.set(camPitch, camYaw, 0);
+      this.camera.updateMatrixWorld();
       if (p.charInst) p.charInst.root.visible = false;
+
+      if (this.mouseDown && (this.pointerLocked || this.isTouchMode) && p.canAttack()) {
+        if (!p.isReloading && p.ammo[p.activeWeapon]?.mag > 0) {
+          this.weaponSystem.fireHoldTimer = Math.max(this.weaponSystem.fireHoldTimer, 0.22);
+        }
+        this._tryPlayerFire(false);
+      }
 
       const st = WEAPON_STATS[p.activeWeapon];
       const reloadProg = p.isReloading && st.reloadTime > 0 ? 1 - p.reloadTimer / st.reloadTime : 0;
@@ -2110,8 +2232,10 @@ export class ArenaEngine {
   _updateRemoteCombatants(dt) {
     for (let i = 0; i < this.combatants.length; i += 1) {
       const c = this.combatants[i];
-      if (!c.isRemote || !c.alive) continue;
-      if (c.isHuman) {
+      if (!c.isRemote) continue;
+      if (!this.isHost) c.updateTimers(dt);
+      if (!c.alive) continue;
+      if (!this.isHost || c.isHuman) {
         const animDt = this._getCombatantAnimDt(c, i, dt);
         if (animDt > 0) {
           c.updateRemoteInterpolation(animDt);
@@ -2456,11 +2580,7 @@ export class ArenaEngine {
         });
       }
 
-      if (shooter?.isPlayer && victim !== shooter) {
-        if (msg.weaponId === 'knife') {
-          this.sound.playKnifeHit();
-          this.camShake = Math.min(0.06, this.camShake + 0.022);
-        }
+      if (shooter?.isPlayer && victim !== shooter && (msg.isBlast || msg.weaponId === 'grenade')) {
         this.sound.playHitmarker(Boolean(msg.headshot), false);
         this.callbacks.onHudEvent?.({ type: 'hitmarker', isKill: false });
       }
@@ -2604,9 +2724,12 @@ export class ArenaEngine {
         this.jumpBufferTimer = 0;
         this.wasPlayerGrounded = true;
         this.landDip = 0;
+        this._smoothEyeY = null;
         this.tpsCamDist = 2.15;
         this.tpsAdsAlpha = 0;
         this.tpsRecoilZ = 0;
+        this._tpsRightOff = 0.46;
+        this._tpsUpOff = 0.18;
         this.camera.rotation.z = 0;
         this.weaponSystem.setActiveViewmodel(c.activeWeapon, !this.thirdPerson);
         this._lastCountdownSec = -1;

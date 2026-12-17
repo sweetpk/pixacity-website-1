@@ -144,8 +144,8 @@ export class ArenaRagdollSystem {
     }
 
     const clampedInitVel = initVel.clone().clampLength(0, 6.5);
-    const impulseBoost = this.bloodEnabled ? 1.0 : 1.24;
-    const clampedImpulse = hitImpulse.clone().multiplyScalar(impulseBoost).clampLength(0, 13.0);
+    const impulseBoost = this.bloodEnabled ? 1.0 : 1.28;
+    const clampedImpulse = hitImpulse.clone().multiplyScalar(impulseBoost).clampLength(0, 13.5);
 
     const makeNode = (pos, radius = 0.085, weight = 1.0, disabled = false) => ({
       pos: pos.clone(),
@@ -180,26 +180,61 @@ export class ArenaRagdollSystem {
       if (node.disabled) return;
       node.prev.addScaledVector(clampedImpulse, -FIXED_DT * scale);
     };
-    addVel(nodes.chest, 0.96);
-    addVel(nodes.hips, 0.74);
-    addVel(nodes.shoulderL, 0.80);
-    addVel(nodes.shoulderR, 0.80);
-    addVel(nodes.hipL, 0.60);
-    addVel(nodes.hipR, 0.60);
-    if (hitBoneZone === 'head') addVel(nodes.head, 1.42);
-    else if (hitBoneZone === 'leftArm') addVel(nodes.elbowL, 1.28);
-    else if (hitBoneZone === 'rightArm') addVel(nodes.elbowR, 1.28);
-    else if (hitBoneZone === 'leftLeg') addVel(nodes.kneeL, 1.20);
-    else if (hitBoneZone === 'rightLeg') addVel(nodes.kneeR, 1.20);
-    else addVel(nodes.head, 0.82);
+    addVel(nodes.shoulderL, 0.82);
+    addVel(nodes.shoulderR, 0.82);
+    addVel(nodes.hipL, 0.62);
+    addVel(nodes.hipR, 0.62);
+
+    if (hitBoneZone === 'head') {
+      addVel(nodes.head, 1.55);
+      addVel(nodes.chest, 1.08);
+      addVel(nodes.hips, 0.56);
+    } else if (hitBoneZone === 'leftLeg') {
+      addVel(nodes.chest, 0.58);
+      addVel(nodes.hips, 0.72);
+      addVel(nodes.head, 0.65);
+      addVel(nodes.kneeL, 1.45);
+      addVel(nodes.footL, 1.55);
+      if (!nodes.footL.disabled) nodes.footL.prev.y -= FIXED_DT * 2.2;
+    } else if (hitBoneZone === 'rightLeg') {
+      addVel(nodes.chest, 0.58);
+      addVel(nodes.hips, 0.72);
+      addVel(nodes.head, 0.65);
+      addVel(nodes.kneeR, 1.45);
+      addVel(nodes.footR, 1.55);
+      if (!nodes.footR.disabled) nodes.footR.prev.y -= FIXED_DT * 2.2;
+    } else if (hitBoneZone === 'leftArm') {
+      addVel(nodes.chest, 0.96);
+      addVel(nodes.hips, 0.74);
+      addVel(nodes.head, 0.85);
+      addVel(nodes.elbowL, 1.35);
+    } else if (hitBoneZone === 'rightArm') {
+      addVel(nodes.chest, 0.96);
+      addVel(nodes.hips, 0.74);
+      addVel(nodes.head, 0.85);
+      addVel(nodes.elbowR, 1.35);
+    } else {
+      addVel(nodes.chest, 0.98);
+      addVel(nodes.hips, 0.74);
+      addVel(nodes.head, 0.85);
+    }
+
+    if (clampedImpulse.lengthSq() > 49) {
+      // Heavy blast / grenade lift & natural air tumble
+      for (const nd of [nodes.chest, nodes.hips, nodes.shoulderL, nodes.shoulderR, nodes.kneeL, nodes.kneeR]) {
+        if (!nd.disabled) nd.prev.y -= FIXED_DT * 2.2;
+      }
+      if (!nodes.kneeL.disabled) nodes.kneeL.prev.x -= FIXED_DT * 1.4;
+      if (!nodes.kneeR.disabled) nodes.kneeR.prev.z += FIXED_DT * 1.4;
+    }
 
     // Subtle lateral shoulder twist for dramatic, natural ragdoll tumble (especially in Blood OFF)
     const spinDir = Math.random() < 0.5 ? 1 : -1;
-    const twistMag = this.bloodEnabled ? 1.4 : 2.6;
+    const twistMag = this.bloodEnabled ? 1.5 : 2.8;
     if (!nodes.shoulderL.disabled && !nodes.shoulderR.disabled) {
       nodes.shoulderL.prev.x -= spinDir * FIXED_DT * twistMag;
       nodes.shoulderR.prev.x += spinDir * FIXED_DT * twistMag;
-      nodes.head.prev.y -= FIXED_DT * (this.bloodEnabled ? 1.0 : 2.2);
+      nodes.head.prev.y -= FIXED_DT * (this.bloodEnabled ? 1.1 : 2.3);
     }
 
     const link = (a, b, stiffness = 0.95, minScale = 1.0, maxScale = 1.0) => {
@@ -240,6 +275,13 @@ export class ArenaRagdollSystem {
       link('hips', 'head', 0.75, 0.82, 1.08),
       link('chest', 'hipL', 0.80, 0.88, 1.10),
       link('chest', 'hipR', 0.80, 0.88, 1.10),
+      // Anatomical anti-folding guards prevent limbs/head from folding inside the torso
+      link('chest', 'elbowL', 0.45, 0.58, 2.2),
+      link('chest', 'elbowR', 0.45, 0.58, 2.2),
+      link('chest', 'kneeL', 0.42, 0.52, 2.0),
+      link('chest', 'kneeR', 0.42, 0.52, 2.0),
+      link('head', 'shoulderL', 0.60, 0.72, 1.35),
+      link('head', 'shoulderR', 0.60, 0.72, 1.35),
       link('kneeL', 'kneeR', 0.45, 0.65, 2.6),
       link('hips', 'footL', 0.40, 0.55, 1.15),
       link('hips', 'footR', 0.40, 0.55, 1.15),
@@ -296,7 +338,7 @@ export class ArenaRagdollSystem {
     if (spineBone) spineBone.getWorldQuaternion(spineInitWorldQuat);
     const basisToSpineQuat = restBasisQuat.clone().invert().multiply(spineInitWorldQuat);
 
-    this.ragdolls.push({
+    const ragdoll = {
       charInst,
       nodes,
       nodeList: Object.values(nodes).filter((n) => !n.disabled),
@@ -310,7 +352,9 @@ export class ArenaRagdollSystem {
       sleeping: false,
       age: 0,
       ttl: 10.5,
-    });
+    };
+    this.ragdolls.push(ragdoll);
+    this._syncRagdollBones(ragdoll);
   }
 
   spawnDroppedWeapon(weaponMesh, pos, initVel, hitImpulse) {
@@ -469,7 +513,7 @@ export class ArenaRagdollSystem {
         let vy = n.pos.y - n.prev.y;
         let vz = n.pos.z - n.prev.z;
 
-        const drag = n.grounded ? 0.86 : 0.988;
+        const drag = n.grounded ? (r.age > 0.75 ? 0.82 : 0.87) : 0.988;
         vx *= drag;
         vy *= drag;
         vz *= drag;
@@ -524,7 +568,10 @@ export class ArenaRagdollSystem {
           if (fullCollision) {
             tmpVel.subVectors(n.pos, n.prev).divideScalar(dt);
             const speedSqBefore = tmpVel.lengthSq();
-            const hit = this.arena.resolveSphere(n.pos, tmpVel, n.radius, 0.16, 0.72);
+            const isTorso = n === r.nodes.hips || n === r.nodes.chest;
+            const bounce = r.age < 0.45 ? (isTorso ? 0.20 : 0.28) : 0.10;
+            const friction = r.age < 0.45 ? (isTorso ? 0.74 : 0.78) : 0.68;
+            const hit = this.arena.resolveSphere(n.pos, tmpVel, n.radius, bounce, friction);
             if (hit) {
               n.grounded = true;
               n.prev.copy(n.pos).addScaledVector(tmpVel, -dt);
@@ -535,7 +582,7 @@ export class ArenaRagdollSystem {
               }
             }
           } else {
-            const floorH = getArenaSurfaceHeight(n.pos.x, n.pos.z, n.pos.y + 0.35);
+            const floorH = 0.0;
             if (n.pos.y - n.radius < floorH) {
               n.pos.y = floorH + n.radius;
               n.grounded = true;

@@ -488,7 +488,7 @@ export function GameMenuModal({
           ) : (
             <span>
               Controls: <strong>WASD</strong> Move · <strong>Shift</strong> Sprint ·{' '}
-              <strong>Space</strong> Jump · <strong>M / V</strong> Mute Mic · <strong>E</strong> Sit /
+              <strong>Space</strong> Jump · <strong>M</strong> Mute Mic · <strong>E</strong> Sit /
               Stand / Share at Podium · <strong>F</strong> Free Look on Couch ·{' '}
               <strong>ESC</strong> Menu
             </span>
@@ -509,7 +509,7 @@ export function GameMenuModal({
           aria-modal="true"
           aria-label="Pixacity Room Menu"
           onClick={(e) => e.stopPropagation()}
-          className="w-full max-w-3xl h-full max-h-[380px] pix-card rounded-2xl p-3 flex flex-col gap-2 overflow-hidden"
+          className="w-full max-w-3xl h-full max-h-[372px] pix-card rounded-2xl p-2.5 flex flex-col gap-2 overflow-hidden"
         >
           {/* Compact Top Header Strip */}
           <div className="shrink-0 flex items-center justify-between gap-2">
@@ -563,11 +563,11 @@ export function GameMenuModal({
           {/* 2-Column Split Body */}
           <div className="flex-1 min-h-0 grid grid-cols-[192px_1fr] gap-2.5">
             {/* Left Sidebar: Nav + Quick Toggles + Leave */}
-            <div className="flex flex-col gap-1.5 min-h-0 overflow-y-auto pix-scroll pr-0.5">
+            <div className="flex flex-col gap-1 min-h-0 overflow-y-auto pix-scroll pr-0.5">
               <button
                 type="button"
                 onClick={() => setActiveTab('room')}
-                className={`min-h-[34px] px-3 rounded-xl text-xs font-extrabold border-2 border-[#111111] flex items-center justify-start gap-1.5 cursor-pointer transition shrink-0 ${
+                className={`min-h-[30px] px-2.5 rounded-xl text-xs font-extrabold border-2 border-[#111111] flex items-center justify-start gap-1.5 cursor-pointer transition shrink-0 ${
                   activeTab === 'room'
                     ? 'bg-[#ffd500] text-[#111111] shadow-[2px_2px_0_#111111]'
                     : 'bg-[#f4f9ff] text-[#333333]'
@@ -582,7 +582,7 @@ export function GameMenuModal({
               <button
                 type="button"
                 onClick={() => setActiveTab('settings')}
-                className={`min-h-[34px] px-3 rounded-xl text-xs font-extrabold border-2 border-[#111111] flex items-center justify-start gap-1.5 cursor-pointer transition shrink-0 ${
+                className={`min-h-[30px] px-2.5 rounded-xl text-xs font-extrabold border-2 border-[#111111] flex items-center justify-start gap-1.5 cursor-pointer transition shrink-0 ${
                   activeTab === 'settings'
                     ? 'bg-[#ffd500] text-[#111111] shadow-[2px_2px_0_#111111]'
                     : 'bg-[#f4f9ff] text-[#333333]'
@@ -701,7 +701,7 @@ export function GameMenuModal({
         aria-modal="true"
         aria-label="Pixacity Room Menu"
         onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-xl pix-card rounded-3xl p-4 sm:p-6 flex flex-col gap-3.5 max-h-[90svh] overflow-hidden"
+        className="w-full max-w-xl pix-card rounded-3xl p-4 sm:p-5 flex flex-col gap-3 max-h-[92dvh] overflow-hidden"
       >
         {/* Header + Resume CTA */}
         <div className="flex items-center justify-between gap-2">
@@ -851,7 +851,7 @@ export function GameMenuModal({
         </div>
 
         {/* Scrollable Tab Body */}
-        <div className="flex-1 overflow-y-auto pix-scroll pr-1 flex flex-col gap-2.5">
+        <div className="flex-1 min-h-0 overflow-y-auto pix-scroll pr-1 flex flex-col gap-2.5">
           {renderTabContent()}
         </div>
 

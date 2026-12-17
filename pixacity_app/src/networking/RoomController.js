@@ -1329,7 +1329,12 @@ export class RoomController {
     this._clearPartyVoteTimer();
     this.partySession.phase = 'playing';
     this.partySession.selectedGame = 'arena_shooter';
-    this.partySession.matchPayload = matchPayload || null;
+    this.partySession.matchPayload = matchPayload
+      ? {
+          ...matchPayload,
+          matchId: matchPayload.matchId || `match_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
+        }
+      : null;
     this.partySession.standings = null;
     this._broadcastPartySession();
   }

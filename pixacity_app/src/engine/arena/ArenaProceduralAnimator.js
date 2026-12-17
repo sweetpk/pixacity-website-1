@@ -99,6 +99,9 @@ export class ArenaProceduralAnimator {
     this.reloadBlend = 0;
     this.downedDrop = 0;
     this.crouchBlend = 0;
+    this._airTime = 0;
+    this._airBlend = 0;
+    this._smoothAimPitch = 0;
 
     this.fireKick = 0;
     this.slashTimer = 0;
@@ -374,7 +377,7 @@ export class ArenaProceduralAnimator {
     const velZ = state.vel?.z ?? 0;
     const yaw = state.yaw ?? 0;
     const grounded = state.grounded ?? true;
-    const aimPitch = state.aimPitch ?? 0;
+    const rawAimPitch = state.aimPitch ?? 0;
     const weaponType = state.weaponType ?? 'rifle';
     const isReloading = state.isReloading ?? false;
     const reloadProg = state.reloadProg ?? 0;
@@ -384,20 +387,34 @@ export class ArenaProceduralAnimator {
     this.slashTimer = Math.max(0, this.slashTimer - dt);
     this.hitFlinch = Math.max(0, this.hitFlinch - dt * 5.2);
 
-    if (grounded && !this.wasGrounded) {
-      this.landCompress = 1.0;
+    this._smoothAimPitch = damp(this._smoothAimPitch, rawAimPitch, 22, dt);
+    const aimPitch = this._smoothAimPitch;
+
+    if (!grounded) {
+      this._airTime += dt;
+    } else {
+      // Only trigger landing compression after sustained airborne time, ignoring 1-2 frame ramp seam flickers
+      if (!this.wasGrounded && this._airTime > 0.14) {
+        this.landCompress = Math.min(1.0, (this._airTime - 0.1) * 4.5);
+      }
+      this._airTime = 0;
     }
     this.wasGrounded = grounded;
-    this.landCompress = Math.max(0, this.landCompress - dt * 4.8);
+    this.landCompress = Math.max(0, this.landCompress - dt * 5.4);
+    this._airBlend = damp(this._airBlend, grounded || this._airTime < 0.08 ? 0 : 1, 14, dt);
 
     const fwdX = -Math.sin(yaw);
     const fwdZ = -Math.cos(yaw);
     const rightX = Math.cos(yaw);
     const rightZ = -Math.sin(yaw);
 
-    const rawFwd = velX * fwdX + velZ * fwdZ;
-    const rawRight = velX * rightX + velZ * rightZ;
+    let rawFwd = velX * fwdX + velZ * fwdZ;
+    let rawRight = velX * rightX + velZ * rightZ;
     const rawSpeed = Math.hypot(rawFwd, rawRight);
+    if (rawSpeed < 0.08) {
+      rawFwd = 0;
+      rawRight = 0;
+    }
 
     this.velFwd = damp(this.velFwd, rawFwd, 14, dt);
     this.velRight = damp(this.velRight, rawRight, 14, dt);
@@ -547,12 +564,11 @@ export class ArenaProceduralAnimator {
     const restHips = this.char.restPose['Hips'];
     if (hips && restHips) {
       hips.position.copy(restHips.pos);
-      const bob =
+      const groundBob =
         bothLegsLost || oneLegLost
           ? Math.abs(Math.cos(this.runPhase)) * 0.018 * stride - this.landCompress * 0.035
-          : grounded
-            ? Math.abs(Math.cos(this.runPhase)) * 0.045 * stride - this.landCompress * 0.09
-            : 0.03;
+          : Math.abs(Math.cos(this.runPhase)) * 0.045 * stride - this.landCompress * 0.09;
+      const bob = THREE.MathUtils.lerp(groundBob, 0.03, bothLegsLost || oneLegLost ? 0 : this._airBlend);
       if (hips.parent) {
         const crouchDrop = !(bothLegsLost || oneLegLost) ? this.crouchBlend * 0.42 : 0;
         hips.position.y += (bob - this.downedDrop - crouchDrop) * this.hipsInvScaleY;

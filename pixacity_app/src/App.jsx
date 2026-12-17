@@ -151,7 +151,7 @@ export default function App() {
                 >
                   <div className="pix-hud-pill rounded-full px-3.5 py-1 text-[11px] font-extrabold text-[#111111]">
                     Click anywhere to lock cursor &amp; look · <strong>ESC</strong> Menu ·{' '}
-                    <strong>M / V</strong> Mic
+                    <strong>M</strong> Mic
                   </div>
                 </div>
               )}
@@ -245,6 +245,7 @@ export default function App() {
                 micEnabled={session.micEnabled}
                 speakerMuted={session.speakerMuted}
                 masterVolume={session.masterVolume}
+                arenaGameVolume={session.arenaGameVolume}
                 quality={session.quality}
                 sensitivity={session.sensitivity}
                 localMutedPeers={session.localMutedPeers}
@@ -254,6 +255,7 @@ export default function App() {
                 onToggleMic={session.toggleMic}
                 onToggleSpeaker={session.toggleSpeaker}
                 onMasterVolumeChange={session.changeMasterVolume}
+                onArenaGameVolumeChange={session.setArenaGameVolume}
                 onQualityChange={session.setQuality}
                 onSensitivityChange={session.setSensitivity}
                 onToggleLocalMutePeer={session.toggleLocalMutePeer}

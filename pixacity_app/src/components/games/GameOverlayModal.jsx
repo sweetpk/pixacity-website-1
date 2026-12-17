@@ -37,7 +37,7 @@ export function GameOverlayModal({
         if (type !== 'range' && type !== 'button' && type !== 'checkbox') return;
       }
 
-      if (e.code === 'KeyM' || e.code === 'KeyV') {
+      if (e.code === 'KeyM') {
         e.preventDefault();
         onToggleMicRef.current?.();
       }

@@ -4,6 +4,8 @@ const ARENA_SOUND_URLS = {
   grenade_explosion: './sounds/arena/grenade_explosion.mp3',
 };
 
+const _cachedRawAudio = new Map();
+
 /**
  * Hybrid Web Audio sound engine for Arena Shooter:
  * Uses recorded rifle/grenade clips + lightweight procedural SFX.
@@ -27,9 +29,15 @@ export class ArenaSoundEngine {
     await Promise.all(
       entries.map(async ([key, url]) => {
         try {
+          if (_cachedRawAudio.has(key)) {
+            this.rawAudio[key] = _cachedRawAudio.get(key);
+            return;
+          }
           const res = await fetch(url);
           if (!res.ok) return;
-          this.rawAudio[key] = await res.arrayBuffer();
+          const buf = await res.arrayBuffer();
+          _cachedRawAudio.set(key, buf);
+          this.rawAudio[key] = buf;
         } catch {
           // Fallback to procedural SFX if fetch fails
         }

@@ -32,6 +32,7 @@ export function ArenaShooterOverlay({
   micEnabled,
   speakerMuted,
   masterVolume,
+  arenaGameVolume = 0.8,
   quality,
   sensitivity,
   localMutedPeers,
@@ -41,6 +42,7 @@ export function ArenaShooterOverlay({
   onToggleMic,
   onToggleSpeaker,
   onMasterVolumeChange,
+  onArenaGameVolumeChange,
   onQualityChange,
   onSensitivityChange,
   onToggleLocalMutePeer,
@@ -163,11 +165,15 @@ export function ArenaShooterOverlay({
     }
   }, [isTouchMode]);
 
+  const matchPayloadRef = useRef(partySession?.matchPayload || null);
+  matchPayloadRef.current = partySession?.matchPayload || null;
+  const matchKey = partySession?.matchPayload?.matchId || (partySession?.matchPayload ? 'active_match' : null);
+
   // Mount & run ArenaEngine for this match
   useEffect(() => {
     const container = mountRef.current;
-    const matchPayload = partySession?.matchPayload;
-    if (!container || !matchPayload) return undefined;
+    const matchPayload = matchPayloadRef.current;
+    if (!container || !matchKey || !matchPayload) return undefined;
 
     let disposed = false;
     setLoading(true);
@@ -194,7 +200,9 @@ export function ArenaShooterOverlay({
         onReady: () => {
           if (!disposed) {
             setLoading(false);
-            if (!isTouchMode) engine.requestPointerLock();
+            if (!isTouchMode && !isPostMatchRef.current && !pausedRef.current) {
+              engine.requestPointerLock();
+            }
           }
         },
         onPauseRequested: () => {
@@ -279,7 +287,7 @@ export function ArenaShooterOverlay({
     });
     engineRef.current = engine;
     engine.setSoundMuted(speakerMuted);
-    engine.setSoundVolume(masterVolume);
+    engine.setSoundVolume(arenaGameVolume);
 
     const unsubPackets = subscribePartyGamePackets?.((fromPeerId, payload) => {
       engine.handleNetworkPacket(fromPeerId, payload);
@@ -302,7 +310,7 @@ export function ArenaShooterOverlay({
       engine.dispose();
       engineRef.current = null;
     };
-  }, [partySession?.matchPayload]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [matchKey]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Sync runtime quality, sensitivity & audio into ArenaEngine
   useEffect(() => {
@@ -318,8 +326,8 @@ export function ArenaShooterOverlay({
   }, [speakerMuted]);
 
   useEffect(() => {
-    engineRef.current?.setSoundVolume(masterVolume);
-  }, [masterVolume]);
+    engineRef.current?.setSoundVolume(arenaGameVolume);
+  }, [arenaGameVolume]);
 
   useEffect(() => {
     engineRef.current?.setTouchMode(isTouchMode);
@@ -327,9 +335,19 @@ export function ArenaShooterOverlay({
 
   useEffect(() => {
     if (isPostMatch) {
+      setLoading(false);
       setPaused(false);
       setScoreboardOpen(false);
-      engineRef.current?.setPaused(false);
+      setDeathInfo(null);
+      setBannerText('');
+      engineRef.current?.forceGameOver();
+      if (document.pointerLockElement) {
+        try {
+          document.exitPointerLock?.();
+        } catch {
+          // ignore
+        }
+      }
     }
   }, [isPostMatch]);
 
@@ -337,10 +355,11 @@ export function ArenaShooterOverlay({
   useEffect(() => {
     const clearTouchVisuals = () => {
       if (joyKnobRef.current) joyKnobRef.current.style.transform = 'translate3d(0px, 0px, 0px)';
-      joyBaseRef.current?.classList.remove('active', 'sprinting');
-      sprintBadgeRef.current?.classList.remove('active');
-      btnFireRef.current?.classList.remove('active');
-      btnFireLeftRef.current?.classList.remove('active');
+      joyBaseRef.current?.removeAttribute('data-active');
+      joyBaseRef.current?.removeAttribute('data-sprinting');
+      sprintBadgeRef.current?.removeAttribute('data-active');
+      btnFireRef.current?.removeAttribute('data-active');
+      btnFireLeftRef.current?.removeAttribute('data-active');
       engineRef.current?.resetTouchInputs();
     };
     if (paused || isPostMatch) {
@@ -357,9 +376,9 @@ export function ArenaShooterOverlay({
     };
   }, [paused, isPostMatch]);
 
-  // Bind exact Thaye-Thaye multi-touch listeners (passive: false, independent touch IDs)
+  // Bind window-tracked multi-touch listeners (passive: false, independent touch IDs immune to React re-renders)
   useEffect(() => {
-    if (!isTouchMode || loading) return undefined;
+    if (!isTouchMode || loading || isPostMatch) return undefined;
 
     const joyZone = joyZoneRef.current;
     const joyBase = joyBaseRef.current;
@@ -387,11 +406,20 @@ export function ArenaShooterOverlay({
     let fireLastY = 0;
     let fireLeftTouchId = null;
 
+    const hasActiveTouch = (touchList, id) => {
+      if (id === null || !touchList) return false;
+      for (let i = 0; i < touchList.length; i += 1) {
+        if (touchList[i].identifier === id) return true;
+      }
+      return false;
+    };
+
     const resetJoystick = () => {
       joyTouchId = null;
       if (joyKnob) joyKnob.style.transform = 'translate3d(0px, 0px, 0px)';
-      joyBase?.classList.remove('active', 'sprinting');
-      sprintBadge?.classList.remove('active');
+      joyBase?.removeAttribute('data-active');
+      joyBase?.removeAttribute('data-sprinting');
+      sprintBadge?.removeAttribute('data-active');
       engineRef.current?.setTouchJoystick(0, 0, false);
     };
 
@@ -420,152 +448,129 @@ export function ArenaShooterOverlay({
 
       engineRef.current?.setTouchJoystick(moveX, moveY, sprinting);
       const showSprint = sprinting && !engineRef.current?.adsDown && !engineRef.current?.player?.isLegCrippled();
-      joyBase?.classList.toggle('sprinting', Boolean(showSprint));
-      sprintBadge?.classList.toggle('active', Boolean(showSprint));
+      if (showSprint) {
+        joyBase?.setAttribute('data-sprinting', '1');
+        sprintBadge?.setAttribute('data-active', '1');
+      } else {
+        joyBase?.removeAttribute('data-sprinting');
+        sprintBadge?.removeAttribute('data-active');
+      }
     };
 
     const onJoyStart = (e) => {
       e.preventDefault();
-      if (pausedRef.current || isPostMatchRef.current || joyTouchId !== null) return;
+      if (pausedRef.current || isPostMatchRef.current) return;
+      if (joyTouchId !== null && !hasActiveTouch(e.touches, joyTouchId)) {
+        resetJoystick();
+      }
+      if (joyTouchId !== null) return;
       engineRef.current?.sound.init();
-      const t = e.changedTouches[0];
+      const t = e.changedTouches?.[0];
       if (!t) return;
       joyTouchId = t.identifier;
       const rect = (joyBase || joyZone).getBoundingClientRect();
       joyOriginX = rect.left + rect.width * 0.5;
       joyOriginY = rect.top + rect.height * 0.5;
       joyMaxRadius = Math.max(40, rect.width * 0.38);
-      joyBase?.classList.add('active');
+      joyBase?.setAttribute('data-active', '1');
       updateJoystick(t);
-    };
-    const onJoyMove = (e) => {
-      e.preventDefault();
-      if (joyTouchId === null) return;
-      for (let i = 0; i < e.changedTouches.length; i += 1) {
-        if (e.changedTouches[i].identifier === joyTouchId) {
-          updateJoystick(e.changedTouches[i]);
-          break;
-        }
-      }
-    };
-    const onJoyEnd = (e) => {
-      if (joyTouchId === null) return;
-      for (let i = 0; i < e.changedTouches.length; i += 1) {
-        if (e.changedTouches[i].identifier === joyTouchId) {
-          resetJoystick();
-          break;
-        }
-      }
     };
 
     const onLookStart = (e) => {
       e.preventDefault();
-      if (pausedRef.current || isPostMatchRef.current || lookTouchId !== null) return;
+      if (pausedRef.current || isPostMatchRef.current) return;
+      if (lookTouchId !== null && !hasActiveTouch(e.touches, lookTouchId)) {
+        lookTouchId = null;
+      }
+      if (lookTouchId !== null) return;
       engineRef.current?.sound.init();
-      const t = e.changedTouches[0];
+      const t = e.changedTouches?.[0];
       if (!t) return;
       lookTouchId = t.identifier;
       lookLastX = t.clientX;
       lookLastY = t.clientY;
       engineRef.current?.setTouchLooking(true);
     };
-    const onLookMove = (e) => {
-      e.preventDefault();
-      if (lookTouchId === null) return;
-      for (let i = 0; i < e.changedTouches.length; i += 1) {
-        const t = e.changedTouches[i];
-        if (t.identifier === lookTouchId) {
-          const dx = t.clientX - lookLastX;
-          const dy = t.clientY - lookLastY;
-          lookLastX = t.clientX;
-          lookLastY = t.clientY;
-          engineRef.current?.applyTouchLook(dx, dy);
-          break;
-        }
-      }
-    };
-    const onLookEnd = (e) => {
-      if (lookTouchId === null) return;
-      for (let i = 0; i < e.changedTouches.length; i += 1) {
-        if (e.changedTouches[i].identifier === lookTouchId) {
-          lookTouchId = null;
-          engineRef.current?.setTouchLooking(fireTouchId !== null);
-          break;
-        }
-      }
-    };
 
     const onFireStart = (e) => {
       e.preventDefault();
       e.stopPropagation();
       if (pausedRef.current || isPostMatchRef.current) return;
-      const t = e.changedTouches[0];
+      if (fireTouchId !== null && !hasActiveTouch(e.touches, fireTouchId)) {
+        fireTouchId = null;
+      }
+      const t = e.changedTouches?.[0];
       if (t && fireTouchId === null) {
         fireTouchId = t.identifier;
         fireLastX = t.clientX;
         fireLastY = t.clientY;
       }
-      btnFire?.classList.add('active');
+      btnFire?.setAttribute('data-active', '1');
       engineRef.current?.setTouchLooking(true);
       engineRef.current?.setTouchFire(true, true);
-    };
-    const onFireMove = (e) => {
-      e.preventDefault();
-      e.stopPropagation();
-      if (fireTouchId === null) return;
-      for (let i = 0; i < e.changedTouches.length; i += 1) {
-        const t = e.changedTouches[i];
-        if (t.identifier === fireTouchId) {
-          const dx = t.clientX - fireLastX;
-          const dy = t.clientY - fireLastY;
-          fireLastX = t.clientX;
-          fireLastY = t.clientY;
-          engineRef.current?.applyTouchLook(dx, dy);
-          break;
-        }
-      }
-    };
-    const onFireEnd = (e) => {
-      e.preventDefault();
-      e.stopPropagation();
-      for (let i = 0; i < e.changedTouches.length; i += 1) {
-        if (e.changedTouches[i].identifier === fireTouchId) {
-          fireTouchId = null;
-          break;
-        }
-      }
-      if (fireTouchId === null) {
-        btnFire?.classList.remove('active');
-        engineRef.current?.setTouchLooking(lookTouchId !== null);
-        engineRef.current?.setTouchFire(fireLeftTouchId !== null, false);
-      }
     };
 
     const onFireLeftStart = (e) => {
       e.preventDefault();
       e.stopPropagation();
       if (pausedRef.current || isPostMatchRef.current) return;
-      const t = e.changedTouches[0];
-      if (t && fireLeftTouchId === null) fireLeftTouchId = t.identifier;
-      btnFireLeft?.classList.add('active');
+      if (fireLeftTouchId !== null && !hasActiveTouch(e.touches, fireLeftTouchId)) {
+        fireLeftTouchId = null;
+      }
+      const t = e.changedTouches?.[0];
+      if (t && fireLeftTouchId === null) {
+        fireLeftTouchId = t.identifier;
+      }
+      btnFireLeft?.setAttribute('data-active', '1');
       engineRef.current?.setTouchFire(true, true);
     };
-    const onFireLeftMove = (e) => {
-      e.preventDefault();
-      e.stopPropagation();
-    };
-    const onFireLeftEnd = (e) => {
-      e.preventDefault();
-      e.stopPropagation();
+
+    const onWindowTouchMove = (e) => {
+      if (pausedRef.current || isPostMatchRef.current || !e.changedTouches) return;
       for (let i = 0; i < e.changedTouches.length; i += 1) {
-        if (e.changedTouches[i].identifier === fireLeftTouchId) {
-          fireLeftTouchId = null;
-          break;
+        const t = e.changedTouches[i];
+        if (t.identifier === joyTouchId) {
+          e.preventDefault();
+          updateJoystick(t);
+        } else if (t.identifier === lookTouchId) {
+          e.preventDefault();
+          const dx = t.clientX - lookLastX;
+          const dy = t.clientY - lookLastY;
+          lookLastX = t.clientX;
+          lookLastY = t.clientY;
+          engineRef.current?.applyTouchLook(dx, dy);
+        } else if (t.identifier === fireTouchId) {
+          e.preventDefault();
+          const dx = t.clientX - fireLastX;
+          const dy = t.clientY - fireLastY;
+          fireLastX = t.clientX;
+          fireLastY = t.clientY;
+          engineRef.current?.applyTouchLook(dx, dy);
+        } else if (t.identifier === fireLeftTouchId) {
+          e.preventDefault();
         }
       }
-      if (fireLeftTouchId === null) {
-        btnFireLeft?.classList.remove('active');
-        engineRef.current?.setTouchFire(fireTouchId !== null, false);
+    };
+
+    const onWindowTouchEnd = (e) => {
+      if (!e.changedTouches) return;
+      for (let i = 0; i < e.changedTouches.length; i += 1) {
+        const id = e.changedTouches[i].identifier;
+        if (id === joyTouchId) {
+          resetJoystick();
+        } else if (id === lookTouchId) {
+          lookTouchId = null;
+          engineRef.current?.setTouchLooking(fireTouchId !== null);
+        } else if (id === fireTouchId) {
+          fireTouchId = null;
+          btnFire?.removeAttribute('data-active');
+          engineRef.current?.setTouchLooking(lookTouchId !== null);
+          engineRef.current?.setTouchFire(fireLeftTouchId !== null, false);
+        } else if (id === fireLeftTouchId) {
+          fireLeftTouchId = null;
+          btnFireLeft?.removeAttribute('data-active');
+          engineRef.current?.setTouchFire(fireTouchId !== null, false);
+        }
       }
     };
 
@@ -595,24 +600,13 @@ export function ArenaShooterOverlay({
     };
 
     joyZone?.addEventListener('touchstart', onJoyStart, { passive: false });
-    joyZone?.addEventListener('touchmove', onJoyMove, { passive: false });
-    joyZone?.addEventListener('touchend', onJoyEnd, { passive: false });
-    joyZone?.addEventListener('touchcancel', onJoyEnd, { passive: false });
-
     lookZone?.addEventListener('touchstart', onLookStart, { passive: false });
-    lookZone?.addEventListener('touchmove', onLookMove, { passive: false });
-    lookZone?.addEventListener('touchend', onLookEnd, { passive: false });
-    lookZone?.addEventListener('touchcancel', onLookEnd, { passive: false });
-
     btnFire?.addEventListener('touchstart', onFireStart, { passive: false });
-    btnFire?.addEventListener('touchmove', onFireMove, { passive: false });
-    btnFire?.addEventListener('touchend', onFireEnd, { passive: false });
-    btnFire?.addEventListener('touchcancel', onFireEnd, { passive: false });
-
     btnFireLeft?.addEventListener('touchstart', onFireLeftStart, { passive: false });
-    btnFireLeft?.addEventListener('touchmove', onFireLeftMove, { passive: false });
-    btnFireLeft?.addEventListener('touchend', onFireLeftEnd, { passive: false });
-    btnFireLeft?.addEventListener('touchcancel', onFireLeftEnd, { passive: false });
+
+    window.addEventListener('touchmove', onWindowTouchMove, { passive: false });
+    window.addEventListener('touchend', onWindowTouchEnd, { passive: false });
+    window.addEventListener('touchcancel', onWindowTouchEnd, { passive: false });
 
     const unbindTaps = [
       bindTap(btnAds, () => engineRef.current?.toggleTouchAds()),
@@ -625,24 +619,15 @@ export function ArenaShooterOverlay({
 
     return () => {
       joyZone?.removeEventListener('touchstart', onJoyStart);
-      joyZone?.removeEventListener('touchmove', onJoyMove);
-      joyZone?.removeEventListener('touchend', onJoyEnd);
-      joyZone?.removeEventListener('touchcancel', onJoyEnd);
       lookZone?.removeEventListener('touchstart', onLookStart);
-      lookZone?.removeEventListener('touchmove', onLookMove);
-      lookZone?.removeEventListener('touchend', onLookEnd);
-      lookZone?.removeEventListener('touchcancel', onLookEnd);
       btnFire?.removeEventListener('touchstart', onFireStart);
-      btnFire?.removeEventListener('touchmove', onFireMove);
-      btnFire?.removeEventListener('touchend', onFireEnd);
-      btnFire?.removeEventListener('touchcancel', onFireEnd);
       btnFireLeft?.removeEventListener('touchstart', onFireLeftStart);
-      btnFireLeft?.removeEventListener('touchmove', onFireLeftMove);
-      btnFireLeft?.removeEventListener('touchend', onFireLeftEnd);
-      btnFireLeft?.removeEventListener('touchcancel', onFireLeftEnd);
+      window.removeEventListener('touchmove', onWindowTouchMove);
+      window.removeEventListener('touchend', onWindowTouchEnd);
+      window.removeEventListener('touchcancel', onWindowTouchEnd);
       for (const u of unbindTaps) u();
     };
-  }, [isTouchMode, loading]);
+  }, [isTouchMode, loading, isPostMatch]);
 
   const mins = String(Math.floor(hud.timerSec / 60)).padStart(2, '0');
   const secs = String(hud.timerSec % 60).padStart(2, '0');
@@ -1007,306 +992,338 @@ export function ArenaShooterOverlay({
           onClick={() => isTouchMode && setScoreboardOpen(false)}
         >
           <div
-            className="pix-card rounded-3xl w-full max-w-lg max-h-[86dvh] overflow-y-auto pix-scroll p-3.5 sm:p-5 flex flex-col gap-3"
+            className="pix-card rounded-3xl w-full max-w-lg max-h-[90dvh] overflow-hidden flex flex-col"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="flex items-center justify-between gap-2 pb-2 border-b-2 border-[#111111]/15">
+            <div className="shrink-0 flex items-center justify-between gap-2 px-4 pt-3 pb-2.5 border-b-2 border-[#111111]/12">
               <div className="flex items-center gap-2">
-                <div className="w-8 h-8 rounded-xl bg-[#ffd500] border-2 border-[#111111] shadow-[2px_2px_0_#111111] flex items-center justify-center shrink-0">
-                  <Trophy className="w-4 h-4 text-[#111111]" />
+                <div className="w-7 h-7 rounded-xl bg-[#ffd500] border-2 border-[#111111] shadow-[2px_2px_0_#111111] flex items-center justify-center shrink-0">
+                  <Trophy className="w-3.5 h-3.5 text-[#111111]" />
                 </div>
-                <h3 className="font-display text-base sm:text-lg font-black text-[#111111] tracking-wide">
+                <h3 className="font-display text-base font-black text-[#111111] tracking-wide">
                   SCOREBOARD
                 </h3>
               </div>
               <div className="flex items-center gap-2">
-                <span className="px-2.5 py-0.5 rounded-full bg-[#dbeafe] border border-[#111111] text-[10.5px] font-extrabold text-[#0662d1]">
+                <span className="px-2.5 py-0.5 rounded-full bg-[#dbeafe] border border-[#111111] text-[10px] font-extrabold text-[#0662d1]">
                   {hud.standings.length} FIGHTERS
                 </span>
                 <button
                   type="button"
                   aria-label="Close Scoreboard"
                   onClick={() => setScoreboardOpen(false)}
-                  className="w-8 h-8 rounded-full bg-[#f1f5f9] hover:bg-[#e2e8f0] border-2 border-[#111111] flex items-center justify-center text-[#111111] cursor-pointer"
+                  className="w-7 h-7 rounded-full bg-[#f1f5f9] hover:bg-[#e2e8f0] border-2 border-[#111111] flex items-center justify-center text-[#111111] cursor-pointer"
                 >
-                  <X className="w-4 h-4" />
+                  <X className="w-3.5 h-3.5" />
                 </button>
               </div>
             </div>
-            <table className="w-full text-xs text-[#111111]">
-              <thead>
-                <tr className="text-left text-[10.5px] font-extrabold text-[#475569] uppercase border-b-2 border-[#111111]/15">
-                  <th className="py-1.5 px-1">#</th>
-                  <th className="py-1.5 px-1">PLAYER</th>
-                  <th className="py-1.5 px-1">K</th>
-                  <th className="py-1.5 px-1">D</th>
-                  <th className="py-1.5 px-1">K/D</th>
-                  {bloodEnabled && <th className="py-1.5 px-1">GIBS</th>}
-                  <th className="py-1.5 px-1 text-right">VOICE</th>
-                </tr>
-              </thead>
-              <tbody>
-                {hud.standings.map((row, idx) => {
-                  const kd = row.deaths === 0 ? row.kills.toFixed(1) : (row.kills / row.deaths).toFixed(2);
-                  const isRemoteHuman = row.isHuman && row.id !== localPeerId;
-                  const isLocallyMuted = localMutedSet.has(row.id);
-                  return (
-                    <tr
-                      key={row.id}
-                      className={`border-b border-[#111111]/10 ${
-                        row.isPlayer ? 'bg-[#fff9d6] font-extrabold' : 'font-bold'
-                      }`}
-                    >
-                      <td className="py-2 px-1 text-[#475569]">#{idx + 1}</td>
-                      <td className="py-2 px-1">
-                        <span className="inline-flex items-center gap-1.5 text-[#111111]">
-                          <span
-                            className="w-2.5 h-2.5 rounded-full border border-[#111111] shrink-0"
-                            style={{ background: row.hex }}
-                          />
-                          <span className="truncate max-w-[120px] sm:max-w-[160px]">{row.name}</span>
-                        </span>
-                      </td>
-                      <td className="py-2 px-1">{row.kills}</td>
-                      <td className="py-2 px-1">{row.deaths}</td>
-                      <td className="py-2 px-1">{kd}</td>
-                      {bloodEnabled && <td className="py-2 px-1">{row.gibs}</td>}
-                      <td className="py-2 px-1 text-right">
-                        {isRemoteHuman && (
-                          <button
-                            type="button"
-                            onClick={() => onToggleLocalMutePeer?.(row.id)}
-                            className={`px-2.5 py-0.5 rounded-full border border-[#111111] text-[10px] font-extrabold cursor-pointer ${
-                              isLocallyMuted
-                                ? 'bg-[#fee2e2] text-[#b91c1c]'
-                                : 'bg-[#eaf5ff] text-[#0662d1]'
-                            }`}
-                          >
-                            {isLocallyMuted ? 'Unmute' : 'Mute'}
-                          </button>
-                        )}
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
+            <div className="flex-1 min-h-0 overflow-y-auto pix-scroll px-4 py-2">
+              <table className="w-full text-xs text-[#111111]">
+                <thead>
+                  <tr className="text-left text-[10px] font-extrabold text-[#475569] uppercase border-b-2 border-[#111111]/15">
+                    <th className="py-1 px-1">#</th>
+                    <th className="py-1 px-1">PLAYER</th>
+                    <th className="py-1 px-1">K</th>
+                    <th className="py-1 px-1">D</th>
+                    <th className="py-1 px-1">K/D</th>
+                    {bloodEnabled && <th className="py-1 px-1">GIBS</th>}
+                    <th className="py-1 px-1 text-right">VOICE</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {hud.standings.map((row, idx) => {
+                    const kd = row.deaths === 0 ? row.kills.toFixed(1) : (row.kills / row.deaths).toFixed(2);
+                    const isRemoteHuman = row.isHuman && row.id !== localPeerId;
+                    const isLocallyMuted = localMutedSet.has(row.id);
+                    return (
+                      <tr
+                        key={row.id}
+                        className={`border-b border-[#111111]/10 ${
+                          row.isPlayer ? 'bg-[#fff9d6] font-extrabold' : 'font-bold'
+                        }`}
+                      >
+                        <td className="py-1.5 px-1 text-[#475569]">#{idx + 1}</td>
+                        <td className="py-1.5 px-1">
+                          <span className="inline-flex items-center gap-1.5 text-[#111111]">
+                            <span
+                              className="w-2.5 h-2.5 rounded-full border border-[#111111] shrink-0"
+                              style={{ background: row.hex }}
+                            />
+                            <span className="truncate max-w-[120px] sm:max-w-[160px]">{row.name}</span>
+                          </span>
+                        </td>
+                        <td className="py-1.5 px-1">{row.kills}</td>
+                        <td className="py-1.5 px-1">{row.deaths}</td>
+                        <td className="py-1.5 px-1">{kd}</td>
+                        {bloodEnabled && <td className="py-1.5 px-1">{row.gibs}</td>}
+                        <td className="py-1.5 px-1 text-right">
+                          {isRemoteHuman && (
+                            <button
+                              type="button"
+                              onClick={() => onToggleLocalMutePeer?.(row.id)}
+                              className={`px-2 py-0.5 rounded-full border border-[#111111] text-[10px] font-extrabold cursor-pointer ${
+                                isLocallyMuted
+                                  ? 'bg-[#fee2e2] text-[#b91c1c]'
+                                  : 'bg-[#eaf5ff] text-[#0662d1]'
+                              }`}
+                            >
+                              {isLocallyMuted ? 'Unmute' : 'Mute'}
+                            </button>
+                          )}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
           </div>
         </div>
       )}
 
       {/* In-Match Pause, Voice & Individual Mute Modal */}
       {!loading && !isPostMatch && paused && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-2.5 sm:p-4 bg-black/55 backdrop-blur-sm">
-          <div className="pix-card rounded-3xl w-full max-w-md max-h-[92dvh] overflow-y-auto pix-scroll p-3.5 sm:p-5 flex flex-col gap-3">
-            <div className="flex items-center justify-between">
-              <h3 className="font-display text-lg font-extrabold text-[#111111]">
-                Arena Match Menu
-              </h3>
-              <span className="text-[11px] font-extrabold px-2.5 py-0.5 rounded-full bg-[#dbeafe] text-[#0662d1]">
-                Global Voice
-              </span>
-            </div>
-
-            <button
-              type="button"
-              onClick={() => handleTogglePause(false)}
-              className="pix-btn w-full py-2.5 rounded-full bg-[#ffd500] hover:bg-[#ffdf38] text-sm font-extrabold text-[#111111] inline-flex items-center justify-center gap-2 cursor-pointer"
-            >
-              <Play className="w-4 h-4 fill-current" />
-              <span>Resume Match</span>
-            </button>
-
-            {/* Audio & Individual Player Mute */}
-            <div className="rounded-2xl bg-[#f8fafc] border-2 border-[#111111] p-3 flex flex-col gap-2.5">
-              <div className="flex items-center justify-between gap-2">
-                <button
-                  type="button"
-                  onClick={onToggleMic}
-                  className={`pix-btn flex-1 py-1.5 rounded-full text-xs font-extrabold inline-flex items-center justify-center gap-1.5 cursor-pointer ${
-                    micEnabled ? 'bg-[#dcfce7] text-[#15803d]' : 'bg-[#fee2e2] text-[#b91c1c]'
-                  }`}
-                >
-                  {micEnabled ? <Mic className="w-3.5 h-3.5" /> : <MicOff className="w-3.5 h-3.5" />}
-                  <span>{micEnabled ? 'Mic On' : 'Mic Muted'}</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={onToggleSpeaker}
-                  className={`pix-btn flex-1 py-1.5 rounded-full text-xs font-extrabold inline-flex items-center justify-center gap-1.5 cursor-pointer ${
-                    !speakerMuted ? 'bg-white text-[#111111]' : 'bg-[#fee2e2] text-[#b91c1c]'
-                  }`}
-                >
-                  {speakerMuted ? <VolumeX className="w-3.5 h-3.5" /> : <Headphones className="w-3.5 h-3.5" />}
-                  <span>{speakerMuted ? 'Deafened' : 'Audio On'}</span>
-                </button>
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 bg-black/55 backdrop-blur-sm">
+          <div className="pix-card rounded-3xl w-full max-w-2xl max-h-[92dvh] overflow-hidden flex flex-col">
+            <div className="shrink-0 flex items-center justify-between gap-2 px-4 pt-3 pb-2 border-b-2 border-[#111111]/12">
+              <div className="flex items-center gap-2 min-w-0">
+                <h3 className="font-display text-base sm:text-lg font-extrabold text-[#111111] truncate">
+                  Arena Match Menu
+                </h3>
+                <span className="text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-[#dbeafe] text-[#0662d1] shrink-0">
+                  Global Voice
+                </span>
               </div>
-
-              <label className="flex items-center justify-between gap-3 text-xs font-bold text-[#334155]">
-                <span>Volume</span>
-                <input
-                  type="range"
-                  min={0}
-                  max={1.5}
-                  step={0.05}
-                  value={masterVolume}
-                  onChange={(e) => onMasterVolumeChange?.(Number(e.target.value))}
-                  className="pix-slider w-36"
-                />
-              </label>
-
-              {remoteHumans.length > 0 && (
-                <div className="pt-2 border-t border-[#111111]/15 flex flex-col gap-1.5">
-                  <div className="text-[11px] font-extrabold text-[#475569] uppercase tracking-wide">
-                    Player Voice Controls
-                  </div>
-                  {remoteHumans.map((p) => {
-                    const isLocallyMuted = localMutedSet.has(p.peerId);
-                    return (
-                      <div
-                        key={p.peerId}
-                        className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-xl bg-white border border-[#111111]/20"
-                      >
-                        <div className="flex items-center gap-1.5 min-w-0">
-                          {p.isHost && <Crown className="w-3.5 h-3.5 text-[#f59e0b] shrink-0" />}
-                          <span className="text-xs font-extrabold text-[#111111] truncate">{p.name}</span>
-                        </div>
-                        <div className="flex items-center gap-1.5 shrink-0">
-                          <button
-                            type="button"
-                            onClick={() => onToggleLocalMutePeer?.(p.peerId)}
-                            className={`px-2 py-0.5 rounded-full border border-[#111111] text-[10px] font-extrabold inline-flex items-center gap-1 cursor-pointer ${
-                              isLocallyMuted ? 'bg-[#fee2e2] text-[#b91c1c]' : 'bg-[#eaf5ff] text-[#0662d1]'
-                            }`}
-                            title="Mute for me"
-                          >
-                            {isLocallyMuted ? <VolumeX className="w-3 h-3" /> : <Volume2 className="w-3 h-3" />}
-                            <span>{isLocallyMuted ? 'Unmute' : 'Mute'}</span>
-                          </button>
-                          {isHost && (
-                            <button
-                              type="button"
-                              onClick={() => onHostMutePeer?.(p.peerId, !p.mutedByHost)}
-                              className={`px-2 py-0.5 rounded-full border border-[#111111] text-[10px] font-extrabold cursor-pointer ${
-                                p.mutedByHost ? 'bg-[#111111] text-white' : 'bg-white text-[#111111]'
-                              }`}
-                            >
-                              {p.mutedByHost ? 'Host Unmute' : 'Server Mute'}
-                            </button>
-                          )}
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-              )}
+              <button
+                type="button"
+                onClick={() => handleTogglePause(false)}
+                className="pix-btn px-3.5 py-1.5 rounded-full bg-[#ffd500] hover:bg-[#ffdf38] text-xs font-extrabold text-[#111111] inline-flex items-center gap-1.5 cursor-pointer shrink-0"
+              >
+                <Play className="w-3.5 h-3.5 fill-current" />
+                <span>Resume</span>
+              </button>
             </div>
 
-            {/* Sensitivity & Quality */}
-            <div className="rounded-2xl bg-[#eaf5ff] border-2 border-[#111111] p-3 flex flex-col gap-2.5">
-              <label className="flex items-center justify-between gap-3 text-xs font-bold text-[#111111]">
-                <span>Aim Sensitivity ({sensitivity.toFixed(1)}x)</span>
-                <input
-                  type="range"
-                  min={0.3}
-                  max={2.4}
-                  step={0.1}
-                  value={sensitivity}
-                  onChange={(e) => onSensitivityChange?.(Number(e.target.value))}
-                  className="pix-slider w-32"
-                />
-              </label>
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-xs font-bold text-[#111111]">Graphics</span>
-                <div className="flex items-center gap-1">
-                  {['low', 'medium', 'high'].map((q) => (
+            <div className="flex-1 min-h-0 overflow-y-auto pix-scroll px-4 py-2.5 flex flex-col gap-2.5">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 items-start">
+                {/* Audio, Game SFX & Voice Chat Controls */}
+                <div className="rounded-2xl bg-[#f8fafc] border-2 border-[#111111] p-2.5 flex flex-col gap-2">
+                  <div className="flex items-center justify-between gap-2">
                     <button
-                      key={q}
                       type="button"
-                      onClick={() => onQualityChange?.(q)}
-                      className={`px-2.5 py-1 rounded-full border border-[#111111] text-[11px] font-extrabold capitalize cursor-pointer ${
-                        quality === q ? 'bg-[#111111] text-white' : 'bg-white text-[#111111]'
+                      onClick={onToggleMic}
+                      className={`pix-btn flex-1 py-1.5 rounded-full text-xs font-extrabold inline-flex items-center justify-center gap-1.5 cursor-pointer ${
+                        micEnabled ? 'bg-[#dcfce7] text-[#15803d]' : 'bg-[#fee2e2] text-[#b91c1c]'
                       }`}
                     >
-                      {q}
+                      {micEnabled ? <Mic className="w-3.5 h-3.5" /> : <MicOff className="w-3.5 h-3.5" />}
+                      <span>{micEnabled ? 'Mic On' : 'Mic Muted'}</span>
                     </button>
-                  ))}
+                    <button
+                      type="button"
+                      onClick={onToggleSpeaker}
+                      className={`pix-btn flex-1 py-1.5 rounded-full text-xs font-extrabold inline-flex items-center justify-center gap-1.5 cursor-pointer ${
+                        !speakerMuted ? 'bg-white text-[#111111]' : 'bg-[#fee2e2] text-[#b91c1c]'
+                      }`}
+                    >
+                      {speakerMuted ? <VolumeX className="w-3.5 h-3.5" /> : <Headphones className="w-3.5 h-3.5" />}
+                      <span>{speakerMuted ? 'Deafened' : 'Audio On'}</span>
+                    </button>
+                  </div>
+
+                  <label className="flex items-center justify-between gap-2 text-xs font-bold text-[#334155]">
+                    <span className="inline-flex items-center gap-1.5 shrink-0">
+                      <Volume2 className="w-3.5 h-3.5 text-[#0662d1]" />
+                      Game Audio ({Math.round(arenaGameVolume * 100)}%)
+                    </span>
+                    <input
+                      type="range"
+                      min={0}
+                      max={1.5}
+                      step={0.05}
+                      aria-label="Game Audio Volume"
+                      value={arenaGameVolume}
+                      onChange={(e) => onArenaGameVolumeChange?.(Number(e.target.value))}
+                      className="pix-slider w-28"
+                    />
+                  </label>
+
+                  <label className="flex items-center justify-between gap-2 text-xs font-bold text-[#334155]">
+                    <span className="inline-flex items-center gap-1.5 shrink-0">
+                      <Headphones className="w-3.5 h-3.5 text-[#16a34a]" />
+                      Voice Chat ({Math.round(masterVolume * 100)}%)
+                    </span>
+                    <input
+                      type="range"
+                      min={0}
+                      max={1.5}
+                      step={0.05}
+                      aria-label="Voice Chat Volume"
+                      value={masterVolume}
+                      onChange={(e) => onMasterVolumeChange?.(Number(e.target.value))}
+                      className="pix-slider w-28"
+                    />
+                  </label>
+
+                  {remoteHumans.length > 0 && (
+                    <div className="pt-1.5 border-t border-[#111111]/15 flex flex-col gap-1">
+                      <div className="text-[10px] font-extrabold text-[#475569] uppercase tracking-wide">
+                        Player Voice Controls
+                      </div>
+                      {remoteHumans.map((p) => {
+                        const isLocallyMuted = localMutedSet.has(p.peerId);
+                        return (
+                          <div
+                            key={p.peerId}
+                            className="flex items-center justify-between gap-2 px-2 py-1 rounded-xl bg-white border border-[#111111]/20"
+                          >
+                            <div className="flex items-center gap-1.5 min-w-0">
+                              {p.isHost && <Crown className="w-3 h-3 text-[#f59e0b] shrink-0" />}
+                              <span className="text-[11px] font-extrabold text-[#111111] truncate">{p.name}</span>
+                            </div>
+                            <div className="flex items-center gap-1 shrink-0">
+                              <button
+                                type="button"
+                                onClick={() => onToggleLocalMutePeer?.(p.peerId)}
+                                className={`px-2 py-0.5 rounded-full border border-[#111111] text-[10px] font-extrabold inline-flex items-center gap-1 cursor-pointer ${
+                                  isLocallyMuted ? 'bg-[#fee2e2] text-[#b91c1c]' : 'bg-[#eaf5ff] text-[#0662d1]'
+                                }`}
+                                title="Mute for me"
+                              >
+                                {isLocallyMuted ? <VolumeX className="w-3 h-3" /> : <Volume2 className="w-3 h-3" />}
+                                <span>{isLocallyMuted ? 'Unmute' : 'Mute'}</span>
+                              </button>
+                              {isHost && (
+                                <button
+                                  type="button"
+                                  onClick={() => onHostMutePeer?.(p.peerId, !p.mutedByHost)}
+                                  className={`px-2 py-0.5 rounded-full border border-[#111111] text-[10px] font-extrabold cursor-pointer ${
+                                    p.mutedByHost ? 'bg-[#111111] text-white' : 'bg-white text-[#111111]'
+                                  }`}
+                                >
+                                  {p.mutedByHost ? 'Host Unmute' : 'Server Mute'}
+                                </button>
+                              )}
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+
+                {/* Sensitivity & Quality */}
+                <div className="rounded-2xl bg-[#eaf5ff] border-2 border-[#111111] p-2.5 flex flex-col gap-2">
+                  <label className="flex items-center justify-between gap-2 text-xs font-bold text-[#111111]">
+                    <span>Aim Sens ({sensitivity.toFixed(1)}x)</span>
+                    <input
+                      type="range"
+                      min={0.3}
+                      max={2.4}
+                      step={0.1}
+                      aria-label="Aim Sensitivity"
+                      value={sensitivity}
+                      onChange={(e) => onSensitivityChange?.(Number(e.target.value))}
+                      className="pix-slider w-28"
+                    />
+                  </label>
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-bold text-[#111111]">Graphics</span>
+                    <div className="flex items-center gap-1">
+                      {['low', 'medium', 'high'].map((q) => (
+                        <button
+                          key={q}
+                          type="button"
+                          onClick={() => onQualityChange?.(q)}
+                          className={`px-2.5 py-1 rounded-full border border-[#111111] text-[10.5px] font-extrabold capitalize cursor-pointer ${
+                            quality === q ? 'bg-[#111111] text-white' : 'bg-white text-[#111111]'
+                          }`}
+                        >
+                          {q}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                  {device.supportsFullscreen && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (document.fullscreenElement) document.exitFullscreen?.().catch(() => {});
+                        else document.documentElement.requestFullscreen?.().catch(() => {});
+                      }}
+                      className="pix-btn w-full py-1.5 rounded-full bg-white text-xs font-extrabold text-[#111111] inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                    >
+                      <Maximize2 className="w-3.5 h-3.5" />
+                      <span>Toggle Fullscreen</span>
+                    </button>
+                  )}
+                  {!isTouchMode && (
+                    <div className="text-[10.5px] font-bold text-[#475569] leading-snug pt-0.5 border-t border-[#111111]/12">
+                      WASD Move · Shift Sprint · C Crouch · V 1P/3P · 1/2/3 Weapons · R Reload · G Frag · TAB Score
+                    </div>
+                  )}
                 </div>
               </div>
-              {device.supportsFullscreen && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    if (document.fullscreenElement) document.exitFullscreen?.().catch(() => {});
-                    else document.documentElement.requestFullscreen?.().catch(() => {});
-                  }}
-                  className="pix-btn w-full py-1.5 rounded-full bg-white text-xs font-extrabold text-[#111111] inline-flex items-center justify-center gap-1.5 cursor-pointer"
-                >
-                  <Maximize2 className="w-3.5 h-3.5" />
-                  <span>Toggle Fullscreen</span>
-                </button>
-              )}
             </div>
 
-            {!isTouchMode && (
-              <div className="text-[11px] font-bold text-[#475569] text-center">
-                WASD Move · Shift Sprint · C Crouch · V 1P/3P · 1/2/3 Weapons · R Reload · G Frag · TAB Score
-              </div>
-            )}
-
-            {isHost ? (
-              <div className="flex items-center gap-2 pt-1">
-                <button
-                  type="button"
-                  onClick={onReturnToLobbyAsHost}
-                  className="pix-btn flex-1 py-2 rounded-full bg-white text-xs font-extrabold text-[#111111] cursor-pointer"
-                >
-                  Match Lobby
-                </button>
-                <button
-                  type="button"
-                  onClick={onReturnToHangoutAsHost}
-                  className="pix-btn flex-1 py-2 rounded-full bg-[#fee2e2] text-xs font-extrabold text-[#b91c1c] cursor-pointer"
-                >
-                  Exit to Hangout
-                </button>
-              </div>
-            ) : (
-              <p className="text-[11px] font-bold text-[#475569] text-center">
-                Only the host can end the match and return the party to Hangout Space.
-              </p>
-            )}
+            <div className="shrink-0 px-4 pb-3 pt-1.5 border-t border-[#111111]/10">
+              {isHost ? (
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={onReturnToLobbyAsHost}
+                    className="pix-btn flex-1 py-1.5 rounded-full bg-white text-xs font-extrabold text-[#111111] cursor-pointer"
+                  >
+                    Match Lobby
+                  </button>
+                  <button
+                    type="button"
+                    onClick={onReturnToHangoutAsHost}
+                    className="pix-btn flex-1 py-1.5 rounded-full bg-[#fee2e2] text-xs font-extrabold text-[#b91c1c] cursor-pointer"
+                  >
+                    Exit to Hangout
+                  </button>
+                </div>
+              ) : (
+                <p className="text-[11px] font-bold text-[#475569] text-center">
+                  Only the host can end the match and return the party to Hangout Space.
+                </p>
+              )}
+            </div>
           </div>
         </div>
       )}
 
       {/* Post-Match Results Overlay */}
-      {!loading && isPostMatch && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-2.5 sm:p-4 bg-black/60 backdrop-blur-sm">
-          <div className="pix-card rounded-3xl w-full max-w-lg max-h-[92dvh] overflow-y-auto pix-scroll p-3.5 sm:p-5 flex flex-col gap-3.5">
-            <div className="text-center">
-              <div className="inline-flex items-center justify-center w-12 h-12 rounded-2xl bg-[#ffd500] border-2 border-[#111111] shadow-[3px_3px_0_#111111] mb-2">
-                <Trophy className="w-6 h-6 text-[#111111]" />
+      {isPostMatch && (
+        <div className="fixed inset-0 z-50 pointer-events-auto flex items-center justify-center p-2.5 sm:p-4 bg-black/60 backdrop-blur-sm">
+          <div className="pix-card rounded-3xl w-full max-w-lg max-h-[92dvh] overflow-hidden flex flex-col">
+            <div className="shrink-0 px-4 pt-3.5 pb-2.5 border-b-2 border-[#111111]/12 flex items-center gap-3">
+              <div className="inline-flex items-center justify-center w-10 h-10 rounded-2xl bg-[#ffd500] border-2 border-[#111111] shadow-[2px_2px_0_#111111] shrink-0">
+                <Trophy className="w-5 h-5 text-[#111111]" />
               </div>
-              <h2
-                className={`font-display text-2xl sm:text-3xl font-black ${
-                  didWin ? 'text-[#0ea5e9]' : 'text-[#ef4444]'
-                }`}
-              >
-                {didWin ? 'VICTORY!' : 'MATCH COMPLETE'}
-              </h2>
-              <p className="text-xs font-bold text-[#475569] mt-1">
-                {winner
-                  ? `${winner.name} topped the Chowk with ${winner.kills} kills`
-                  : 'Final Standings'}
-              </p>
+              <div className="min-w-0">
+                <h2
+                  className={`font-display text-xl sm:text-2xl font-black leading-tight ${
+                    didWin ? 'text-[#0ea5e9]' : 'text-[#ef4444]'
+                  }`}
+                >
+                  {didWin ? 'VICTORY!' : 'MATCH COMPLETE'}
+                </h2>
+                <p className="text-[11px] font-bold text-[#475569] truncate">
+                  {winner
+                    ? `${winner.name} topped the Chowk with ${winner.kills} kills`
+                    : 'Final Standings'}
+                </p>
+              </div>
             </div>
 
-            <div className="flex flex-col gap-1.5">
+            <div className="flex-1 min-h-0 overflow-y-auto pix-scroll px-4 py-2.5 flex flex-col gap-1.5">
               {postStandings.map((row, idx) => (
                 <div
                   key={row.id}
-                  className={`flex items-center justify-between gap-2 px-3 py-2 rounded-xl border-2 border-[#111111] ${
+                  className={`flex items-center justify-between gap-2 px-3 py-1.5 rounded-xl border-2 border-[#111111] ${
                     row.id === localPeerId ? 'bg-[#fff9d6]' : 'bg-[#f8fafc]'
                   }`}
                 >
@@ -1328,36 +1345,38 @@ export function ArenaShooterOverlay({
               ))}
             </div>
 
-            {isHost ? (
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-1">
-                <button
-                  type="button"
-                  onClick={() => onLaunchAnotherMatchAsHost?.(ARENA_SPAWN_POINTS)}
-                  className="pix-btn py-2.5 rounded-full bg-[#ffd500] hover:bg-[#ffdf38] text-xs font-extrabold text-[#111111] inline-flex items-center justify-center gap-1.5 cursor-pointer"
-                >
-                  <RotateCcw className="w-3.5 h-3.5" />
-                  <span>Play Again</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={onReturnToLobbyAsHost}
-                  className="pix-btn py-2.5 rounded-full bg-white text-xs font-extrabold text-[#111111] cursor-pointer"
-                >
-                  Match Lobby
-                </button>
-                <button
-                  type="button"
-                  onClick={onReturnToHangoutAsHost}
-                  className="pix-btn py-2.5 rounded-full bg-[#eaf5ff] text-xs font-extrabold text-[#0662d1] cursor-pointer"
-                >
-                  Back to Hangout
-                </button>
-              </div>
-            ) : (
-              <div className="text-center text-xs font-extrabold text-[#0662d1] py-1">
-                Waiting for host to play again or return to Hangout Space...
-              </div>
-            )}
+            <div className="shrink-0 px-4 pb-3.5 pt-2 border-t border-[#111111]/10">
+              {isHost ? (
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => onLaunchAnotherMatchAsHost?.(ARENA_SPAWN_POINTS)}
+                    className="pix-btn py-2 rounded-full bg-[#ffd500] hover:bg-[#ffdf38] text-xs font-extrabold text-[#111111] inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                  >
+                    <RotateCcw className="w-3.5 h-3.5" />
+                    <span>Play Again</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={onReturnToLobbyAsHost}
+                    className="pix-btn py-2 rounded-full bg-white text-xs font-extrabold text-[#111111] cursor-pointer"
+                  >
+                    Match Lobby
+                  </button>
+                  <button
+                    type="button"
+                    onClick={onReturnToHangoutAsHost}
+                    className="pix-btn py-2 rounded-full bg-[#eaf5ff] text-xs font-extrabold text-[#0662d1] cursor-pointer"
+                  >
+                    Back to Hangout
+                  </button>
+                </div>
+              ) : (
+                <div className="text-center text-xs font-extrabold text-[#0662d1] py-1">
+                  Waiting for host to play again or return to Hangout Space...
+                </div>
+              )}
+            </div>
           </div>
         </div>
       )}

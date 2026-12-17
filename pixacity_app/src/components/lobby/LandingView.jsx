@@ -49,8 +49,8 @@ export function LandingView({ device, onStartCreate, onStartJoin }) {
 
   if (isCompact) {
     return (
-      <div className="fixed inset-0 overflow-y-auto pix-scroll pix-sky-bg safe-px safe-pt safe-pb flex items-center justify-center p-3">
-        <div className="w-full max-w-3xl pix-card rounded-2xl p-4 grid grid-cols-[1.05fr_1fr] gap-4 items-center my-auto">
+      <div className="fixed inset-0 overflow-hidden pix-sky-bg safe-px safe-pt safe-pb flex items-center justify-center p-2.5">
+        <div className="w-full max-w-3xl max-h-full pix-card rounded-2xl p-3.5 grid grid-cols-[1.05fr_1fr] gap-3.5 items-center my-auto overflow-hidden">
           {/* Left Column: Brand + Primary Create CTA */}
           <div className="flex flex-col gap-3 min-w-0">
             <div className="flex items-center justify-between gap-2">
@@ -137,8 +137,8 @@ export function LandingView({ device, onStartCreate, onStartJoin }) {
   }
 
   return (
-    <div className="fixed inset-0 overflow-y-auto pix-scroll pix-sky-bg flex items-start sm:items-center justify-center p-4 sm:p-6">
-      <div className="w-full max-w-lg pix-card rounded-3xl p-6 sm:p-8 flex flex-col gap-6 my-auto">
+    <div className="fixed inset-0 overflow-hidden pix-sky-bg flex items-center justify-center p-4 sm:p-5">
+      <div className="w-full max-w-lg max-h-[94dvh] pix-card rounded-3xl p-5 sm:p-6 flex flex-col gap-4 overflow-hidden">
         <div className="flex items-center justify-between gap-3">
           <div className="flex items-center gap-3">
             <img

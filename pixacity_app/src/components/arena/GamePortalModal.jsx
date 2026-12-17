@@ -56,23 +56,23 @@ export function GamePortalModal({
   const myVote = voteMap[localPeerId] || null;
 
   return (
-    <div className="fixed inset-0 z-40 flex items-center justify-center p-3 sm:p-5 bg-black/45 backdrop-blur-sm">
-      <div className="pix-card rounded-3xl w-full max-w-2xl max-h-[94dvh] overflow-y-auto pix-scroll p-3.5 sm:p-5 flex flex-col gap-3 sm:gap-4">
+    <div className="fixed inset-0 z-40 flex items-center justify-center p-2.5 sm:p-5 bg-black/45 backdrop-blur-sm">
+      <div className="pix-card rounded-3xl w-full max-w-2xl max-h-[92dvh] overflow-hidden flex flex-col">
         {/* Header */}
-        <div className="flex items-center justify-between gap-3">
+        <div className="shrink-0 flex items-center justify-between gap-3 px-4 pt-3.5 pb-2.5 border-b-2 border-[#111111]/12">
           <div className="flex items-center gap-2.5 min-w-0">
-            <div className="w-10 h-10 rounded-2xl bg-[#ffd500] border-2 border-[#111111] shadow-[2px_2px_0_#111111] flex items-center justify-center shrink-0">
-              <Gamepad2 className="w-5 h-5 text-[#111111]" />
+            <div className="w-9 h-9 rounded-2xl bg-[#ffd500] border-2 border-[#111111] shadow-[2px_2px_0_#111111] flex items-center justify-center shrink-0">
+              <Gamepad2 className="w-4.5 h-4.5 text-[#111111]" />
             </div>
             <div className="min-w-0">
-              <h2 className="font-display text-lg sm:text-xl font-extrabold text-[#111111] leading-tight truncate">
+              <h2 className="font-display text-base sm:text-xl font-extrabold text-[#111111] leading-tight truncate">
                 {phase === 'choosing'
                   ? 'Initiate Game Session'
                   : phase === 'voting'
                     ? 'Party Game Vote'
                     : 'Arena Shooter · Match Lobby'}
               </h2>
-              <p className="text-xs text-[#475569] font-semibold">
+              <p className="text-[11px] sm:text-xs text-[#475569] font-semibold truncate">
                 {phase === 'choosing'
                   ? 'Pick a game directly or let the whole party vote'
                   : phase === 'voting'
@@ -91,12 +91,15 @@ export function GamePortalModal({
               type="button"
               onClick={onClosePortal}
               aria-label="Close Games Portal"
-              className="w-9 h-9 rounded-full bg-[#f1f5f9] hover:bg-[#e2e8f0] border-2 border-[#111111] flex items-center justify-center cursor-pointer shrink-0"
+              className="w-8 h-8 rounded-full bg-[#f1f5f9] hover:bg-[#e2e8f0] border-2 border-[#111111] flex items-center justify-center cursor-pointer shrink-0"
             >
               <X className="w-4 h-4 text-[#111111]" />
             </button>
           )}
         </div>
+
+        {/* Scrollable Inner Body */}
+        <div className="flex-1 min-h-0 overflow-y-auto pix-scroll px-4 py-3 flex flex-col gap-2.5 sm:gap-3">
 
         {/* PHASE 1: HOST CHOOSER */}
         {phase === 'choosing' && (
@@ -331,10 +334,10 @@ export function GamePortalModal({
 
         {/* PHASE 3: PRE-GAME LOBBY */}
         {phase === 'lobby' && (
-          <div className="flex flex-col gap-2.5 sm:gap-3.5">
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 sm:gap-3.5">
+          <div className="flex flex-col gap-2.5">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
               {/* Party Roster */}
-              <div className="rounded-2xl bg-[#f8fafc] border-2 border-[#111111] p-3 flex flex-col gap-2">
+              <div className="rounded-2xl bg-[#f8fafc] border-2 border-[#111111] p-2.5 flex flex-col gap-2">
                 <div className="flex items-center justify-between">
                   <span className="inline-flex items-center gap-1.5 text-xs font-extrabold uppercase tracking-wide text-[#111111]">
                     <Users className="w-3.5 h-3.5 text-[#0662d1]" />
@@ -344,7 +347,7 @@ export function GamePortalModal({
                     Global Voice Active
                   </span>
                 </div>
-                <div className="flex flex-col gap-1.5 max-h-36 sm:max-h-44 overflow-y-auto pix-scroll pr-1">
+                <div className="flex flex-col gap-1.5 max-h-32 sm:max-h-40 overflow-y-auto pix-scroll pr-1">
                   {participants.map((p) => (
                     <div
                       key={p.peerId}
@@ -370,7 +373,7 @@ export function GamePortalModal({
               </div>
 
               {/* Match Settings (Host Controls / Client Live View) */}
-              <div className="rounded-2xl bg-[#fff9d6] border-2 border-[#111111] p-3 flex flex-col gap-2.5">
+              <div className="rounded-2xl bg-[#fff9d6] border-2 border-[#111111] p-2.5 flex flex-col gap-2">
                 <div className="flex items-center justify-between">
                   <span className="text-xs font-extrabold uppercase tracking-wide text-[#111111]">
                     Match Rules
@@ -381,7 +384,7 @@ export function GamePortalModal({
                 </div>
 
                 {/* Blood Effects Toggle */}
-                <div className="flex items-center justify-between gap-2 bg-white rounded-xl border border-[#111111]/25 p-2.5">
+                <div className="flex items-center justify-between gap-2 bg-white rounded-xl border border-[#111111]/25 p-2">
                   <div className="flex items-center gap-2 min-w-0">
                     {settings.bloodEnabled ? (
                       <Droplets className="w-4 h-4 text-[#dc2626] shrink-0" />
@@ -412,7 +415,7 @@ export function GamePortalModal({
                 </div>
 
                 {/* Fill with AI Bots */}
-                <div className="flex items-center justify-between gap-2 bg-white rounded-xl border border-[#111111]/25 p-2.5">
+                <div className="flex items-center justify-between gap-2 bg-white rounded-xl border border-[#111111]/25 p-2">
                   <div className="flex items-center gap-2">
                     <Bot className="w-4 h-4 text-[#0662d1] shrink-0" />
                     <div>
@@ -492,13 +495,13 @@ export function GamePortalModal({
               </div>
             </div>
 
-            <div className="rounded-xl bg-[#eaf5ff] border border-[#111111]/25 px-3 py-2 text-[11px] font-bold text-[#334155] flex flex-wrap items-center justify-between gap-2">
+            <div className="rounded-xl bg-[#eaf5ff] border border-[#111111]/25 px-3 py-1.5 text-[11px] font-bold text-[#334155] flex flex-wrap items-center justify-between gap-2">
               <span>Mode: Free-For-All · 3 Weapons (Knife, Rifle, Frag) · Health Pickups (No Armor)</span>
               <span>Voice auto-switches to Global</span>
             </div>
 
             {/* Footer */}
-            <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
               {isHost ? (
                 <>
                   <button
@@ -511,7 +514,7 @@ export function GamePortalModal({
                   <button
                     type="button"
                     onClick={() => onLaunchArena?.()}
-                    className="pix-btn px-5 py-2.5 rounded-full bg-[#ffd500] hover:bg-[#ffdf38] text-xs sm:text-sm font-extrabold text-[#111111] inline-flex items-center gap-2 cursor-pointer"
+                    className="pix-btn px-5 py-2 rounded-full bg-[#ffd500] hover:bg-[#ffdf38] text-xs sm:text-sm font-extrabold text-[#111111] inline-flex items-center gap-2 cursor-pointer"
                   >
                     <Play className="w-4 h-4 fill-current" />
                     <span>Launch Arena Shooter</span>
@@ -525,6 +528,7 @@ export function GamePortalModal({
             </div>
           </div>
         )}
+        </div>
       </div>
     </div>
   );
