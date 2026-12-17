@@ -7,6 +7,8 @@ export function InteractionPrompt({
   gameTables,
   participants,
   nearPodium,
+  nearPortal,
+  isHost,
   isLocalPresenter,
   canShareScreen,
   seatedSeat,
@@ -15,6 +17,7 @@ export function InteractionPrompt({
   onSit,
   onStand,
   onOpenGame,
+  onOpenPortal,
   onShareAtPodium,
   onToggleFreeLook,
 }) {
@@ -54,6 +57,21 @@ export function InteractionPrompt({
             <span>E · Stand Up</span>
           </button>
         </div>
+      </div>
+    );
+  }
+
+  if (nearPortal && isHost) {
+    return (
+      <div className="fixed bottom-6 left-1/2 -translate-x-1/2 z-30 pointer-events-auto">
+        <button
+          type="button"
+          onClick={onOpenPortal}
+          className="pix-btn rounded-full px-4 py-2 bg-[#ffd500] hover:bg-[#ffdf38] text-[#111111] flex items-center gap-2 text-xs font-extrabold cursor-pointer"
+        >
+          <Gamepad2 className="w-4 h-4 text-[#ff6b1a]" />
+          <span>{isMobile ? 'Tap to initiate a game session' : 'Press E to initiate a game session'}</span>
+        </button>
       </div>
     );
   }

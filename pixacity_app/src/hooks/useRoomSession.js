@@ -5,6 +5,8 @@ import { VoiceEngine } from '../media/VoiceEngine.js';
 import { ScreenShareEngine, isScreenShareSupported } from '../media/ScreenShareEngine.js';
 import { SignalingClient } from '../networking/SignalingClient.js';
 import { RoomController } from '../networking/RoomController.js';
+import { ArenaEngine } from '../engine/arena/ArenaEngine.js';
+import { ARENA_SPAWN_POINTS } from '../engine/arena/arenaConfig.js';
 
 export function useRoomSession(deviceProfile) {
   const [phase, setPhase] = useState(() => {
@@ -26,9 +28,11 @@ export function useRoomSession(deviceProfile) {
   const [nearestGame, setNearestGame] = useState(null);
   const [activeGame, setActiveGame] = useState(null);
   const [nearPodium, setNearPodium] = useState(false);
+  const [nearPortal, setNearPortal] = useState(false);
   const [presentationFreeLook, setPresentationFreeLook] = useState(false);
   const [isPointerLocked, setIsPointerLocked] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
+  const [localMutedPeers, setLocalMutedPeers] = useState([]);
 
   const [roomState, setRoomState] = useState({
     roomId: '',
@@ -41,6 +45,14 @@ export function useRoomSession(deviceProfile) {
     localSeatId: null,
     gameTables: {},
     highScores: { arcade_invaders: [], arcade_breaker: [] },
+    partySession: {
+      phase: 'idle',
+      selectedGame: null,
+      vote: { active: false, options: ['arena_shooter', 'obstacle_rush'], votes: {}, endsAt: 0, tieBreak: false, winner: null },
+      settings: { bloodEnabled: true, fillBots: true, botDifficulty: 'hard', scoreLimit: 20, matchDurationSec: 300 },
+      matchPayload: null,
+      standings: null,
+    },
     presenterId: null,
     presenterName: null,
     localVoiceMode: 'proximity',
@@ -81,12 +93,17 @@ export function useRoomSession(deviceProfile) {
   const activeGameRef = useRef(activeGame);
   activeGameRef.current = activeGame;
   const gamePacketListenersRef = useRef(new Map());
+  const partyPacketListenersRef = useRef(new Set());
+  const partyPeerLeftListenersRef = useRef(new Set());
+  const partyPhaseRef = useRef('idle');
+  partyPhaseRef.current = roomState.partySession?.phase || 'idle';
   const snappedGameKeyRef = useRef('');
   const lastGameClosedAtRef = useRef(0);
 
   const toggleMicRef = useRef(null);
   const toggleScreenShareRef = useRef(null);
   const openGameStationRef = useRef(null);
+  const openPartyPortalRef = useRef(null);
 
   const pushToast = useCallback((message, kind = 'info') => {
     const id = `${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
@@ -112,7 +129,11 @@ export function useRoomSession(deviceProfile) {
     setActiveGame(null);
     snappedGameKeyRef.current = '';
     gamePacketListenersRef.current.clear();
+    partyPacketListenersRef.current.clear();
+    partyPeerLeftListenersRef.current.clear();
     setNearPodium(false);
+    setNearPortal(false);
+    setLocalMutedPeers([]);
     setPresentationFreeLook(false);
     setIsPointerLocked(false);
     setMenuOpen(false);
@@ -355,6 +376,85 @@ export function useRoomSession(deviceProfile) {
     engineRef.current?.setInputDisabled(menuOpen);
   }, [menuOpen]);
 
+  const subscribePartyGamePackets = useCallback((handler) => {
+    partyPacketListenersRef.current.add(handler);
+    return () => partyPacketListenersRef.current.delete(handler);
+  }, []);
+
+  const sendPartyGamePacket = useCallback((payload, channelType = 'control', targetPeerId = null) => {
+    controllerRef.current?.sendPartyGamePacket(payload, channelType, targetPeerId);
+  }, []);
+
+  const registerPartyPeerLeftHandler = useCallback((handler) => {
+    partyPeerLeftListenersRef.current.add(handler);
+    return () => partyPeerLeftListenersRef.current.delete(handler);
+  }, []);
+
+  const openPartyPortal = useCallback(() => {
+    const ctrl = controllerRef.current;
+    const eng = engineRef.current;
+    if (!ctrl?.isHost || !eng) return;
+    if (document.pointerLockElement) {
+      suppressNextUnlockMenuRef.current = true;
+      eng.exitPointerLock();
+    }
+    window.setTimeout(() => {
+      suppressNextUnlockMenuRef.current = false;
+    }, 200);
+    setMenuOpen(false);
+    ctrl.openPartyChooserAsHost();
+  }, []);
+  openPartyPortalRef.current = openPartyPortal;
+
+  const selectPartyGame = useCallback((gameId) => {
+    controllerRef.current?.selectPartyGameAsHost(gameId);
+  }, []);
+
+  const startPartyVote = useCallback((durationSec = 15) => {
+    controllerRef.current?.startPartyVoteAsHost(durationSec);
+  }, []);
+
+  const castPartyVote = useCallback((optionId) => {
+    controllerRef.current?.castPartyVote(optionId);
+  }, []);
+
+  const updatePartySettings = useCallback((partial) => {
+    controllerRef.current?.updatePartySettingsAsHost(partial);
+  }, []);
+
+  const launchPartyArenaMatch = useCallback((spawns) => {
+    const ctrl = controllerRef.current;
+    if (!ctrl?.isHost) return;
+    const spawnList = Array.isArray(spawns) && spawns.length > 0 ? spawns : ARENA_SPAWN_POINTS;
+    const payload = ArenaEngine.buildMatchPayload(
+      ctrl.getParticipantList(),
+      ctrl.partySession.settings,
+      spawnList
+    );
+    payload.matchId = Date.now();
+    ctrl.launchPartyMatchAsHost(payload);
+  }, []);
+
+  const finishPartyMatch = useCallback((standings) => {
+    controllerRef.current?.finishPartyMatchAsHost(standings);
+  }, []);
+
+  const returnPartyToLobby = useCallback(() => {
+    controllerRef.current?.returnPartyToLobbyAsHost();
+  }, []);
+
+  const closePartySession = useCallback(() => {
+    controllerRef.current?.closePartySessionAsHost();
+  }, []);
+
+  const toggleLocalMutePeer = useCallback((peerId) => {
+    const voice = voiceEngineRef.current;
+    if (!voice || !peerId) return;
+    const nextMuted = !voice.isPeerLocalMuted(peerId);
+    voice.setPeerLocalMuted(peerId, nextMuted);
+    setLocalMutedPeers(voice.getLocalMutedPeers());
+  }, []);
+
   // Mount and run HangoutEngine once phase === 'in_room'
   useEffect(() => {
     if (phase !== 'in_room' || !pendingJoinRef.current || !canvasContainerRef.current) {
@@ -378,6 +478,7 @@ export function useRoomSession(deviceProfile) {
       onNearestSeatChanged: (seat) => setNearestSeat(seat),
       onNearestGameChanged: (station) => setNearestGame(station),
       onNearPodiumChanged: (near) => setNearPodium(near),
+      onNearPortalChanged: (near) => setNearPortal(near),
       onFreeLookChanged: (fl) => setPresentationFreeLook(fl),
       onPointerLockChange: (locked) => {
         setIsPointerLocked(locked);
@@ -403,6 +504,10 @@ export function useRoomSession(deviceProfile) {
           ctrl.leaveSeat();
           return;
         }
+        if (engine.isNearPortal() && ctrl.isHost) {
+          openPartyPortalRef.current?.();
+          return;
+        }
         if (engine.isNearPodium()) {
           toggleScreenShareRef.current?.(true);
           return;
@@ -420,10 +525,15 @@ export function useRoomSession(deviceProfile) {
       },
       onFrameSpatialUpdate: (localPose, remotePositions) => {
         const st = roomStateRef.current;
+        const pPhase = partyPhaseRef.current;
+        const effectiveVoiceMode =
+          pPhase === 'lobby' || pPhase === 'playing' || pPhase === 'post_match'
+            ? 'global'
+            : st.roomSettings.voiceMode || 'proximity';
         voiceEngine.updateSpatialAudio(
           localPose,
           remotePositions,
-          st.roomSettings.voiceMode || 'proximity'
+          effectiveVoiceMode
         );
       },
     });
@@ -471,6 +581,28 @@ export function useRoomSession(deviceProfile) {
         const set = gamePacketListenersRef.current.get(stationId);
         if (set) {
           for (const fn of set) fn(fromPeerId, payload);
+        }
+      },
+      onPartySessionUpdated: (nextSession) => {
+        if (nextSession?.phase && nextSession.phase !== 'idle') {
+          if (document.pointerLockElement) {
+            suppressNextUnlockMenuRef.current = true;
+            engine.exitPointerLock();
+            window.setTimeout(() => {
+              suppressNextUnlockMenuRef.current = false;
+            }, 200);
+          }
+          setMenuOpen(false);
+        }
+      },
+      onPartyGamePacket: (fromPeerId, payload) => {
+        for (const fn of partyPacketListenersRef.current) {
+          fn(fromPeerId, payload);
+        }
+      },
+      onPartyPeerLeft: (peerId) => {
+        for (const fn of partyPeerLeftListenersRef.current) {
+          fn(peerId);
         }
       },
       onLocalSeatChanged: (seatId, prevSeatId) => {
@@ -564,7 +696,8 @@ export function useRoomSession(deviceProfile) {
         setLoading(false);
 
         transformTimer = window.setInterval(() => {
-          if (activeGameRef.current) return;
+          const pPhase = partyPhaseRef.current;
+          if (activeGameRef.current || pPhase === 'playing' || pPhase === 'post_match') return;
           const ctrl = controllerRef.current;
           const eng = engineRef.current;
           if (!ctrl || !eng) return;
@@ -579,12 +712,15 @@ export function useRoomSession(deviceProfile) {
           const effectiveLocalSpeaking = localSpeaking && !ctrl.localMutedByHost;
           setIsSpeaking(effectiveLocalSpeaking);
           ctrl.setSpeakingState(ctrl.localPeerId, effectiveLocalSpeaking);
-          eng.updateLocalProfileMeta({
-            isHost: ctrl.isHost,
-            micEnabled: voiceEngine.micEnabled,
-            mutedByHost: ctrl.localMutedByHost,
-            isSpeaking: effectiveLocalSpeaking,
-          });
+          const pPhase = partyPhaseRef.current;
+          if (pPhase !== 'playing' && pPhase !== 'post_match') {
+            eng.updateLocalProfileMeta({
+              isHost: ctrl.isHost,
+              micEnabled: voiceEngine.micEnabled,
+              mutedByHost: ctrl.localMutedByHost,
+              isSpeaking: effectiveLocalSpeaking,
+            });
+          }
 
           for (const [pid, speaking] of remoteSpeaking.entries()) {
             ctrl.setSpeakingState(pid, speaking);
@@ -618,6 +754,7 @@ export function useRoomSession(deviceProfile) {
       if (e.key !== 'Escape' || e.repeat) return;
       if (performance.now() - lastUnlockMenuAtRef.current < 180) return;
       if (document.pointerLockElement) return;
+      if (partyPhaseRef.current !== 'idle') return;
       if (activeGameRef.current) {
         closeActiveGame();
         return;
@@ -629,10 +766,16 @@ export function useRoomSession(deviceProfile) {
     return () => window.removeEventListener('keydown', handleEsc);
   }, [closeActiveGame, phase, loading]);
 
-  // Disable movement/camera inputs while menu modal or 2D game overlay is open
+  // Disable Hangout movement/rendering appropriately during party portal or Arena match
+  const partyPhase = roomState.partySession?.phase || 'idle';
   useEffect(() => {
-    engineRef.current?.setInputDisabled(menuOpen || Boolean(activeGame));
-  }, [activeGame, menuOpen]);
+    const eng = engineRef.current;
+    if (!eng) return;
+    const isArena = partyPhase === 'playing' || partyPhase === 'post_match';
+    const isPortalModal = partyPhase === 'choosing' || partyPhase === 'voting' || partyPhase === 'lobby';
+    eng.setRenderPaused(Boolean(activeGame) || isArena);
+    eng.setInputDisabled(menuOpen || Boolean(activeGame) || isArena || isPortalModal);
+  }, [activeGame, menuOpen, partyPhase]);
 
   // Keep 3D game station signs updated & snap local avatar cleanly to station spot when playing
   useEffect(() => {
@@ -795,7 +938,9 @@ export function useRoomSession(deviceProfile) {
     nearestGame,
     activeGame,
     nearPodium,
+    nearPortal,
     seatedSeat,
+    localMutedPeers,
     presentationFreeLook,
     isPointerLocked,
     menuOpen,
@@ -837,6 +982,19 @@ export function useRoomSession(deviceProfile) {
     sendGamePacket,
     getGameTransportMode,
     submitArcadeScore,
+    subscribePartyGamePackets,
+    sendPartyGamePacket,
+    registerPartyPeerLeftHandler,
+    openPartyPortal,
+    selectPartyGame,
+    startPartyVote,
+    castPartyVote,
+    updatePartySettings,
+    launchPartyArenaMatch,
+    finishPartyMatch,
+    returnPartyToLobby,
+    closePartySession,
+    toggleLocalMutePeer,
     togglePresentationFreeLook,
     leaveRoom,
     closeRoom,

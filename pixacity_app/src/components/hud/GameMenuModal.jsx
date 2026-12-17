@@ -71,6 +71,8 @@ export function GameMenuModal({
   onToggleLock,
   onToggleAllowScreenShare,
   onMutePeer,
+  onToggleLocalMutePeer,
+  localMutedPeers,
   onKickPeer,
   onLeaveRoom,
   onCloseRoom,
@@ -257,6 +259,28 @@ export function GameMenuModal({
                         <Mic className="w-3.5 h-3.5" />
                       )}
                     </span>
+
+                    {!isSelf && onToggleLocalMutePeer && (() => {
+                      const isLocallyMuted = (localMutedPeers || []).includes(p.peerId);
+                      return (
+                        <button
+                          type="button"
+                          onClick={() => onToggleLocalMutePeer(p.peerId)}
+                          title={isLocallyMuted ? 'Unmute for me' : 'Mute for me'}
+                          className={`w-7 h-7 rounded-lg border border-[#111111] flex items-center justify-center cursor-pointer ${
+                            isLocallyMuted
+                              ? 'bg-[#fee2e2] text-[#b91c1c]'
+                              : 'bg-white hover:bg-[#eaf5ff] text-[#111111]'
+                          }`}
+                        >
+                          {isLocallyMuted ? (
+                            <VolumeX className="w-3.5 h-3.5" />
+                          ) : (
+                            <Volume2 className="w-3.5 h-3.5" />
+                          )}
+                        </button>
+                      );
+                    })()}
 
                     {isHost && !isSelf && (
                       <>

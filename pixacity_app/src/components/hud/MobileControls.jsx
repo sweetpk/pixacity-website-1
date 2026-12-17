@@ -15,6 +15,8 @@ export function MobileControls({
   nearestGame,
   gameTables,
   participants,
+  nearPortal,
+  isHost,
   seatedSeat,
   presentationFreeLook,
   onJoystickChange,
@@ -23,6 +25,7 @@ export function MobileControls({
   onSit,
   onStand,
   onOpenGame,
+  onOpenPortal,
   onToggleFreeLook,
 }) {
   const joyOuterRef = useRef(null);
@@ -239,6 +242,21 @@ export function MobileControls({
           </>
         ) : (
           <>
+            {nearPortal && isHost && (
+              <button
+                type="button"
+                onPointerDown={(e) => {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  onOpenPortal?.();
+                }}
+                className="pix-btn h-11 px-4 rounded-full bg-[#ffd500] text-[#111111] text-xs font-extrabold flex items-center gap-1.5 touch-none-strict cursor-pointer"
+              >
+                <Gamepad2 className="w-4 h-4 text-[#ff6b1a]" />
+                <span>Initiate Game Session</span>
+              </button>
+            )}
+
             {nearestGame && (() => {
               const table = gameTables?.[nearestGame.id] || { players: [], status: 'lobby' };
               const players = table.players || [];

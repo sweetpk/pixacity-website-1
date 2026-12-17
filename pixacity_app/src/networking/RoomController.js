@@ -10,6 +10,68 @@ function createEmptyGameTables() {
   return tables;
 }
 
+function createIdlePartySession() {
+  return {
+    phase: 'idle', // 'idle' | 'choosing' | 'voting' | 'lobby' | 'playing' | 'post_match'
+    selectedGame: null,
+    vote: {
+      active: false,
+      options: ['arena_shooter', 'obstacle_rush'],
+      votes: {},
+      endsAt: 0,
+      tieBreak: false,
+      winner: null,
+    },
+    settings: {
+      bloodEnabled: true,
+      fillBots: true,
+      botDifficulty: 'hard',
+      scoreLimit: 20,
+      matchDurationSec: 300,
+    },
+    matchPayload: null,
+    standings: null,
+  };
+}
+
+function normalizePartySession(incoming) {
+  const base = createIdlePartySession();
+  if (!incoming || typeof incoming !== 'object') return base;
+  const vote = incoming.vote && typeof incoming.vote === 'object' ? incoming.vote : {};
+  const settings = incoming.settings && typeof incoming.settings === 'object' ? incoming.settings : {};
+  return {
+    phase: ['idle', 'choosing', 'voting', 'lobby', 'playing', 'post_match'].includes(incoming.phase)
+      ? incoming.phase
+      : 'idle',
+    selectedGame: incoming.selectedGame || null,
+    vote: {
+      active: Boolean(vote.active),
+      options: Array.isArray(vote.options) && vote.options.length > 0
+        ? [...vote.options]
+        : ['arena_shooter', 'obstacle_rush'],
+      votes: { ...(vote.votes || {}) },
+      endsAt: Number(vote.endsAt) || 0,
+      tieBreak: Boolean(vote.tieBreak),
+      winner: vote.winner || null,
+    },
+    settings: {
+      bloodEnabled: settings.bloodEnabled !== false,
+      fillBots: settings.fillBots !== false,
+      botDifficulty: ['normal', 'hard', 'nightmare'].includes(settings.botDifficulty)
+        ? settings.botDifficulty
+        : 'hard',
+      scoreLimit: [15, 20, 30].includes(Number(settings.scoreLimit))
+        ? Number(settings.scoreLimit)
+        : 20,
+      matchDurationSec: Number(settings.matchDurationSec) || 300,
+    },
+    matchPayload: incoming.matchPayload ? { ...incoming.matchPayload } : null,
+    standings: Array.isArray(incoming.standings)
+      ? incoming.standings.map((row) => ({ ...row }))
+      : null,
+  };
+}
+
 /**
  * Coordinates room membership, host-authoritative state (seats, locks, permissions,
  * presenter arbitration), and real-time transform synchronization.
@@ -34,6 +96,8 @@ export class RoomController {
     this.seats = {};
     this.gameTables = createEmptyGameTables();
     this.highScores = { arcade_invaders: [], arcade_breaker: [] };
+    this.partySession = createIdlePartySession();
+    this._partyVoteTimer = null;
     this.presenterId = null;
     this.localSeatId = null;
     this.localMutedByHost = false;
@@ -203,6 +267,16 @@ export class RoomController {
         }
 
         this.callbacks.onParticipantLeft?.(peerId);
+        this.callbacks.onPartyPeerLeft?.(peerId);
+        if (this.isHost && this.partySession.phase === 'voting') {
+          if (Object.prototype.hasOwnProperty.call(this.partySession.vote.votes, peerId)) {
+            delete this.partySession.vote.votes[peerId];
+            this._checkVoteCompletionAsHost();
+            this._broadcastPartySession();
+          } else {
+            this._checkVoteCompletionAsHost();
+          }
+        }
         this.callbacks.onToast?.(`${leaving.name} left the room`, 'info');
         this._emitSnapshot();
       }),
@@ -215,7 +289,11 @@ export class RoomController {
         if (this.isHost) {
           this.callbacks.onToast?.('Previous host disconnected. You are now the room host.', 'warning');
           this._broadcastStateSnapshot();
+          if (this.partySession.phase === 'voting' && this.partySession.vote.active) {
+            this._armPartyVoteTimer();
+          }
         } else if (newHost) {
+          this._clearPartyVoteTimer();
           this.callbacks.onToast?.(`${newHost.name} is now the room host.`, 'info');
         }
         this.callbacks.onParticipantsUpdated?.(this.getParticipantList());
@@ -272,6 +350,7 @@ export class RoomController {
         seats: this.seats,
         gameTables: this._cloneGameTables(),
         highScores: this._cloneHighScores(),
+        partySession: this._clonePartySession(),
         presenterId: this.presenterId,
         roomSettings: this.roomSettings,
         participants: participantsObj,
@@ -338,6 +417,75 @@ export class RoomController {
     return { changed, lostOpponentStations };
   }
 
+  _clonePartySession() {
+    return normalizePartySession(this.partySession);
+  }
+
+  _clearPartyVoteTimer() {
+    if (this._partyVoteTimer) {
+      clearTimeout(this._partyVoteTimer);
+      this._partyVoteTimer = null;
+    }
+  }
+
+  _armPartyVoteTimer() {
+    this._clearPartyVoteTimer();
+    const remainingMs = Math.max(250, (this.partySession.vote.endsAt || Date.now()) - Date.now());
+    this._partyVoteTimer = setTimeout(() => {
+      this._partyVoteTimer = null;
+      if (this.isHost && this.partySession.phase === 'voting' && this.partySession.vote.active) {
+        this._resolvePartyVoteAsHost();
+      }
+    }, remainingMs);
+  }
+
+  _broadcastPartySession() {
+    const copy = this._clonePartySession();
+    this.peerManager?.broadcast({ type: 'PARTY_SESSION_SYNC', partySession: copy }, 'control');
+    this.callbacks.onPartySessionUpdated?.(copy);
+    this._emitSnapshot();
+  }
+
+  _checkVoteCompletionAsHost() {
+    if (!this.isHost || this.partySession.phase !== 'voting' || !this.partySession.vote.active) return;
+    const participantIds = Array.from(this.participants.keys());
+    if (participantIds.length === 0) return;
+    const allVoted = participantIds.every((pid) => Boolean(this.partySession.vote.votes[pid]));
+    if (allVoted) {
+      this._resolvePartyVoteAsHost();
+    }
+  }
+
+  _resolvePartyVoteAsHost() {
+    this._clearPartyVoteTimer();
+    const v = this.partySession.vote;
+    v.active = false;
+    const counts = { arena_shooter: 0, obstacle_rush: 0 };
+    for (const [pid, opt] of Object.entries(v.votes)) {
+      if (!this.participants.has(pid)) continue;
+      if (opt === 'arena_shooter' || opt === 'obstacle_rush') {
+        counts[opt] += 1;
+      }
+    }
+    if (counts.arena_shooter > counts.obstacle_rush) {
+      v.tieBreak = false;
+      v.winner = 'arena_shooter';
+      this.partySession.selectedGame = 'arena_shooter';
+      this.partySession.phase = 'lobby';
+      this.callbacks.onToast?.('Party voted for Arena Shooter!', 'success');
+    } else if (counts.obstacle_rush > counts.arena_shooter) {
+      v.tieBreak = false;
+      v.winner = 'obstacle_rush';
+      this.partySession.selectedGame = 'obstacle_rush';
+      this.callbacks.onToast?.('Obstacle Rush won the vote (Coming Soon)!', 'info');
+    } else {
+      v.tieBreak = true;
+      v.winner = null;
+      this.callbacks.onToast?.('Vote tied! Host must choose the game.', 'warning');
+    }
+    this._broadcastPartySession();
+  }
+
   _broadcastStateSnapshot() {
     this.peerManager?.broadcast(
       {
@@ -350,6 +498,13 @@ export class RoomController {
       {
         type: 'GAME_TABLES_SYNC',
         gameTables: this._cloneGameTables(),
+      },
+      'control'
+    );
+    this.peerManager?.broadcast(
+      {
+        type: 'PARTY_SESSION_SYNC',
+        partySession: this._clonePartySession(),
       },
       'control'
     );
@@ -407,6 +562,10 @@ export class RoomController {
             arcade_invaders: packet.highScores.arcade_invaders || [],
             arcade_breaker: packet.highScores.arcade_breaker || [],
           };
+        }
+        if (packet.partySession) {
+          this.partySession = normalizePartySession(packet.partySession);
+          this.callbacks.onPartySessionUpdated?.(this._clonePartySession());
         }
         this.presenterId = packet.presenterId || null;
         if (packet.roomSettings) {
@@ -634,6 +793,34 @@ export class RoomController {
         }
         this.callbacks.onHighScoresUpdated?.(this._cloneHighScores());
         this._emitSnapshot();
+        break;
+      }
+
+      case 'PARTY_SESSION_SYNC': {
+        if (fromPeerId !== this.hostId || !packet.partySession) break;
+        this.partySession = normalizePartySession(packet.partySession);
+        this.callbacks.onPartySessionUpdated?.(this._clonePartySession());
+        this._emitSnapshot();
+        break;
+      }
+
+      case 'PARTY_VOTE_CAST': {
+        if (!this.isHost) break;
+        if (this.partySession.phase !== 'voting' || !this.partySession.vote.active) break;
+        const opt = packet.optionId;
+        if (opt !== 'arena_shooter' && opt !== 'obstacle_rush') break;
+        this.partySession.vote.votes[fromPeerId] = opt;
+        this._checkVoteCompletionAsHost();
+        if (this.partySession.phase === 'voting') {
+          this._broadcastPartySession();
+        }
+        break;
+      }
+
+      case 'PARTY_GAME_PACKET': {
+        if (packet.payload) {
+          this.callbacks.onPartyGamePacket?.(fromPeerId, packet.payload);
+        }
         break;
       }
 
@@ -1065,6 +1252,123 @@ export class RoomController {
     this._emitSnapshot();
   }
 
+  // Party Game Session (Portal -> Vote -> Lobby -> Arena Shooter)
+  openPartyChooserAsHost() {
+    if (!this.isHost) return;
+    this._clearPartyVoteTimer();
+    const keepSettings = { ...this.partySession.settings };
+    this.partySession = createIdlePartySession();
+    this.partySession.settings = keepSettings;
+    this.partySession.phase = 'choosing';
+    this._broadcastPartySession();
+  }
+
+  selectPartyGameAsHost(gameId) {
+    if (!this.isHost) return;
+    if (gameId !== 'arena_shooter') return;
+    this._clearPartyVoteTimer();
+    this.partySession.phase = 'lobby';
+    this.partySession.selectedGame = 'arena_shooter';
+    this.partySession.vote.active = false;
+    this.partySession.vote.tieBreak = false;
+    this.partySession.standings = null;
+    this.partySession.matchPayload = null;
+    this._broadcastPartySession();
+  }
+
+  startPartyVoteAsHost(durationSec = 15) {
+    if (!this.isHost) return;
+    this._clearPartyVoteTimer();
+    this.partySession.phase = 'voting';
+    this.partySession.selectedGame = null;
+    this.partySession.standings = null;
+    this.partySession.matchPayload = null;
+    this.partySession.vote = {
+      active: true,
+      options: ['arena_shooter', 'obstacle_rush'],
+      votes: {},
+      endsAt: Date.now() + durationSec * 1000,
+      tieBreak: false,
+      winner: null,
+    };
+    this._armPartyVoteTimer();
+    this._broadcastPartySession();
+  }
+
+  castPartyVote(optionId) {
+    if (optionId !== 'arena_shooter' && optionId !== 'obstacle_rush') return;
+    if (this.partySession.phase !== 'voting' || !this.partySession.vote.active) return;
+    if (this.isHost) {
+      this.partySession.vote.votes[this.localPeerId] = optionId;
+      this._checkVoteCompletionAsHost();
+      if (this.partySession.phase === 'voting') {
+        this._broadcastPartySession();
+      }
+    } else {
+      this.partySession.vote.votes[this.localPeerId] = optionId;
+      this.peerManager?.sendToPeer(
+        this.hostId,
+        { type: 'PARTY_VOTE_CAST', optionId },
+        'control'
+      );
+      this._emitSnapshot();
+    }
+  }
+
+  updatePartySettingsAsHost(partialSettings) {
+    if (!this.isHost || !partialSettings) return;
+    this.partySession.settings = {
+      ...this.partySession.settings,
+      ...partialSettings,
+    };
+    this._broadcastPartySession();
+  }
+
+  launchPartyMatchAsHost(matchPayload) {
+    if (!this.isHost) return;
+    this._clearPartyVoteTimer();
+    this.partySession.phase = 'playing';
+    this.partySession.selectedGame = 'arena_shooter';
+    this.partySession.matchPayload = matchPayload || null;
+    this.partySession.standings = null;
+    this._broadcastPartySession();
+  }
+
+  finishPartyMatchAsHost(standings) {
+    if (!this.isHost) return;
+    this.partySession.phase = 'post_match';
+    this.partySession.standings = Array.isArray(standings) ? standings : [];
+    this._broadcastPartySession();
+  }
+
+  returnPartyToLobbyAsHost() {
+    if (!this.isHost) return;
+    this._clearPartyVoteTimer();
+    this.partySession.phase = 'lobby';
+    this.partySession.selectedGame = 'arena_shooter';
+    this.partySession.matchPayload = null;
+    this.partySession.standings = null;
+    this._broadcastPartySession();
+  }
+
+  closePartySessionAsHost() {
+    if (!this.isHost) return;
+    this._clearPartyVoteTimer();
+    const keepSettings = { ...this.partySession.settings };
+    this.partySession = createIdlePartySession();
+    this.partySession.settings = keepSettings;
+    this._broadcastPartySession();
+  }
+
+  sendPartyGamePacket(payload, channelType = 'control', targetPeerId = null) {
+    const packet = { type: 'PARTY_GAME_PACKET', payload };
+    if (targetPeerId) {
+      this.peerManager?.sendToPeer(targetPeerId, packet, channelType);
+    } else {
+      this.peerManager?.broadcast(packet, channelType);
+    }
+  }
+
   // Host moderation actions
   setRoomSettings(nextSettings) {
     if (!this.isHost) return;
@@ -1139,6 +1443,7 @@ export class RoomController {
       localSeatId: this.localSeatId,
       gameTables: this._cloneGameTables(),
       highScores: this._cloneHighScores(),
+      partySession: this._clonePartySession(),
       presenterId: this.presenterId,
       presenterName: this.participants.get(this.presenterId)?.name || null,
       localVoiceMode: this.roomSettings.voiceMode || 'proximity',
@@ -1147,6 +1452,7 @@ export class RoomController {
   }
 
   dispose() {
+    this._clearPartyVoteTimer();
     for (const unsub of this.unsubs) unsub();
     this.unsubs = [];
     this.peerManager?.dispose();

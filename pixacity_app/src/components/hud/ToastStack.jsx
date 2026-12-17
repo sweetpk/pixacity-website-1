@@ -1,13 +1,17 @@
 import React from 'react';
 import { AlertCircle, CheckCircle2, Info } from 'lucide-react';
 
-export function ToastStack({ toasts }) {
+export function ToastStack({ toasts, isArenaActive = false }) {
   if (!toasts || toasts.length === 0) return null;
 
   return (
     <div
       aria-live="polite"
-      style={{ top: 'calc(max(10px, env(safe-area-inset-top, 0px)) + 48px)' }}
+      style={{
+        top: isArenaActive
+          ? 'calc(max(10px, env(safe-area-inset-top, 0px)) + 74px)'
+          : 'calc(max(10px, env(safe-area-inset-top, 0px)) + 48px)',
+      }}
       className="fixed left-1/2 -translate-x-1/2 z-[60] flex flex-col items-center gap-2 pointer-events-none w-full max-w-sm px-3 sm:px-4"
     >
       {toasts.map((t) => {

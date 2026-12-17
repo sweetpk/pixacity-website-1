@@ -46,6 +46,7 @@ export class VoiceEngine {
 
     /** @type {Map<string, { stream: MediaStream, audioEl: HTMLAudioElement, source: MediaStreamAudioSourceNode, gainNode: GainNode, pannerNode: StereoPannerNode, analyser: AnalyserNode, dataArray: Uint8Array }>} */
     this.remotePeers = new Map();
+    this.localMutedPeers = new Set();
 
     /** @type {{ stream: MediaStream, audioOnlyStream: MediaStream, audioEl: HTMLAudioElement, audioTrack: MediaStreamTrack, trackId: string } | null} */
     this.screenAudio = null;
@@ -345,6 +346,32 @@ export class VoiceEngine {
     }
   }
 
+  setPeerLocalMuted(peerId, muted) {
+    if (!peerId) return;
+    if (muted) {
+      this.localMutedPeers.add(peerId);
+    } else {
+      this.localMutedPeers.delete(peerId);
+    }
+    const entry = this.remotePeers.get(peerId);
+    if (entry && this.audioContext) {
+      const now = this.audioContext.currentTime;
+      entry.gainNode.gain.setTargetAtTime(
+        muted ? 0 : 1.0,
+        now,
+        PROXIMITY_VOICE_CONFIG.smoothingSeconds
+      );
+    }
+  }
+
+  isPeerLocalMuted(peerId) {
+    return this.localMutedPeers.has(peerId);
+  }
+
+  getLocalMutedPeers() {
+    return Array.from(this.localMutedPeers);
+  }
+
   async attachRemotePeer(peerId, stream) {
     if (!stream) {
       this.detachRemotePeer(peerId);
@@ -389,6 +416,7 @@ export class VoiceEngine {
   }
 
   detachRemotePeer(peerId) {
+    this.localMutedPeers.delete(peerId);
     const entry = this.remotePeers.get(peerId);
     if (!entry) return;
     try {
@@ -527,6 +555,11 @@ export class VoiceEngine {
     const rightZ = -Math.sin(localPose.listenerYaw);
 
     for (const [peerId, entry] of this.remotePeers.entries()) {
+      if (this.localMutedPeers.has(peerId)) {
+        entry.gainNode.gain.setTargetAtTime(0, now, smoothingSeconds);
+        entry.pannerNode.pan.setTargetAtTime(0.0, now, smoothingSeconds);
+        continue;
+      }
       if (roomVoiceMode === 'global') {
         entry.gainNode.gain.setTargetAtTime(1.0, now, smoothingSeconds);
         entry.pannerNode.pan.setTargetAtTime(0.0, now, smoothingSeconds);
@@ -593,6 +626,7 @@ export class VoiceEngine {
     for (const peerId of Array.from(this.remotePeers.keys())) {
       this.detachRemotePeer(peerId);
     }
+    this.localMutedPeers.clear();
     if (this.localStream) {
       for (const t of this.localStream.getTracks()) t.stop();
       this.localStream = null;

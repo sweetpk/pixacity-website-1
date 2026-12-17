@@ -100,6 +100,14 @@ export const PODIUM_CONFIG = {
   label: 'Presenter Podium',
 };
 
+// NE Games Space Portal archway (host-only game session trigger)
+export const GAMES_PORTAL_CONFIG = {
+  id: 'games_portal',
+  pos: [9.35, 0, -4.8],
+  interactRadius: 2.45,
+  label: 'Games Space',
+};
+
 // 15 clear, well-spaced spawn locations across the main social promenade
 export const SPAWN_POINTS = [
   { x: 0.0, y: 0, z: 0.65, yaw: Math.PI },

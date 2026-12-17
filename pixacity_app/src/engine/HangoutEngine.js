@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { getZoneAt, SCREEN_CONFIG } from '../config/hangoutSpaceConfig.js';
+import { GAMES_PORTAL_CONFIG, getZoneAt, SCREEN_CONFIG } from '../config/hangoutSpaceConfig.js';
 import { setupHangoutLighting } from './lighting/setupHangoutLighting.js';
 import {
   applyAvatarColors,
@@ -66,6 +66,7 @@ export class HangoutEngine {
     });
 
     this.localPeerId = null;
+    this.isLocalHost = false;
     this.localAvatar = null;
     this.localAnimator = null;
     this.localProfile = null;
@@ -91,6 +92,7 @@ export class HangoutEngine {
     this.lastNearestGameId = null;
     this._arbitratedNearestGame = null;
     this.lastNearPodium = false;
+    this.lastNearPortal = false;
     this.renderPaused = false;
     this.rafId = null;
     this.lastTime = performance.now();
@@ -111,6 +113,20 @@ export class HangoutEngine {
         isMobilePerf: this.isMobilePerf,
       });
     }
+
+    const portalGeo = new THREE.RingGeometry(0.68, 0.84, 32);
+    portalGeo.rotateX(-Math.PI / 2);
+    const portalMat = new THREE.MeshBasicMaterial({
+      color: 0x38bdf8,
+      transparent: true,
+      opacity: 0.72,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    });
+    this.portalRing = new THREE.Mesh(portalGeo, portalMat);
+    this.portalRing.position.set(9.15, 0.025, -4.8);
+    this.portalRing.visible = false;
+    this.scene.add(this.portalRing);
 
     this._onResize = this._handleResize.bind(this);
     window.addEventListener('resize', this._onResize);
@@ -542,6 +558,7 @@ export class HangoutEngine {
 
   async spawnLocalPlayer({ peerId, spawn, profile }) {
     this.localPeerId = peerId;
+    this.isLocalHost = Boolean(profile?.isHost);
     this.localProfile = profile;
     this.playerController.setSpawn(spawn);
 
@@ -566,6 +583,9 @@ export class HangoutEngine {
   }
 
   updateLocalProfileMeta(meta) {
+    if (typeof meta?.isHost === 'boolean') {
+      this.isLocalHost = meta.isHost;
+    }
     if (!this.localAvatar?.nametag) return;
     this.localProfile = { ...this.localProfile, ...meta };
     this.localAvatar.nametag.update({
@@ -693,6 +713,10 @@ export class HangoutEngine {
     return this.seating.nearPodium;
   }
 
+  isNearPortal() {
+    return this.lastNearPortal;
+  }
+
   getNearestGameStation() {
     return this._arbitratedNearestGame;
   }
@@ -718,9 +742,29 @@ export class HangoutEngine {
     const next = Boolean(paused);
     if (this.renderPaused === next) return;
     this.renderPaused = next;
-    if (!next) {
+    if (next) {
+      if (this.rafId !== null) {
+        cancelAnimationFrame(this.rafId);
+        this.rafId = null;
+      }
+      if (!this._pausedSpatialInterval) {
+        this._pausedSpatialInterval = window.setInterval(() => {
+          if (!this.disposed && this.renderPaused) {
+            this.options.onFrameSpatialUpdate?.(
+              this.getLocalSpatialPose(),
+              this.getRemotePositions()
+            );
+          }
+        }, 250);
+      }
+    } else {
+      if (this._pausedSpatialInterval) {
+        clearInterval(this._pausedSpatialInterval);
+        this._pausedSpatialInterval = null;
+      }
       this.lastTime = performance.now();
       this._shadowDirtyFrames = 2;
+      this.start();
     }
   }
 
@@ -840,38 +884,58 @@ export class HangoutEngine {
         }
       }
 
-      // Nearest seat, Game Station & Podium proximity check (strict mutual exclusion)
+      // Nearest seat, Game Station, Podium & Games Portal proximity check (strict mutual exclusion)
       const isSeated = Boolean(this.playerController.seatedSeat);
+      const pPos = this.playerController.position;
+      const portalDist = Math.hypot(
+        pPos.x - GAMES_PORTAL_CONFIG.pos[0],
+        pPos.z - GAMES_PORTAL_CONFIG.pos[2]
+      );
+      const nearPortal =
+        !isSeated && this.isLocalHost && portalDist <= GAMES_PORTAL_CONFIG.interactRadius;
+
+      if (this.portalRing) {
+        this.portalRing.visible = nearPortal;
+        if (nearPortal) {
+          const pulse = 1 + Math.sin(this.elapsed * 4.2) * 0.06;
+          this.portalRing.scale.set(pulse, 1, pulse);
+        }
+      }
+
       const { nearestSeat, nearPodium } = this.seating.update(
         this.elapsed,
-        this.playerController.position,
+        pPos,
         this.localPeerId,
         isSeated,
         this.collision
       );
       const rawGame = this.gameStations.update(
         this.elapsed,
-        this.playerController.position,
+        pPos,
         isSeated
       );
 
       let finalSeat = nearestSeat;
       let finalGame = rawGame;
 
-      if (nearPodium) {
+      if (nearPortal) {
+        finalSeat = null;
+        finalGame = null;
+        this.seating.setRingVisible(false);
+        this.gameStations.setRingVisible(false);
+      } else if (nearPodium) {
         finalSeat = null;
         finalGame = null;
         this.seating.setRingVisible(false);
         this.gameStations.setRingVisible(false);
       } else if (finalSeat && finalGame) {
-        const p = this.playerController.position;
         const seatDistSq =
-          (p.x - finalSeat.seatPos[0]) ** 2 + (p.z - finalSeat.seatPos[2]) ** 2;
-        const gameTarget = this.gameStations.getActiveSpotFor(finalGame, p)?.spot || {
+          (pPos.x - finalSeat.seatPos[0]) ** 2 + (pPos.z - finalSeat.seatPos[2]) ** 2;
+        const gameTarget = this.gameStations.getActiveSpotFor(finalGame, pPos)?.spot || {
           x: finalGame.pos[0],
           z: finalGame.pos[2],
         };
-        const gameDistSq = (p.x - gameTarget.x) ** 2 + (p.z - gameTarget.z) ** 2;
+        const gameDistSq = (pPos.x - gameTarget.x) ** 2 + (pPos.z - gameTarget.z) ** 2;
 
         if (gameDistSq <= seatDistSq) {
           finalSeat = null;
@@ -892,6 +956,10 @@ export class HangoutEngine {
       if (nearPodium !== this.lastNearPodium) {
         this.lastNearPodium = nearPodium;
         this.options.onNearPodiumChanged?.(nearPodium);
+      }
+      if (nearPortal !== this.lastNearPortal) {
+        this.lastNearPortal = nearPortal;
+        this.options.onNearPortalChanged?.(nearPortal);
       }
 
       const nextGameId = finalGame?.id || null;
@@ -947,12 +1015,22 @@ export class HangoutEngine {
       cancelAnimationFrame(this.rafId);
       this.rafId = null;
     }
+    if (this._pausedSpatialInterval) {
+      clearInterval(this._pausedSpatialInterval);
+      this._pausedSpatialInterval = null;
+    }
     window.removeEventListener('resize', this._onResize);
     this.playerController.dispose();
     this.seating.dispose();
     this.gameStations.dispose();
     this.screenDisplay.dispose();
     this.lighting.dispose();
+    if (this.portalRing) {
+      this.portalRing.geometry?.dispose?.();
+      this.portalRing.material?.dispose?.();
+      this.scene.remove(this.portalRing);
+      this.portalRing = null;
+    }
 
     if (this.localAvatar) {
       this.localAvatar.dispose();
