@@ -273,19 +273,24 @@ export function BrickBreakerGame({ highScores = [], isMobile = false, onSubmitSc
     >
       {/* Left: Exact Pixel-Fitted CRT Cabinet + Mobile Thumb-Steer Track */}
       <div className="flex-1 min-w-0 h-full min-h-0 flex flex-col items-center justify-center gap-1">
-        {/* Top CRT HUD Strip (matches exact fitted canvas width) */}
+        {/* Top CRT HUD Strip */}
         <div
-          style={{ width: fit.size.width }}
+          style={{
+            width: isMobile ? Math.max(210, fit.size.width) : fit.size.width,
+            maxWidth: '100%',
+          }}
           className="shrink-0 h-7 rounded-xl border-2 border-[#111111] bg-[#16122b] px-2.5 flex items-center justify-between gap-2 text-[11px] font-extrabold text-white"
         >
           <div className="flex items-center gap-1.5">
-            <span className="text-[#94a3b8] uppercase text-[9px] tracking-wider">Score</span>
+            {!isMobile && (
+              <span className="text-[#94a3b8] uppercase text-[9px] tracking-wider">Score</span>
+            )}
             <span className="font-mono text-[#ffd500] text-xs">{hud.score}</span>
           </div>
-          <span className="rounded-full bg-[#27204a] px-2 py-0.5 text-[10px] text-[#26d2f5]">
+          <span className="rounded-full bg-[#27204a] px-2 py-0.5 text-[10px] text-[#26d2f5] whitespace-nowrap">
             Level {hud.level}
           </span>
-          <div className="flex items-center gap-0.5 text-[#f43f5e]">
+          <div className="flex items-center gap-0.5 text-[#f43f5e] shrink-0">
             {Array.from({ length: 3 }).map((_, i) => (
               <Heart
                 key={i}
@@ -357,7 +362,11 @@ export function BrickBreakerGame({ highScores = [], isMobile = false, onSubmitSc
 
         {isMobile ? (
           <div
-            style={{ width: fit.size.width, touchAction: 'none' }}
+            style={{
+              width: Math.max(210, fit.size.width),
+              maxWidth: '100%',
+              touchAction: 'none',
+            }}
             onPointerDown={(e) => {
               e.preventDefault();
               e.stopPropagation();
@@ -371,10 +380,12 @@ export function BrickBreakerGame({ highScores = [], isMobile = false, onSubmitSc
                 movePaddleFromElement(e.currentTarget, e.clientX);
               }
             }}
-            className="shrink-0 h-8 rounded-xl bg-[#16122b] border-2 border-[#111111] flex items-center justify-center gap-1.5 text-[10px] font-extrabold text-[#26d2f5] select-none touch-none-strict"
+            className="shrink-0 h-8 rounded-xl bg-[#16122b] border-2 border-[#111111] px-2 flex items-center justify-center gap-1.5 text-[10px] font-extrabold text-[#26d2f5] select-none touch-none-strict"
           >
-            <MoveHorizontal className="w-3.5 h-3.5" />
-            <span>{hud.launched ? 'Slide Thumb to Move Paddle' : 'Tap to Launch · Slide to Move'}</span>
+            <MoveHorizontal className="w-3.5 h-3.5 shrink-0" />
+            <span className="truncate">
+              {hud.launched ? 'Slide to Move' : 'Tap Launch · Slide'}
+            </span>
           </div>
         ) : (
           <div className="shrink-0 text-[11px] font-bold text-[#555555] text-center">

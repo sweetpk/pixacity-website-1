@@ -539,7 +539,7 @@ function StrikerTrack({ value, disabled, blocked, compact = false, onChange }) {
         draggingRef.current = false;
       }}
       className={`relative w-full ${
-        compact ? 'h-9' : 'h-10'
+        compact ? 'h-8' : 'h-10'
       } rounded-full border-2 border-[#111111] shadow-[2px_2px_0_#111111] px-4 flex items-center select-none touch-none-strict ${
         disabled
           ? 'bg-[#e2e8f0] opacity-55 cursor-not-allowed'
@@ -557,11 +557,11 @@ function StrikerTrack({ value, disabled, blocked, compact = false, onChange }) {
           <span className="absolute right-0 w-2.5 h-2.5 translate-x-1/2 rounded-full bg-[#dc2626] border border-[#111111]" />
         </div>
 
-        {/* Tactile 30px striker puck thumb */}
+        {/* Tactile striker puck thumb */}
         <div
           style={{ left: `${pct}%` }}
           className={`absolute top-1/2 -translate-x-1/2 -translate-y-1/2 ${
-            compact ? 'w-7 h-7' : 'w-8 h-8'
+            compact ? 'w-6 h-6' : 'w-8 h-8'
           } rounded-full border-[2.5px] border-[#111111] shadow-[1.5px_1.5px_0_#111111] flex items-center justify-center ${
             blocked ? 'bg-[#ef4444]' : 'bg-[#0ea5e9]'
           }`}
@@ -1649,55 +1649,58 @@ export function CarromGame({
               </div>
             )}
 
-            {/* Winner Overlay */}
+            {/* Winner Overlay: slim crown pill on mobile (actions live in right panel), full card on desktop */}
             {tableStatus === 'playing' && matchState?.subPhase === 'finished' && (
-              <div className="absolute inset-0 rounded-2xl bg-[#07264d]/75 backdrop-blur-[2px] flex items-center justify-center p-2.5">
-                <div
-                  className={`w-full max-w-xs pix-card rounded-2xl flex flex-col items-center text-center ${
-                    isMobile ? 'p-2.5 gap-1.5' : 'p-4 gap-3'
-                  }`}
-                >
-                  <div
-                    className={`${
-                      isMobile ? 'w-8 h-8 rounded-lg' : 'w-12 h-12 rounded-2xl'
-                    } bg-[#ffd500] border-2 border-[#111111] flex items-center justify-center`}
-                  >
-                    <Crown className={isMobile ? 'w-4 h-4 text-[#111111]' : 'w-6 h-6 text-[#111111]'} />
+              isMobile ? (
+                <div className="pointer-events-none absolute inset-0 rounded-2xl bg-[#07264d]/45 flex items-center justify-center p-2">
+                  <div className="pix-card rounded-full px-3 py-1.5 flex items-center gap-1.5">
+                    <Crown className="w-4 h-4 text-[#eab308] shrink-0" />
+                    <span className="text-xs font-extrabold text-[#111111] truncate max-w-[160px]">
+                      {winnerNames ? `${winnerNames} Won!` : 'Match Over!'}
+                    </span>
                   </div>
-                  <div>
-                    <div className={`${isMobile ? 'text-xs' : 'text-lg'} font-extrabold text-[#111111]`}>
-                      {winnerNames ? `${winnerNames} Won!` : 'Match Complete!'}
-                    </div>
-                    <div className="text-[10px] sm:text-xs font-bold text-[#0662d1]">
-                      Carrom Freestyle · Final Scoreboard
-                    </div>
-                  </div>
-
-                  {isAuthority ? (
-                    <div className="w-full flex flex-col gap-1.5">
-                      <button
-                        type="button"
-                        onClick={handlePlayAgain}
-                        className="pix-btn w-full py-1.5 sm:py-2 rounded-xl bg-[#ffd500] hover:bg-[#ffdf38] text-[#111111] text-[11px] sm:text-xs font-extrabold flex items-center justify-center gap-1.5 cursor-pointer"
-                      >
-                        <RotateCcw className="w-3.5 h-3.5" />
-                        <span>Play Again</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => onResetTable?.()}
-                        className="pix-btn w-full py-1 sm:py-1.5 rounded-xl bg-white hover:bg-[#eaf5ff] text-[#111111] text-[11px] sm:text-xs font-extrabold cursor-pointer"
-                      >
-                        Reopen Lobby
-                      </button>
-                    </div>
-                  ) : (
-                    <p className="text-[10px] sm:text-[11px] font-bold text-[#64748b]">
-                      Waiting for {getName(players[0])}…
-                    </p>
-                  )}
                 </div>
-              </div>
+              ) : (
+                <div className="absolute inset-0 rounded-2xl bg-[#07264d]/75 backdrop-blur-[2px] flex items-center justify-center p-2.5">
+                  <div className="w-full max-w-xs pix-card rounded-2xl p-4 gap-3 flex flex-col items-center text-center">
+                    <div className="w-12 h-12 rounded-2xl bg-[#ffd500] border-2 border-[#111111] flex items-center justify-center">
+                      <Crown className="w-6 h-6 text-[#111111]" />
+                    </div>
+                    <div>
+                      <div className="text-lg font-extrabold text-[#111111]">
+                        {winnerNames ? `${winnerNames} Won!` : 'Match Complete!'}
+                      </div>
+                      <div className="text-xs font-bold text-[#0662d1]">
+                        Carrom Freestyle · Final Scoreboard
+                      </div>
+                    </div>
+
+                    {isAuthority ? (
+                      <div className="w-full flex flex-col gap-1.5">
+                        <button
+                          type="button"
+                          onClick={handlePlayAgain}
+                          className="pix-btn w-full py-2 rounded-xl bg-[#ffd500] hover:bg-[#ffdf38] text-[#111111] text-xs font-extrabold flex items-center justify-center gap-1.5 cursor-pointer"
+                        >
+                          <RotateCcw className="w-3.5 h-3.5" />
+                          <span>Play Again</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => onResetTable?.()}
+                          className="pix-btn w-full py-1.5 rounded-xl bg-white hover:bg-[#eaf5ff] text-[#111111] text-xs font-extrabold cursor-pointer"
+                        >
+                          Reopen Lobby
+                        </button>
+                      </div>
+                    ) : (
+                      <p className="text-[11px] font-bold text-[#64748b]">
+                        Waiting for {getName(players[0])}…
+                      </p>
+                    )}
+                  </div>
+                </div>
+              )
             )}
           </div>
         </div>
@@ -1806,11 +1809,11 @@ export function CarromGame({
           </div>
         ) : (
           <>
-            {/* Status Banner */}
+            {/* Status Banner (includes inline remaining coin dots on mobile to save vertical space) */}
             <div
-              className={`rounded-xl sm:rounded-2xl border-2 border-[#111111] px-2.5 py-1.5 sm:p-2.5 ${
-                isMyTurn ? 'bg-[#fef9c3]' : 'bg-[#f8fafc]'
-              }`}
+              className={`rounded-xl sm:rounded-2xl border-2 border-[#111111] ${
+                isMobile ? 'px-2 py-1' : 'p-2.5'
+              } ${isMyTurn ? 'bg-[#fef9c3]' : 'bg-[#f8fafc]'}`}
             >
               <div className="flex items-center justify-between gap-1.5">
                 <span className="text-[10px] font-extrabold uppercase tracking-wider text-[#64748b] truncate">
@@ -1822,34 +1825,83 @@ export function CarromGame({
                         ? 'Your Turn'
                         : `${activePlayer?.name || 'Player'}'s Turn`}
                 </span>
-                {isMyTurn && (
-                  <span className="rounded-full bg-[#111111] text-[#ffd500] px-1.5 py-0.5 text-[9px] font-extrabold shrink-0">
-                    PULL BOARD TO SHOOT
+                {isMobile ? (
+                  <span className="inline-flex items-center gap-1.5 text-[9px] font-extrabold text-[#111111] shrink-0">
+                    <span className="inline-flex items-center gap-0.5">
+                      <span className="w-2 h-2 rounded-full bg-[#fffcf2] border border-[#6b4423]" />
+                      {remainingCoins.white}
+                    </span>
+                    <span className="inline-flex items-center gap-0.5">
+                      <span className="w-2 h-2 rounded-full bg-[#181b24] border border-black" />
+                      {remainingCoins.black}
+                    </span>
+                    <span className="inline-flex items-center gap-0.5">
+                      <span className="w-2 h-2 rounded-full bg-[#e11d48] border border-[#881337]" />
+                      {remainingCoins.queenOnBoard ? '1' : '0'}
+                    </span>
                   </span>
+                ) : (
+                  isMyTurn && (
+                    <span className="rounded-full bg-[#111111] text-[#ffd500] px-1.5 py-0.5 text-[9px] font-extrabold shrink-0">
+                      PULL BOARD TO SHOOT
+                    </span>
+                  )
                 )}
               </div>
-              <div className="text-[11px] sm:text-xs font-extrabold text-[#111111] mt-0.5 leading-snug line-clamp-2">
+              <div
+                className={`text-[11px] sm:text-xs font-extrabold text-[#111111] mt-0.5 leading-snug ${
+                  isMobile ? 'truncate' : 'line-clamp-2'
+                }`}
+              >
                 {matchState?.statusText || 'Syncing board…'}
               </div>
               {matchState?.queenPendingBy && (
-                <div className="mt-1 inline-block rounded-full bg-[#ffe4e6] border border-[#be123c] px-2 py-0.5 text-[9px] sm:text-[10px] font-extrabold text-[#9f1239]">
+                <div className="mt-0.5 inline-block rounded-full bg-[#ffe4e6] border border-[#be123c] px-1.5 py-0.5 text-[9px] sm:text-[10px] font-extrabold text-[#9f1239]">
                   Queen cover needed: {getName(matchState.queenPendingBy)}
                 </div>
               )}
             </div>
 
-            {/* Mobile Fat Tactile Striker Track inside right panel so board stays huge */}
-            {isMobile && (
-              <div className="rounded-xl border-2 border-[#111111] bg-[#f8fafc] p-1.5 flex flex-col gap-1">
-                <div className="flex items-center justify-between px-0.5 text-[10px] font-extrabold">
-                  <span className="text-[#111111]">Position Striker</span>
+            {/* Mobile: Winner Actions OR Fat Tactile Striker Track inside right panel */}
+            {isMobile && matchState?.subPhase === 'finished' && (
+              <div className="rounded-xl border-2 border-[#111111] bg-[#fef9c3] p-1.5 flex flex-col gap-1">
+                {isAuthority ? (
+                  <div className="grid grid-cols-2 gap-1.5">
+                    <button
+                      type="button"
+                      onClick={handlePlayAgain}
+                      className="pix-btn py-1.5 rounded-lg bg-[#ffd500] hover:bg-[#ffdf38] text-[#111111] text-[10px] font-extrabold flex items-center justify-center gap-1 cursor-pointer"
+                    >
+                      <RotateCcw className="w-3 h-3" />
+                      <span>Play Again</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onResetTable?.()}
+                      className="pix-btn py-1.5 rounded-lg bg-white hover:bg-[#eaf5ff] text-[#111111] text-[10px] font-extrabold cursor-pointer"
+                    >
+                      Lobby
+                    </button>
+                  </div>
+                ) : (
+                  <div className="text-[10px] font-bold text-[#64748b] text-center py-1">
+                    Waiting for {getName(players[0])}…
+                  </div>
+                )}
+              </div>
+            )}
+
+            {isMobile && matchState?.subPhase !== 'finished' && (
+              <div className="rounded-xl border-2 border-[#111111] bg-[#f8fafc] p-1 flex flex-col gap-0.5">
+                <div className="flex items-center justify-between px-1 text-[9px] font-extrabold">
+                  <span className="text-[#111111]">Striker</span>
                   {strikerBlocked ? (
                     <span className="inline-flex items-center gap-0.5 text-[#b91c1c]">
-                      <AlertTriangle className="w-3 h-3" /> Slide clear
+                      <AlertTriangle className="w-2.5 h-2.5" /> Slide clear
                     </span>
                   ) : (
                     <span className="text-[#0662d1]">
-                      {isMyTurn ? 'Slide · Drag board to aim' : 'Locked'}
+                      {isMyTurn ? 'Slide · Drag board to aim' : 'Wait turn'}
                     </span>
                   )}
                 </div>
@@ -1913,29 +1965,29 @@ export function CarromGame({
               })}
             </div>
 
-            {/* Remaining Coins */}
-            <div className="rounded-xl sm:rounded-2xl border-2 border-[#111111] bg-[#f8fafc] px-2.5 py-1.5 flex flex-col gap-0.5 text-[10px] font-bold text-[#475569]">
-              <div className="flex items-center justify-between text-[#111111] font-extrabold">
-                <span>Remaining</span>
-                <span className="flex items-center gap-2">
-                  <span className="inline-flex items-center gap-1">
-                    <span className="w-2.5 h-2.5 rounded-full bg-[#fffcf2] border border-[#6b4423]" />
-                    {remainingCoins.white}
+            {/* Remaining Coins (Desktop card; mobile shows inline in status banner) */}
+            {!isMobile && (
+              <div className="rounded-2xl border-2 border-[#111111] bg-[#f8fafc] px-2.5 py-1.5 flex flex-col gap-0.5 text-[10px] font-bold text-[#475569]">
+                <div className="flex items-center justify-between text-[#111111] font-extrabold">
+                  <span>Remaining</span>
+                  <span className="flex items-center gap-2">
+                    <span className="inline-flex items-center gap-1">
+                      <span className="w-2.5 h-2.5 rounded-full bg-[#fffcf2] border border-[#6b4423]" />
+                      {remainingCoins.white}
+                    </span>
+                    <span className="inline-flex items-center gap-1">
+                      <span className="w-2.5 h-2.5 rounded-full bg-[#181b24] border border-black" />
+                      {remainingCoins.black}
+                    </span>
+                    <span className="inline-flex items-center gap-1">
+                      <span className="w-2.5 h-2.5 rounded-full bg-[#e11d48] border border-[#881337]" />
+                      {remainingCoins.queenOnBoard ? '1' : '0'}
+                    </span>
                   </span>
-                  <span className="inline-flex items-center gap-1">
-                    <span className="w-2.5 h-2.5 rounded-full bg-[#181b24] border border-black" />
-                    {remainingCoins.black}
-                  </span>
-                  <span className="inline-flex items-center gap-1">
-                    <span className="w-2.5 h-2.5 rounded-full bg-[#e11d48] border border-[#881337]" />
-                    {remainingCoins.queenOnBoard ? '1' : '0'}
-                  </span>
-                </span>
-              </div>
-              {!isMobile && (
+                </div>
                 <div>White +20 · Black +10 · Queen (+cover) +50 · Foul -10</div>
-              )}
-            </div>
+              </div>
+            )}
           </>
         )}
       </div>

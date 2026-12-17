@@ -38,8 +38,8 @@ export function useBoxFit(aspect = 1, maxWidth = Infinity, maxHeight = Infinity)
         w = hMax * aspect;
       }
 
-      const nextW = Math.max(120, Math.floor(w));
-      const nextH = Math.max(90, Math.floor(h));
+      const nextW = Math.max(80, Math.floor(w));
+      const nextH = Math.max(60, Math.floor(h));
       setSize((prev) =>
         prev.width === nextW && prev.height === nextH ? prev : { width: nextW, height: nextH }
       );

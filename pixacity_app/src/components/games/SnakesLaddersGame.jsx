@@ -899,55 +899,58 @@ export function SnakesLaddersGame({
             </div>
           )}
 
-          {/* Winner Overlay */}
+          {/* Winner Overlay: slim crown pill on mobile (actions live in right panel), full card on desktop */}
           {tableStatus === 'playing' && winnerEntry && (
-            <div className="absolute inset-0 rounded-2xl bg-[#07264d]/75 backdrop-blur-[2px] flex items-center justify-center p-2.5">
-              <div
-                className={`w-full max-w-xs pix-card rounded-2xl flex flex-col items-center text-center ${
-                  isMobile ? 'p-2.5 gap-1.5' : 'p-4 gap-3'
-                }`}
-              >
-                <div
-                  className={`${
-                    isMobile ? 'w-8 h-8 rounded-lg' : 'w-12 h-12 rounded-2xl'
-                  } bg-[#ffd500] border-2 border-[#111111] flex items-center justify-center`}
-                >
-                  <Crown className={isMobile ? 'w-4 h-4 text-[#111111]' : 'w-6 h-6 text-[#111111]'} />
-                </div>
-                <div>
-                  <div className={`${isMobile ? 'text-xs' : 'text-lg'} font-extrabold text-[#111111]`}>
+            isMobile ? (
+              <div className="pointer-events-none absolute inset-0 rounded-2xl bg-[#07264d]/45 flex items-center justify-center p-2">
+                <div className="pix-card rounded-full px-3 py-1.5 flex items-center gap-1.5">
+                  <Crown className="w-4 h-4 text-[#eab308] shrink-0" />
+                  <span className="text-xs font-extrabold text-[#111111] truncate max-w-[160px]">
                     {winnerEntry.peerId === localPeerId ? 'You Won!' : `${winnerEntry.name} Wins!`}
-                  </div>
-                  <div className="text-[10px] sm:text-xs font-bold text-[#0662d1]">
-                    Reached tile 100 · Snakes &amp; Ladders
-                  </div>
+                  </span>
                 </div>
-
-                {isAuthority ? (
-                  <div className="w-full flex flex-col gap-1.5">
-                    <button
-                      type="button"
-                      onClick={handlePlayAgain}
-                      className="pix-btn w-full py-1.5 sm:py-2 rounded-xl bg-[#ffd500] hover:bg-[#ffdf38] text-[#111111] text-[11px] sm:text-xs font-extrabold flex items-center justify-center gap-1.5 cursor-pointer"
-                    >
-                      <RotateCcw className="w-3.5 h-3.5" />
-                      <span>Play Again</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => onResetTable?.()}
-                      className="pix-btn w-full py-1 sm:py-1.5 rounded-xl bg-white hover:bg-[#eaf5ff] text-[#111111] text-[11px] sm:text-xs font-extrabold cursor-pointer"
-                    >
-                      Reopen Lobby
-                    </button>
-                  </div>
-                ) : (
-                  <p className="text-[10px] sm:text-[11px] font-bold text-[#64748b]">
-                    Waiting for {getName(players[0])}…
-                  </p>
-                )}
               </div>
-            </div>
+            ) : (
+              <div className="absolute inset-0 rounded-2xl bg-[#07264d]/75 backdrop-blur-[2px] flex items-center justify-center p-2.5">
+                <div className="w-full max-w-xs pix-card rounded-2xl p-4 gap-3 flex flex-col items-center text-center">
+                  <div className="w-12 h-12 rounded-2xl bg-[#ffd500] border-2 border-[#111111] flex items-center justify-center">
+                    <Crown className="w-6 h-6 text-[#111111]" />
+                  </div>
+                  <div>
+                    <div className="text-lg font-extrabold text-[#111111]">
+                      {winnerEntry.peerId === localPeerId ? 'You Won!' : `${winnerEntry.name} Wins!`}
+                    </div>
+                    <div className="text-xs font-bold text-[#0662d1]">
+                      Reached tile 100 · Snakes &amp; Ladders
+                    </div>
+                  </div>
+
+                  {isAuthority ? (
+                    <div className="w-full flex flex-col gap-1.5">
+                      <button
+                        type="button"
+                        onClick={handlePlayAgain}
+                        className="pix-btn w-full py-2 rounded-xl bg-[#ffd500] hover:bg-[#ffdf38] text-[#111111] text-xs font-extrabold flex items-center justify-center gap-1.5 cursor-pointer"
+                      >
+                        <RotateCcw className="w-3.5 h-3.5" />
+                        <span>Play Again</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => onResetTable?.()}
+                        className="pix-btn w-full py-1.5 rounded-xl bg-white hover:bg-[#eaf5ff] text-[#111111] text-xs font-extrabold cursor-pointer"
+                      >
+                        Reopen Lobby
+                      </button>
+                    </div>
+                  ) : (
+                    <p className="text-[11px] font-bold text-[#64748b]">
+                      Waiting for {getName(players[0])}…
+                    </p>
+                  )}
+                </div>
+              </div>
+            )
           )}
         </div>
       </div>
@@ -1029,49 +1032,80 @@ export function SnakesLaddersGame({
           </div>
         ) : (
           <>
-            {/* Dice + Roll Action */}
-            <div
-              className={`rounded-xl sm:rounded-2xl border-2 border-[#111111] ${
-                isMyTurn ? 'bg-[#fef9c3]' : 'bg-[#f8fafc]'
-              } ${isMobile ? 'p-2' : 'p-3'} flex items-center justify-between gap-2`}
-            >
-              <div className="flex items-center gap-2 min-w-0">
-                <DiceFace value={displayDice} rolling={isAnimating} compact={isMobile} />
-                <div className="min-w-0">
-                  <div className="text-[9px] sm:text-[10px] font-extrabold uppercase tracking-wider text-[#64748b]">
-                    {winnerEntry ? 'Match Over' : isMyTurn ? 'Your Turn' : 'Turn'}
-                  </div>
-                  <div className="text-xs sm:text-sm font-extrabold text-[#111111] truncate">
-                    {winnerEntry
-                      ? winnerEntry.name
-                      : activePlayer?.peerId === localPeerId
-                        ? 'Roll the dice!'
-                        : activePlayer?.name || 'Player'}
-                  </div>
-                  {matchState?.consecutiveSixes > 0 && !winnerEntry && (
-                    <div className="text-[9px] sm:text-[10px] font-extrabold text-[#ff6b1a]">
-                      6 streak: {matchState.consecutiveSixes}/3
-                    </div>
-                  )}
+            {/* Mobile Winner Actions OR Dice + Roll Action */}
+            {isMobile && winnerEntry ? (
+              <div className="rounded-xl border-2 border-[#111111] bg-[#fef9c3] p-2 flex flex-col gap-1.5">
+                <div className="text-xs font-extrabold text-[#111111] text-center truncate">
+                  {winnerEntry.peerId === localPeerId ? 'You Won!' : `${winnerEntry.name} Wins!`}
                 </div>
+                {isAuthority ? (
+                  <div className="grid grid-cols-2 gap-1.5">
+                    <button
+                      type="button"
+                      onClick={handlePlayAgain}
+                      className="pix-btn py-1.5 rounded-lg bg-[#ffd500] hover:bg-[#ffdf38] text-[#111111] text-[10px] font-extrabold flex items-center justify-center gap-1 cursor-pointer"
+                    >
+                      <RotateCcw className="w-3 h-3" />
+                      <span>Play Again</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onResetTable?.()}
+                      className="pix-btn py-1.5 rounded-lg bg-white hover:bg-[#eaf5ff] text-[#111111] text-[10px] font-extrabold cursor-pointer"
+                    >
+                      Lobby
+                    </button>
+                  </div>
+                ) : (
+                  <div className="text-[10px] font-bold text-[#64748b] text-center">
+                    Waiting for {getName(players[0])}…
+                  </div>
+                )}
               </div>
-
-              <button
-                type="button"
-                disabled={!isMyTurn || isAnimating || pendingRoll}
-                onClick={handleRollClick}
-                className={`pix-btn shrink-0 ${
-                  isMobile ? 'px-3 py-2' : 'px-3.5 py-2.5'
-                } rounded-xl text-xs font-extrabold flex items-center gap-1.5 cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed ${
-                  isMyTurn && !isAnimating
-                    ? 'bg-[#ffd500] hover:bg-[#ffdf38] text-[#111111]'
-                    : 'bg-[#e2e8f0] text-[#475569]'
-                }`}
+            ) : (
+              <div
+                className={`rounded-xl sm:rounded-2xl border-2 border-[#111111] ${
+                  isMyTurn ? 'bg-[#fef9c3]' : 'bg-[#f8fafc]'
+                } ${isMobile ? 'p-2' : 'p-3'} flex items-center justify-between gap-2`}
               >
-                <Dices className="w-4 h-4" />
-                <span>{isAnimating ? 'Rolling…' : 'Roll'}</span>
-              </button>
-            </div>
+                <div className="flex items-center gap-2 min-w-0">
+                  <DiceFace value={displayDice} rolling={isAnimating} compact={isMobile} />
+                  <div className="min-w-0">
+                    <div className="text-[9px] sm:text-[10px] font-extrabold uppercase tracking-wider text-[#64748b]">
+                      {winnerEntry ? 'Match Over' : isMyTurn ? 'Your Turn' : 'Turn'}
+                    </div>
+                    <div className="text-xs sm:text-sm font-extrabold text-[#111111] truncate">
+                      {winnerEntry
+                        ? winnerEntry.name
+                        : activePlayer?.peerId === localPeerId
+                          ? 'Roll the dice!'
+                          : activePlayer?.name || 'Player'}
+                    </div>
+                    {matchState?.consecutiveSixes > 0 && !winnerEntry && (
+                      <div className="text-[9px] sm:text-[10px] font-extrabold text-[#ff6b1a]">
+                        6 streak: {matchState.consecutiveSixes}/3
+                      </div>
+                    )}
+                  </div>
+                </div>
+
+                <button
+                  type="button"
+                  disabled={!isMyTurn || isAnimating || pendingRoll}
+                  onClick={handleRollClick}
+                  className={`pix-btn shrink-0 ${
+                    isMobile ? 'px-3 py-2' : 'px-3.5 py-2.5'
+                  } rounded-xl text-xs font-extrabold flex items-center gap-1.5 cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed ${
+                    isMyTurn && !isAnimating
+                      ? 'bg-[#ffd500] hover:bg-[#ffdf38] text-[#111111]'
+                      : 'bg-[#e2e8f0] text-[#475569]'
+                  }`}
+                >
+                  <Dices className="w-4 h-4" />
+                  <span>{isAnimating ? 'Rolling…' : 'Roll'}</span>
+                </button>
+              </div>
+            )}
 
             {/* Player Progress List (2x2 on mobile 3-4P so all players stay visible) */}
             <div
