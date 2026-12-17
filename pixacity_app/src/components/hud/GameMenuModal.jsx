@@ -485,7 +485,7 @@ export function GameMenuModal({
           aria-modal="true"
           aria-label="Pixacity Room Menu"
           onClick={(e) => e.stopPropagation()}
-          className="w-full max-w-3xl h-[min(92svh,380px)] pix-card rounded-2xl p-3 flex flex-col gap-2 overflow-hidden"
+          className="w-full max-w-3xl h-full max-h-[380px] pix-card rounded-2xl p-3 flex flex-col gap-2 overflow-hidden"
         >
           {/* Compact Top Header Strip */}
           <div className="shrink-0 flex items-center justify-between gap-2">

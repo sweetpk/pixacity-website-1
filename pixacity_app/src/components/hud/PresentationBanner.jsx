@@ -10,7 +10,10 @@ export function PresentationBanner({
   if (!presenterName) return null;
 
   return (
-    <div className="fixed top-12 sm:top-14 left-1/2 -translate-x-1/2 z-20 pointer-events-auto px-2 sm:px-3 max-w-[calc(100vw-24px)]">
+    <div
+      style={{ top: 'calc(max(12px, env(safe-area-inset-top, 0px)) + 48px)' }}
+      className="fixed left-1/2 -translate-x-1/2 z-20 pointer-events-auto px-2 sm:px-3 max-w-[calc(100vw-24px)]"
+    >
       <div className="pix-hud-pill rounded-full px-3 py-1 sm:px-3.5 sm:py-1.5 flex items-center gap-2 text-[11px] sm:text-xs font-extrabold text-[#111111]">
         <span className="w-2 h-2 rounded-full bg-[#22c55e] animate-pulse shrink-0" />
         <Monitor className="w-3.5 h-3.5 text-[#0662d1] shrink-0" />

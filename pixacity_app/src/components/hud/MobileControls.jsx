@@ -35,7 +35,7 @@ export function MobileControls({
   const camPointerId = useRef(null);
   const camLast = useRef({ x: 0, y: 0 });
 
-  const joySize = isLandscape ? 134 : 138;
+  const joySize = isLandscape ? 124 : 132;
   const maxRadius = 50;
   const deadzone = 0.08;
 
@@ -125,12 +125,12 @@ export function MobileControls({
         <div
           aria-label="Movement Joystick Area"
           style={{
-            left: 'max(14px, env(safe-area-inset-left, 0px))',
-            bottom: 'max(8px, env(safe-area-inset-bottom, 0px))',
-            width: 196,
-            height: 184,
-            paddingLeft: 26,
-            paddingBottom: 22,
+            left: 'max(10px, env(safe-area-inset-left, 0px))',
+            bottom: 'max(6px, env(safe-area-inset-bottom, 0px))',
+            width: 176,
+            height: 158,
+            paddingLeft: 18,
+            paddingBottom: 14,
           }}
           className="fixed z-20 flex items-end justify-start touch-none-strict"
           onPointerDown={(e) => {
@@ -194,10 +194,10 @@ export function MobileControls({
       {/* Bottom-Right: Mirrored Inset Jump & Contextual Seat Actions */}
       <div
         style={{
-          right: 'max(36px, calc(env(safe-area-inset-right, 0px) + 28px))',
-          bottom: 'max(28px, calc(env(safe-area-inset-bottom, 0px) + 22px))',
+          right: 'max(28px, calc(env(safe-area-inset-right, 0px) + 20px))',
+          bottom: 'max(14px, calc(env(safe-area-inset-bottom, 0px) + 10px))',
         }}
-        className="fixed z-20 flex flex-col items-end gap-2.5 pointer-events-auto"
+        className="fixed z-20 flex flex-col items-end gap-2 pointer-events-auto"
       >
         {seatedSeat ? (
           <>

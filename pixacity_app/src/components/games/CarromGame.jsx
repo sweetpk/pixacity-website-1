@@ -758,6 +758,18 @@ export function CarromGame({
     if (!changed) return;
 
     const remaining = nextRoster.filter((r) => !r.left);
+    if (
+      simRef.current.active &&
+      cur.subPhase === 'moving' &&
+      remaining.length >= 2 &&
+      !nextRoster[cur.turnIdx]?.left
+    ) {
+      const midShotUpdated = { ...cur, roster: nextRoster };
+      stateRef.current = midShotUpdated;
+      setMatchState(midShotUpdated);
+      return;
+    }
+
     let nextWinnerIds = cur.winnerPeerIds;
     let nextSubPhase = cur.subPhase;
     let nextTurnIdx = cur.turnIdx;
@@ -1482,9 +1494,10 @@ export function CarromGame({
     const active = cur.roster[cur.turnIdx];
     if (!active || active.peerId !== localPeerId) return;
 
-    const pt = clientToBoard(e.clientX, e.clientY);
     const sx = simRef.current.striker.x;
     const sy = simRef.current.striker.y;
+    if (!isStrikerClear(sx, sy, cur.pieces)) return;
+    const pt = clientToBoard(e.clientX, e.clientY);
     const distToStriker = Math.hypot(pt.x - sx, pt.y - sy);
 
     e.currentTarget.setPointerCapture?.(e.pointerId);

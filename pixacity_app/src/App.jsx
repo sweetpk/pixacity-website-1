@@ -113,24 +113,30 @@ export default function App() {
             {/* TEMPORARY: remove later */}
             <FpsCounter />
 
-            <PresentationBanner
-              presenterName={roomState.presenterName}
-              isLocalPresenter={isLocalPresenter}
-              isHost={roomState.isHost}
-              onStopSharing={() => {
-                if (isLocalPresenter) {
-                  session.toggleScreenShare(false);
-                } else {
-                  session.controllerRef.current?.stopPresenterAsHost();
-                }
-              }}
-            />
+            {!session.activeGame && !session.menuOpen && (
+              <PresentationBanner
+                presenterName={roomState.presenterName}
+                isLocalPresenter={isLocalPresenter}
+                isHost={roomState.isHost}
+                onStopSharing={() => {
+                  if (isLocalPresenter) {
+                    session.toggleScreenShare(false);
+                  } else {
+                    session.controllerRef.current?.stopPresenterAsHost();
+                  }
+                }}
+              />
+            )}
 
             <ToastStack toasts={session.toasts} />
 
             {/* Desktop subtle unlocked cursor prompt */}
             {!device.isMobileLayout && !session.isPointerLocked && !session.menuOpen && !session.activeGame && (
-              <div className="pointer-events-none fixed top-14 left-1/2 -translate-x-1/2 z-20">
+              <div
+                className={`pointer-events-none fixed left-1/2 -translate-x-1/2 z-20 ${
+                  roomState.presenterName ? 'top-28' : 'top-16'
+                }`}
+              >
                 <div className="pix-hud-pill rounded-full px-3.5 py-1 text-[11px] font-extrabold text-[#111111]">
                   Click anywhere to lock cursor &amp; look · <strong>ESC</strong> Menu ·{' '}
                   <strong>M / V</strong> Mic

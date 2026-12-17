@@ -352,6 +352,7 @@ export function SnakesLaddersGame({
   // Visual pawn coordinates per peerId for smooth animation
   const visualTilesRef = useRef(new Map());
   const activeAnimRef = useRef(null);
+  const lastMatchIdRef = useRef(0);
   const lastAnimatedSeqRef = useRef(0);
   const lastMoveAcceptedAtRef = useRef(0);
 
@@ -398,6 +399,7 @@ export function SnakesLaddersGame({
       stateRef.current = null;
       visualTilesRef.current.clear();
       activeAnimRef.current = null;
+      lastMatchIdRef.current = 0;
       lastAnimatedSeqRef.current = 0;
       setMatchState(null);
       setIsAnimating(false);
@@ -616,6 +618,15 @@ export function SnakesLaddersGame({
   // Trigger pawn/dice animation when a new move arrives
   useEffect(() => {
     if (!matchState) return;
+    if (matchState.matchId !== lastMatchIdRef.current) {
+      lastMatchIdRef.current = matchState.matchId;
+      lastAnimatedSeqRef.current = 0;
+      activeAnimRef.current = null;
+      animBusyRef.current = false;
+      setIsAnimating(false);
+      setDisplayDice(1);
+      visualTilesRef.current.clear();
+    }
     for (const p of matchState.roster) {
       if (!visualTilesRef.current.has(p.peerId)) {
         const pt = tileCenter(p.pos);
