@@ -144,6 +144,9 @@ export class ObstacleWorld {
       armLen: sw.armLen,
       barRadius: sw.barRadius,
       dir: sw.dir,
+      baseSpeed: this.difficulty === 'chaos' ? sw.chaosSpeed : sw.baseSpeed,
+      surgeAmp: sw.surgeAmp || 0,
+      surgeFreq: sw.surgeFreq || 1,
       omega: sw.dir * (this.difficulty === 'chaos' ? sw.chaosSpeed : sw.baseSpeed),
       angle: 0,
     }));
@@ -759,10 +762,14 @@ export class ObstacleWorld {
       this.gateBar.rotation.x = -ease * 0.22;
     }
 
-    // 2. Rotating Sweepers (phase-locked to raceTime)
+    // 2. Rotating Sweepers (phase-locked + surging angular speed)
     for (let i = 0; i < this.liveSweepers.length; i += 1) {
       const sw = this.liveSweepers[i];
-      sw.angle = sw.omega * raceTime;
+      const surge = sw.surgeAmp;
+      const sf = sw.surgeFreq;
+      // Integral of (baseSpeed + surge * sin(sf * t)) from 0..raceTime
+      sw.angle = sw.dir * (sw.baseSpeed * raceTime + (surge / sf) * (1 - Math.cos(sf * raceTime)));
+      sw.omega = sw.dir * (sw.baseSpeed + surge * Math.sin(sf * raceTime));
       const mesh = this.sweeperMeshes[i];
       if (mesh) {
         mesh.rotation.y = sw.angle;

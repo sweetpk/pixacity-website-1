@@ -2,6 +2,8 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ChevronUp,
   Crown,
+  Eye,
+  EyeOff,
   Hand,
   Headphones,
   Maximize2,
@@ -90,6 +92,7 @@ export const ObstacleRushOverlay = React.memo(function ObstacleRushOverlay({
   const [loading, setLoading] = useState(true);
   const [paused, setPaused] = useState(false);
   const [scoreboardOpen, setScoreboardOpen] = useState(false);
+  const [podiumUiHidden, setPodiumUiHidden] = useState(false);
   const [bannerInfo, setBannerInfo] = useState(null);
   const [feed, setFeed] = useState([]);
   const bannerTimerRef = useRef(null);
@@ -109,7 +112,6 @@ export const ObstacleRushOverlay = React.memo(function ObstacleRushOverlay({
     finishOrder: 999,
     pushEnabled: partySession?.matchPayload?.rushPushEnabled !== false,
     canPush: false,
-    firstPerson: false,
     spectatingName: null,
     standings: [],
   });
@@ -160,6 +162,7 @@ export const ObstacleRushOverlay = React.memo(function ObstacleRushOverlay({
     setLoading(true);
     setPaused(false);
     setScoreboardOpen(false);
+    setPodiumUiHidden(false);
     setBannerInfo(null);
     setFeed([]);
 
@@ -653,13 +656,6 @@ export const ObstacleRushOverlay = React.memo(function ObstacleRushOverlay({
               {micEnabled ? <Mic className="w-3.5 h-3.5" /> : <MicOff className="w-3.5 h-3.5" />}
               <span>M · {micEnabled ? 'Mic On' : 'Muted'}</span>
             </button>
-            <button
-              type="button"
-              onClick={() => engineRef.current?.toggleCameraView()}
-              className="rush-util-btn"
-            >
-              <span>V · {hud.firstPerson ? '1P' : '3P'}</span>
-            </button>
           </div>
 
           {/* Top-Right Event Feed */}
@@ -702,9 +698,9 @@ export const ObstacleRushOverlay = React.memo(function ObstacleRushOverlay({
             </div>
           )}
 
-          {/* Desktop Bottom Push Gauge & Controls Legend */}
-          <div className="rush-bottom-desk">
-            {hud.pushEnabled && !hud.finished && (
+          {/* Desktop Bottom-Right Push Readiness Pill (no permanent controls legend) */}
+          {hud.pushEnabled && !hud.finished && (
+            <div className="rush-bottom-desk">
               <div ref={pushDeskPillRef} className="rush-push-pill" data-ready="1">
                 <Hand className="w-3.5 h-3.5 text-[#ff5c7a]" />
                 <span className="text-[11px] font-black tracking-wide">SHOVE</span>
@@ -713,17 +709,8 @@ export const ObstacleRushOverlay = React.memo(function ObstacleRushOverlay({
                 </div>
                 <span className="text-[10px] font-extrabold text-[#475569]">F / CLICK</span>
               </div>
-            )}
-            <div className="rush-controls-hint">
-              <strong>WASD</strong> Move · <strong>Shift</strong> Sprint · <strong>Space</strong> Jump ·{' '}
-              {hud.pushEnabled && (
-                <>
-                  <strong>F / Click</strong> Shove ·{' '}
-                </>
-              )}
-              <strong>V</strong> View · <strong>TAB</strong> Standings
             </div>
-          </div>
+          )}
 
           {/* MOBILE TOUCH LAYER */}
           {isTouchMode && (
@@ -778,22 +765,6 @@ export const ObstacleRushOverlay = React.memo(function ObstacleRushOverlay({
                   className={`rush-mob-util-btn ${micEnabled ? 'mic-on' : 'muted'}`}
                 >
                   {micEnabled ? <Mic className="w-3.5 h-3.5" /> : <MicOff className="w-3.5 h-3.5" />}
-                </button>
-                <button
-                  type="button"
-                  onTouchStart={(e) => {
-                    e.stopPropagation();
-                    lastHudTapAtRef.current = performance.now();
-                    engineRef.current?.toggleCameraView();
-                  }}
-                  onClick={(e) => {
-                    if (performance.now() - lastHudTapAtRef.current < 380) return;
-                    e.stopPropagation();
-                    engineRef.current?.toggleCameraView();
-                  }}
-                  className="rush-mob-util-btn"
-                >
-                  {hud.firstPerson ? '1P' : '3P'}
                 </button>
               </div>
 
@@ -1097,7 +1068,7 @@ export const ObstacleRushOverlay = React.memo(function ObstacleRushOverlay({
                   )}
                   {!isTouchMode && (
                     <div className="text-[10.5px] font-bold text-[#475569] leading-snug pt-0.5 border-t border-[#111111]/12">
-                      WASD Move · Shift Sprint · Space Jump · F / Click Shove · V 3P/1P · TAB Standings
+                      WASD Move · Shift Sprint · Space Jump · F / Click Shove · TAB Standings
                     </div>
                   )}
                 </div>
@@ -1132,106 +1103,138 @@ export const ObstacleRushOverlay = React.memo(function ObstacleRushOverlay({
         </div>
       )}
 
-      {/* Post-Match Podium Results Card (anchored low so live 3D Podium celebration remains visible!) */}
+      {/* Post-Match Split-Stage Podium Overlay (unobstructed 3D podium on left/top stage!) */}
       {isPostMatch && (
-        <div className="fixed inset-x-0 bottom-0 z-50 pointer-events-auto flex justify-center p-2.5 sm:p-4 bg-gradient-to-t from-black/55 via-black/25 to-transparent">
-          <div className="pix-card rounded-3xl w-full max-w-xl max-h-[58dvh] overflow-hidden flex flex-col">
-            <div className="shrink-0 px-4 pt-3 pb-2 border-b-2 border-[#111111]/12 flex items-center justify-between gap-3">
-              <div className="flex items-center gap-2.5 min-w-0">
-                <div className="w-9 h-9 rounded-2xl bg-[#ffd500] border-2 border-[#111111] shadow-[2px_2px_0_#111111] flex items-center justify-center shrink-0">
-                  <Crown className="w-4.5 h-4.5 text-[#111111]" />
+        <div className="rush-podium-stage">
+          {/* Top-Left Winner Callout + Toggle Hide UI */}
+          <div className="rush-podium-topleft">
+            <div className="rush-podium-winner-badge">
+              <Crown className="w-4 h-4 text-[#111111] shrink-0" />
+              <div className="min-w-0">
+                <div className="text-[10px] font-black tracking-wider uppercase text-[#475569] leading-none">
+                  {didWin ? 'VICTORY!' : 'CROWN WINNER'}
                 </div>
-                <div className="min-w-0">
-                  <h2
-                    className={`font-display text-lg sm:text-xl font-black leading-tight ${
-                      didWin ? 'text-[#0ea5e9]' : 'text-[#111111]'
-                    }`}
-                  >
-                    {didWin ? 'CROWN WINNER!' : 'PODIUM RESULTS'}
-                  </h2>
-                  <p className="text-[11px] font-bold text-[#475569] truncate">
-                    {winner
-                      ? `${winner.name}${!winner.isHuman ? ' (BOT)' : ''} claimed the Golden Crown!`
-                      : 'Final Standings'}
-                  </p>
+                <div className="text-xs sm:text-sm font-black text-[#111111] truncate leading-tight">
+                  {winner ? `${winner.name}${!winner.isHuman ? ' (BOT)' : ''}` : 'Finish'}
                 </div>
               </div>
-              <button
-                type="button"
-                onClick={onToggleMic}
-                className={`pix-btn px-3 py-1 rounded-full text-[11px] font-extrabold inline-flex items-center gap-1 cursor-pointer shrink-0 ${
-                  micEnabled ? 'bg-[#bae6fd] text-[#111111]' : 'bg-[#fee2e2] text-[#b91c1c]'
-                }`}
-              >
-                {micEnabled ? <Mic className="w-3 h-3" /> : <MicOff className="w-3 h-3" />}
-                <span>{micEnabled ? 'Mic' : 'Muted'}</span>
-              </button>
             </div>
 
-            <div className="flex-1 min-h-0 overflow-y-auto pix-scroll px-4 py-2 flex flex-col gap-1.5">
-              {postStandings.map((row) => (
-                <div
-                  key={row.id}
-                  className={`flex items-center justify-between gap-2 px-3 py-1.5 rounded-xl border-2 border-[#111111] ${
-                    row.id === localPeerId ? 'bg-[#fff9d6]' : 'bg-[#f8fafc]'
+            <button
+              type="button"
+              onClick={() => setPodiumUiHidden((h) => !h)}
+              className="rush-podium-toggle-btn"
+            >
+              {podiumUiHidden ? <Eye className="w-3.5 h-3.5" /> : <EyeOff className="w-3.5 h-3.5" />}
+              <span>{podiumUiHidden ? 'Show Results' : 'View Podium'}</span>
+            </button>
+          </div>
+
+          {/* Right-Docked (Landscape/Desktop) or Bottom-Docked (Portrait) Compact Leaderboard */}
+          {!podiumUiHidden && (
+            <div className="pix-card rush-podium-panel">
+              <div className="shrink-0 px-3 sm:px-3.5 pt-2.5 pb-2 border-b-2 border-[#111111]/12 flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2 min-w-0">
+                  <div className="w-7 h-7 rounded-xl bg-[#ffd500] border-2 border-[#111111] shadow-[2px_2px_0_#111111] flex items-center justify-center shrink-0">
+                    <Trophy className="w-3.5 h-3.5 text-[#111111]" />
+                  </div>
+                  <h2 className="font-display text-sm sm:text-base font-black text-[#111111] truncate">
+                    PODIUM RESULTS
+                  </h2>
+                </div>
+                <button
+                  type="button"
+                  onClick={onToggleMic}
+                  className={`pix-btn px-2.5 py-1 rounded-full text-[10px] font-extrabold inline-flex items-center gap-1 cursor-pointer shrink-0 ${
+                    micEnabled ? 'bg-[#bae6fd] text-[#111111]' : 'bg-[#fee2e2] text-[#b91c1c]'
                   }`}
                 >
-                  <div className="flex items-center gap-2 min-w-0">
-                    <span className="text-xs font-black text-[#475569] w-6">#{row.rank}</span>
-                    <span
-                      className="w-2.5 h-2.5 rounded-full border border-[#111111] shrink-0"
-                      style={{ background: row.hex }}
-                    />
-                    <span className="text-xs font-extrabold text-[#111111] truncate">{row.name}</span>
-                    {!row.isHuman && (
-                      <span className="px-1 rounded bg-slate-200 text-[8px] font-black text-slate-600">
-                        BOT
-                      </span>
-                    )}
-                  </div>
-                  <div className="text-[11px] font-extrabold text-[#334155] shrink-0">
-                    {row.finished && row.finishTime !== null
-                      ? `${row.finishTime.toFixed(2)}s`
-                      : `${row.progressPct}%`}{' '}
-                    · {row.shovesLanded} Shoves
-                  </div>
-                </div>
-              ))}
-            </div>
+                  {micEnabled ? <Mic className="w-3 h-3" /> : <MicOff className="w-3 h-3" />}
+                  <span>{micEnabled ? 'Mic' : 'Muted'}</span>
+                </button>
+              </div>
 
-            <div className="shrink-0 px-4 pb-3 pt-2 border-t border-[#111111]/10">
-              {isHost ? (
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                  <button
-                    type="button"
-                    onClick={() => onLaunchAnotherMatchAsHost?.()}
-                    className="pix-btn py-2 rounded-full bg-[#ffd500] hover:bg-[#ffdf38] text-xs font-extrabold text-[#111111] inline-flex items-center justify-center gap-1.5 cursor-pointer"
+              <div className="flex-1 min-h-0 overflow-y-auto pix-scroll px-2.5 sm:px-3 py-2 flex flex-col gap-1">
+                {postStandings.map((row) => (
+                  <div
+                    key={row.id}
+                    className={`flex items-center justify-between gap-1.5 px-2.5 py-1 rounded-xl border-2 border-[#111111] ${
+                      row.id === localPeerId ? 'bg-[#fff9d6]' : 'bg-[#f8fafc]'
+                    }`}
                   >
-                    <RotateCcw className="w-3.5 h-3.5" />
-                    <span>Play Again</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={onReturnToLobbyAsHost}
-                    className="pix-btn py-2 rounded-full bg-white text-xs font-extrabold text-[#111111] cursor-pointer"
-                  >
-                    Race Lobby
-                  </button>
-                  <button
-                    type="button"
-                    onClick={onReturnToHangoutAsHost}
-                    className="pix-btn py-2 rounded-full bg-[#eaf5ff] text-xs font-extrabold text-[#0662d1] cursor-pointer"
-                  >
-                    Back to Hangout
-                  </button>
-                </div>
-              ) : (
-                <div className="text-center text-xs font-extrabold text-[#0662d1] py-1">
-                  Waiting for host to start another race or return to Hangout...
-                </div>
-              )}
+                    <div className="flex items-center gap-1.5 min-w-0">
+                      <span
+                        className={`text-[11px] font-black w-5 shrink-0 ${
+                          row.rank === 1
+                            ? 'text-[#d97706]'
+                            : row.rank === 2
+                              ? 'text-[#0284c7]'
+                              : row.rank === 3
+                                ? 'text-[#e11d48]'
+                                : 'text-[#64748b]'
+                        }`}
+                      >
+                        #{row.rank}
+                      </span>
+                      <span
+                        className="w-2.5 h-2.5 rounded-full border border-[#111111] shrink-0"
+                        style={{ background: row.hex }}
+                      />
+                      <span className="text-[11px] font-extrabold text-[#111111] truncate">
+                        {row.name}
+                      </span>
+                      {!row.isHuman && (
+                        <span className="px-1 rounded bg-slate-200 text-[7.5px] font-black text-slate-600 shrink-0">
+                          BOT
+                        </span>
+                      )}
+                    </div>
+                    <div className="text-[10px] font-extrabold text-[#334155] shrink-0 tabular-nums">
+                      {row.finished && row.finishTime !== null
+                        ? `${row.finishTime.toFixed(1)}s`
+                        : `${row.progressPct}%`}{' '}
+                      · {row.shovesLanded}S
+                    </div>
+                  </div>
+                ))}
+              </div>
+
+              <div className="shrink-0 px-2.5 sm:px-3 pb-2.5 pt-1.5 border-t border-[#111111]/10">
+                {isHost ? (
+                  <div className="flex flex-col gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => onLaunchAnotherMatchAsHost?.()}
+                      className="pix-btn w-full py-1.5 rounded-full bg-[#ffd500] hover:bg-[#ffdf38] text-xs font-extrabold text-[#111111] inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                    >
+                      <RotateCcw className="w-3.5 h-3.5" />
+                      <span>Play Again</span>
+                    </button>
+                    <div className="grid grid-cols-2 gap-1.5">
+                      <button
+                        type="button"
+                        onClick={onReturnToLobbyAsHost}
+                        className="pix-btn py-1.5 rounded-full bg-white text-[11px] font-extrabold text-[#111111] cursor-pointer"
+                      >
+                        Race Lobby
+                      </button>
+                      <button
+                        type="button"
+                        onClick={onReturnToHangoutAsHost}
+                        className="pix-btn py-1.5 rounded-full bg-[#eaf5ff] text-[11px] font-extrabold text-[#0662d1] cursor-pointer"
+                      >
+                        Hangout
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="text-center text-[11px] font-extrabold text-[#0662d1] py-0.5">
+                    Waiting for host...
+                  </div>
+                )}
+              </div>
             </div>
-          </div>
+          )}
         </div>
       )}
     </div>

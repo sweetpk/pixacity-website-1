@@ -1,9 +1,8 @@
 import { DEFAULT_AVATAR_CONFIG } from '../../config/avatars.js';
 
 /**
- * Obstacle Rush Configuration — Fixed-timestep physics tuning,
- * exact 165m Sky Stadium course geometry, dynamic hazards, checkpoints,
- * podium slots, and AI bot presets.
+ * Obstacle Rush Configuration — Balanced chaotic pacing, fixed-timestep physics,
+ * exact 165m Sky Stadium geometry, expanded dynamic hazards, and AI bot presets.
  *
  * Coordinate system: Three.js Y-up (X = Blender X, Y = Blender Z, Z = -Blender Y).
  */
@@ -15,30 +14,31 @@ export const OBSTACLE_PHYSICS = {
   PLAYER_RADIUS: 0.32,
   PLAYER_HEIGHT: 1.62,
 
-  WALK_SPEED: 5.4,
-  SPRINT_SPEED: 7.4,
-  GROUND_ACCEL: 44.0,
-  GROUND_DECEL: 36.0,
-  AIR_ACCEL: 24.0,
-  AIR_DRAG: 1.2,
+  // Deliberate chaotic party-race pacing so players can battle & shove rivals
+  WALK_SPEED: 3.8,
+  SPRINT_SPEED: 5.3,
+  GROUND_ACCEL: 36.0,
+  GROUND_DECEL: 30.0,
+  AIR_ACCEL: 20.0,
+  AIR_DRAG: 1.1,
 
-  JUMP_VEL: 7.95,
-  GRAVITY_RISE: 18.6,
-  GRAVITY_FALL: 24.8,
-  COYOTE_TIME: 0.12,
-  JUMP_BUFFER_TIME: 0.13,
-  STEP_UP_MAX: 0.28,
-  RAMP_STICK_MAX: 0.34,
+  JUMP_VEL: 7.65,
+  GRAVITY_RISE: 16.4,
+  GRAVITY_FALL: 21.6,
+  COYOTE_TIME: 0.13,
+  JUMP_BUFFER_TIME: 0.14,
+  STEP_UP_MAX: 0.32,
+  RAMP_STICK_MAX: 0.42,
 
-  PUSH_COOLDOWN: 1.55,
+  PUSH_COOLDOWN: 1.35,
   PUSH_ANIM_DUR: 0.42,
-  PUSH_HIT_WINDOW_START: 0.08,
-  PUSH_HIT_WINDOW_END: 0.24,
-  PUSH_RANGE: 1.92,
-  PUSH_CONE_COS: 0.30,
-  PUSH_IMPULSE_H: 10.8,
-  PUSH_IMPULSE_V: 4.7,
-  PUSH_LUNGE_SPEED: 3.4,
+  PUSH_HIT_WINDOW_START: 0.07,
+  PUSH_HIT_WINDOW_END: 0.26,
+  PUSH_RANGE: 2.15,
+  PUSH_CONE_COS: 0.12,
+  PUSH_IMPULSE_H: 9.8,
+  PUSH_IMPULSE_V: 4.5,
+  PUSH_LUNGE_SPEED: 2.8,
 
   TUMBLE_MIN_DUR: 0.85,
   TUMBLE_GROUND_SLIDE_DUR: 0.62,
@@ -55,7 +55,6 @@ export const OBSTACLE_PHYSICS = {
   START_Z: -0.6,
 };
 
-// 12 starting grid medallions (front row first so smaller lobbies start near the front)
 export const OBSTACLE_START_SLOTS = [
   { x: -1.1, y: 0.0, z: -0.6, yaw: Math.PI },
   { x: 1.1, y: 0.0, z: -0.6, yaw: Math.PI },
@@ -86,34 +85,34 @@ export const OBSTACLE_PODIUM_SLOTS = [
   { rank: 3, x: 2.35, y: 3.95, z: -160.2, yaw: 0 },
 ];
 
-// 17 Floating Stepping Stones (every row keeps at least 1 solid non-crumbling path)
+// 17 Floating Stepping Stones (12 crumble-capable pads + 1 zigzagging solid route per row)
 export const STEPPING_STONES = [
   // Row 1 (z = -9.4)
-  { id: 0, name: 'StepStone_01', row: 0, x: -4.5, z: -9.4, baseY: 0.05, r: 2.05, crumbleCapable: true, bobAmp: 0.045, bobPhase: 0.0 },
-  { id: 1, name: 'StepStone_02', row: 0, x: 0.0, z: -9.4, baseY: 0.05, r: 2.05, crumbleCapable: false, bobAmp: 0.035, bobPhase: 1.3 },
-  { id: 2, name: 'StepStone_03', row: 0, x: 4.5, z: -9.4, baseY: 0.05, r: 2.05, crumbleCapable: true, bobAmp: 0.045, bobPhase: 2.5 },
+  { id: 0, name: 'StepStone_01', row: 0, x: -4.5, z: -9.4, baseY: 0.05, r: 2.05, crumbleCapable: false, bobAmp: 0.06, bobPhase: 0.0 },
+  { id: 1, name: 'StepStone_02', row: 0, x: 0.0, z: -9.4, baseY: 0.05, r: 2.05, crumbleCapable: true, bobAmp: 0.075, bobPhase: 1.3 },
+  { id: 2, name: 'StepStone_03', row: 0, x: 4.5, z: -9.4, baseY: 0.05, r: 2.05, crumbleCapable: true, bobAmp: 0.075, bobPhase: 2.5 },
   // Row 2 (z = -13.9)
-  { id: 3, name: 'StepStone_04', row: 1, x: -5.9, z: -13.9, baseY: 0.22, r: 1.78, crumbleCapable: false, bobAmp: 0.04, bobPhase: 0.7 },
-  { id: 4, name: 'StepStone_05', row: 1, x: -2.0, z: -13.9, baseY: 0.22, r: 1.78, crumbleCapable: true, bobAmp: 0.05, bobPhase: 1.9 },
-  { id: 5, name: 'StepStone_06', row: 1, x: 2.0, z: -13.9, baseY: 0.22, r: 1.78, crumbleCapable: true, bobAmp: 0.05, bobPhase: 3.1 },
-  { id: 6, name: 'StepStone_07', row: 1, x: 5.9, z: -13.9, baseY: 0.22, r: 1.78, crumbleCapable: false, bobAmp: 0.04, bobPhase: 4.2 },
+  { id: 3, name: 'StepStone_04', row: 1, x: -5.9, z: -13.9, baseY: 0.22, r: 1.78, crumbleCapable: true, bobAmp: 0.07, bobPhase: 0.7 },
+  { id: 4, name: 'StepStone_05', row: 1, x: -2.0, z: -13.9, baseY: 0.22, r: 1.78, crumbleCapable: false, bobAmp: 0.06, bobPhase: 1.9 },
+  { id: 5, name: 'StepStone_06', row: 1, x: 2.0, z: -13.9, baseY: 0.22, r: 1.78, crumbleCapable: true, bobAmp: 0.085, bobPhase: 3.1 },
+  { id: 6, name: 'StepStone_07', row: 1, x: 5.9, z: -13.9, baseY: 0.22, r: 1.78, crumbleCapable: true, bobAmp: 0.07, bobPhase: 4.2 },
   // Row 3 (z = -18.5)
-  { id: 7, name: 'StepStone_08', row: 2, x: -4.3, z: -18.5, baseY: 0.40, r: 1.95, crumbleCapable: true, bobAmp: 0.05, bobPhase: 0.9 },
-  { id: 8, name: 'StepStone_09', row: 2, x: 0.0, z: -18.5, baseY: 0.40, r: 1.95, crumbleCapable: false, bobAmp: 0.035, bobPhase: 2.2 },
-  { id: 9, name: 'StepStone_10', row: 2, x: 4.3, z: -18.5, baseY: 0.40, r: 1.95, crumbleCapable: true, bobAmp: 0.05, bobPhase: 3.6 },
+  { id: 7, name: 'StepStone_08', row: 2, x: -4.3, z: -18.5, baseY: 0.40, r: 1.95, crumbleCapable: true, bobAmp: 0.08, bobPhase: 0.9 },
+  { id: 8, name: 'StepStone_09', row: 2, x: 0.0, z: -18.5, baseY: 0.40, r: 1.95, crumbleCapable: false, bobAmp: 0.06, bobPhase: 2.2 },
+  { id: 9, name: 'StepStone_10', row: 2, x: 4.3, z: -18.5, baseY: 0.40, r: 1.95, crumbleCapable: true, bobAmp: 0.08, bobPhase: 3.6 },
   // Row 4 (z = -23.1)
-  { id: 10, name: 'StepStone_11', row: 3, x: -5.4, z: -23.1, baseY: 0.58, r: 1.75, crumbleCapable: false, bobAmp: 0.04, bobPhase: 1.4 },
-  { id: 11, name: 'StepStone_12', row: 3, x: -1.8, z: -23.1, baseY: 0.58, r: 1.75, crumbleCapable: true, bobAmp: 0.055, bobPhase: 2.8 },
-  { id: 12, name: 'StepStone_13', row: 3, x: 1.8, z: -23.1, baseY: 0.58, r: 1.75, crumbleCapable: true, bobAmp: 0.055, bobPhase: 4.0 },
-  { id: 13, name: 'StepStone_14', row: 3, x: 5.4, z: -23.1, baseY: 0.58, r: 1.75, crumbleCapable: false, bobAmp: 0.04, bobPhase: 5.1 },
+  { id: 10, name: 'StepStone_11', row: 3, x: -5.4, z: -23.1, baseY: 0.58, r: 1.75, crumbleCapable: true, bobAmp: 0.075, bobPhase: 1.4 },
+  { id: 11, name: 'StepStone_12', row: 3, x: -1.8, z: -23.1, baseY: 0.58, r: 1.75, crumbleCapable: true, bobAmp: 0.09, bobPhase: 2.8 },
+  { id: 12, name: 'StepStone_13', row: 3, x: 1.8, z: -23.1, baseY: 0.58, r: 1.75, crumbleCapable: false, bobAmp: 0.06, bobPhase: 4.0 },
+  { id: 13, name: 'StepStone_14', row: 3, x: 5.4, z: -23.1, baseY: 0.58, r: 1.75, crumbleCapable: true, bobAmp: 0.075, bobPhase: 5.1 },
   // Row 5 (z = -27.5)
-  { id: 14, name: 'StepStone_15', row: 4, x: -3.9, z: -27.5, baseY: 0.74, r: 1.95, crumbleCapable: true, bobAmp: 0.05, bobPhase: 0.5 },
-  { id: 15, name: 'StepStone_16', row: 4, x: 0.0, z: -27.5, baseY: 0.74, r: 1.95, crumbleCapable: false, bobAmp: 0.035, bobPhase: 1.8 },
-  { id: 16, name: 'StepStone_17', row: 4, x: 3.9, z: -27.5, baseY: 0.74, r: 1.95, crumbleCapable: true, bobAmp: 0.05, bobPhase: 3.3 },
+  { id: 14, name: 'StepStone_15', row: 4, x: -3.9, z: -27.5, baseY: 0.74, r: 1.95, crumbleCapable: true, bobAmp: 0.08, bobPhase: 0.5 },
+  { id: 15, name: 'StepStone_16', row: 4, x: 0.0, z: -27.5, baseY: 0.74, r: 1.95, crumbleCapable: true, bobAmp: 0.08, bobPhase: 1.8 },
+  { id: 16, name: 'StepStone_17', row: 4, x: 3.9, z: -27.5, baseY: 0.74, r: 1.95, crumbleCapable: false, bobAmp: 0.06, bobPhase: 3.3 },
 ];
 
-export const STONE_SHAKE_SEC = 0.65;
-export const STONE_DROP_SEC = 2.35;
+export const STONE_SHAKE_SEC = 0.52;
+export const STONE_DROP_SEC = 2.45;
 
 export const SWEEPERS = [
   {
@@ -125,10 +124,12 @@ export const SWEEPERS = [
     deckY: 0.80,
     arms: 2,
     armLen: 6.85,
-    barRadius: 0.23,
+    barRadius: 0.24,
     dir: 1,
-    baseSpeed: 1.28,
-    chaosSpeed: 1.66,
+    baseSpeed: 1.45,
+    chaosSpeed: 1.90,
+    surgeAmp: 0.28,
+    surgeFreq: 0.85,
   },
   {
     id: 1,
@@ -139,167 +140,247 @@ export const SWEEPERS = [
     deckY: 0.80,
     arms: 3,
     armLen: 6.85,
-    barRadius: 0.23,
+    barRadius: 0.24,
     dir: -1,
-    baseSpeed: 1.14,
-    chaosSpeed: 1.50,
+    baseSpeed: 1.32,
+    chaosSpeed: 1.74,
+    surgeAmp: 0.28,
+    surgeFreq: 0.95,
   },
 ];
 
-// Procedural glossy candy-striped sliding pushers on Hurdles & Final Stretch
+// 6 Procedural glossy candy-striped sliding pushers across Hurdles, SpinMid, and Final Stretch
 export const SLIDING_BUMPERS = [
   {
     id: 0,
     z: -42.75,
     yBase: 0.80,
-    size: [2.2, 1.02, 0.72],
+    size: [2.2, 1.04, 0.72],
     xCenter: 0.0,
     xAmp: 4.15,
-    freq: 1.48,
-    chaosFreq: 1.96,
+    freq: 1.75,
+    chaosFreq: 2.25,
     phase: 0.0,
   },
   {
     id: 1,
     z: -51.95,
     yBase: 0.80,
-    size: [2.3, 1.02, 0.72],
+    size: [2.3, 1.04, 0.72],
     xCenter: 0.0,
     xAmp: 4.15,
-    freq: 1.68,
-    chaosFreq: 2.18,
+    freq: 1.95,
+    chaosFreq: 2.50,
     phase: Math.PI,
   },
   {
     id: 2,
-    z: -135.45,
-    yBase: 2.00,
-    size: [1.85, 0.94, 0.66],
+    z: -56.25,
+    yBase: 0.80,
+    size: [2.2, 1.04, 0.72],
     xCenter: 0.0,
-    xAmp: 3.35,
-    freq: 1.85,
-    chaosFreq: 2.38,
-    phase: 0.8,
+    xAmp: 4.15,
+    freq: 2.10,
+    chaosFreq: 2.65,
+    phase: 1.2,
   },
   {
     id: 3,
+    z: -84.40,
+    yBase: 0.79,
+    size: [1.7, 0.96, 0.64],
+    xCenter: 0.0,
+    xAmp: 1.30, // glides cleanly between SpinMid bumper posts at +-2.55
+    freq: 2.05,
+    chaosFreq: 2.55,
+    phase: 0.5,
+  },
+  {
+    id: 4,
+    z: -135.45,
+    yBase: 2.00,
+    size: [1.85, 0.96, 0.66],
+    xCenter: 0.0,
+    xAmp: 3.35,
+    freq: 2.10,
+    chaosFreq: 2.65,
+    phase: 0.8,
+  },
+  {
+    id: 5,
     z: -144.75,
     yBase: 2.80,
-    size: [2.0, 0.94, 0.66],
+    size: [2.0, 0.96, 0.66],
     xCenter: 0.0,
     xAmp: 3.45,
-    freq: 2.05,
-    chaosFreq: 2.58,
+    freq: 2.25,
+    chaosFreq: 2.80,
     phase: 2.4,
   },
 ];
 
-// Procedural swinging candy pendulums across The Narrow Bridge
+// 8 Overhead swinging candy pendulums across Stepping Stones, Hurdles, Narrow Bridge & Victory Ramp
 export const PENDULUMS = [
   {
     id: 0,
+    pivot: [0.0, 5.40, -13.9],
+    deckY: 0.22,
+    length: 4.10,
+    bobRadius: 0.58,
+    maxAngle: 0.82,
+    freq: 1.72,
+    chaosFreq: 2.20,
+    phase: 0.0,
+    frameWidth: 15.8,
+  },
+  {
+    id: 1,
+    pivot: [0.0, 5.75, -23.1],
+    deckY: 0.58,
+    length: 4.10,
+    bobRadius: 0.58,
+    maxAngle: 0.82,
+    freq: 1.92,
+    chaosFreq: 2.40,
+    phase: 1.9,
+    frameWidth: 15.0,
+  },
+  {
+    id: 2,
+    pivot: [0.0, 6.00, -47.0],
+    deckY: 0.80,
+    length: 4.15,
+    bobRadius: 0.56,
+    maxAngle: 0.76,
+    freq: 1.85,
+    chaosFreq: 2.32,
+    phase: 0.6,
+    frameWidth: 11.4,
+  },
+  {
+    id: 3,
     pivot: [0.0, 5.95, -110.9],
     deckY: 0.98,
-    length: 4.30,
+    length: 4.15,
     bobRadius: 0.54,
-    maxAngle: 0.66,
-    freq: 1.68,
-    chaosFreq: 2.12,
+    maxAngle: 0.68,
+    freq: 1.95,
+    chaosFreq: 2.45,
     phase: 0.0,
     frameWidth: 4.2,
   },
   {
-    id: 1,
+    id: 4,
+    pivot: [0.0, 6.15, -115.9],
+    deckY: 1.15,
+    length: 4.15,
+    bobRadius: 0.55,
+    maxAngle: 0.75,
+    freq: 2.05,
+    chaosFreq: 2.55,
+    phase: 2.4,
+    frameWidth: 4.4,
+  },
+  {
+    id: 5,
     pivot: [1.75, 6.38, -122.4],
     deckY: 1.38,
-    length: 4.35,
+    length: 4.18,
     bobRadius: 0.54,
     maxAngle: 0.72,
-    freq: 1.88,
-    chaosFreq: 2.32,
-    phase: 1.8,
+    freq: 2.12,
+    chaosFreq: 2.62,
+    phase: 1.1,
     frameWidth: 4.0,
   },
   {
-    id: 2,
+    id: 6,
     pivot: [0.88, 6.54, -125.7],
     deckY: 1.52,
-    length: 4.35,
+    length: 4.18,
     bobRadius: 0.52,
-    maxAngle: 0.68,
-    freq: 1.98,
-    chaosFreq: 2.48,
+    maxAngle: 0.70,
+    freq: 2.20,
+    chaosFreq: 2.68,
     phase: 3.5,
     frameWidth: 4.2,
   },
+  {
+    id: 7,
+    pivot: [0.0, 8.20, -149.7],
+    deckY: 3.10,
+    length: 4.25,
+    bobRadius: 0.64,
+    maxAngle: 0.86,
+    freq: 2.08,
+    chaosFreq: 2.58,
+    phase: 1.4,
+    frameWidth: 11.2,
+  },
 ];
 
-// Exact walkable surface definitions (rectangles, circles, and oriented ramps)
+// Walkable surface definitions (rectangles, circles, ramps)
 export const STATIC_BOX_SURFACES = [
   // 00. Start Plaza
-  { x0: -8.04, x1: 8.04, z0: -6.04, z1: 6.04, y: 0.0 },
+  { x0: -8.04, x1: 8.04, z0: -6.04, z1: 6.04, y: 0.0, thickness: 0.90 },
   // 02. CP1, Hurdle Track, CP2
-  { x0: -7.04, x1: 7.04, z0: -37.24, z1: -30.96, y: 0.80 },
-  { x0: -6.34, x1: 6.34, z0: -61.24, z1: -37.16, y: 0.80 },
-  { x0: -7.04, x1: 7.04, z0: -67.24, z1: -61.16, y: 0.80 },
-  // Hurdle top bolsters (walkable so slight short jumps step smoothly over!)
-  { x0: -5.60, x1: 5.60, z0: -40.68, z1: -40.32, y: 1.53 },
-  { x0: -5.50, x1: -2.30, z0: -45.18, z1: -44.82, y: 1.63 },
-  { x0: -1.50, x1: 1.50, z0: -45.18, z1: -44.82, y: 1.51 },
-  { x0: 2.30, x1: 5.50, z0: -45.18, z1: -44.82, y: 1.63 },
-  { x0: -5.50, x1: -2.10, z0: -49.08, z1: -48.72, y: 1.59 },
-  { x0: -1.80, x1: 1.80, z0: -50.38, z1: -50.02, y: 1.59 },
-  { x0: 2.10, x1: 5.50, z0: -49.08, z1: -48.72, y: 1.59 },
-  { x0: -5.60, x1: 5.60, z0: -54.18, z1: -53.82, y: 1.61 },
-  { x0: -5.50, x1: -0.90, z0: -58.68, z1: -58.32, y: 1.55 },
-  { x0: 0.90, x1: 5.50, z0: -58.68, z1: -58.32, y: 1.55 },
+  { x0: -7.04, x1: 7.04, z0: -37.24, z1: -30.96, y: 0.80, thickness: 0.75 },
+  { x0: -6.34, x1: 6.34, z0: -61.24, z1: -37.16, y: 0.80, thickness: 0.75 },
+  { x0: -7.04, x1: 7.04, z0: -67.24, z1: -61.16, y: 0.80, thickness: 0.75 },
+  // Hurdle top bolsters (thin vault tops — no thick slab wall)
+  { x0: -5.60, x1: 5.60, z0: -40.68, z1: -40.32, y: 1.53, thickness: 0 },
+  { x0: -5.50, x1: -2.30, z0: -45.18, z1: -44.82, y: 1.63, thickness: 0 },
+  { x0: -1.50, x1: 1.50, z0: -45.18, z1: -44.82, y: 1.51, thickness: 0 },
+  { x0: 2.30, x1: 5.50, z0: -45.18, z1: -44.82, y: 1.63, thickness: 0 },
+  { x0: -5.50, x1: -2.10, z0: -49.08, z1: -48.72, y: 1.59, thickness: 0 },
+  { x0: -1.80, x1: 1.80, z0: -50.38, z1: -50.02, y: 1.59, thickness: 0 },
+  { x0: 2.10, x1: 5.50, z0: -49.08, z1: -48.72, y: 1.59, thickness: 0 },
+  { x0: -5.60, x1: 5.60, z0: -54.18, z1: -53.82, y: 1.61, thickness: 0 },
+  { x0: -5.50, x1: -0.90, z0: -58.68, z1: -58.32, y: 1.55, thickness: 0 },
+  { x0: 0.90, x1: 5.50, z0: -58.68, z1: -58.32, y: 1.55, thickness: 0 },
   // 03. Sweeper Bridges & CP3
-  { x0: -3.44, x1: 3.44, z0: -69.20, z1: -67.16, y: 0.79 },
-  { x0: -3.24, x1: 3.24, z0: -85.60, z1: -83.20, y: 0.79 },
-  { x0: -3.44, x1: 3.44, z0: -101.88, z1: -99.60, y: 0.79 },
-  { x0: -6.54, x1: 6.54, z0: -107.44, z1: -101.76, y: 0.80 },
+  { x0: -3.44, x1: 3.44, z0: -69.20, z1: -67.16, y: 0.79, thickness: 0.65 },
+  { x0: -3.24, x1: 3.24, z0: -85.60, z1: -83.20, y: 0.79, thickness: 0.65 },
+  { x0: -3.44, x1: 3.44, z0: -101.88, z1: -99.60, y: 0.79, thickness: 0.65 },
+  { x0: -6.54, x1: 6.54, z0: -107.44, z1: -101.76, y: 0.80, thickness: 0.75 },
   // 04. Narrow Bridge Mid Island & CP4
-  { x0: -1.90, x1: 1.90, z0: -117.46, z1: -114.34, y: 1.15 },
-  { x0: -6.54, x1: 6.54, z0: -132.46, z1: -127.36, y: 1.60 },
+  { x0: -1.90, x1: 1.90, z0: -117.46, z1: -114.34, y: 1.15, thickness: 0.65 },
+  { x0: -6.54, x1: 6.54, z0: -132.46, z1: -127.36, y: 1.60, thickness: 0.75 },
   // 05. Final Stretch Steps, Last Hurdle, Finish Plaza & Podiums
-  { x0: -4.64, x1: 4.64, z0: -137.04, z1: -133.86, y: 2.00 },
-  { x0: -4.24, x1: 4.24, z0: -141.64, z1: -138.46, y: 2.40 },
-  { x0: -3.80, x1: 3.80, z0: -140.23, z1: -139.87, y: 3.11 },
-  { x0: -4.84, x1: 4.84, z0: -146.44, z1: -143.06, y: 2.80 },
-  { x0: -8.44, x1: 8.44, z0: -165.04, z1: -151.56, y: 3.40 },
+  { x0: -4.64, x1: 4.64, z0: -137.04, z1: -133.86, y: 2.00, thickness: 0.72 },
+  { x0: -4.24, x1: 4.24, z0: -141.64, z1: -138.46, y: 2.40, thickness: 0.72 },
+  { x0: -3.80, x1: 3.80, z0: -140.23, z1: -139.87, y: 3.11, thickness: 0 },
+  { x0: -4.84, x1: 4.84, z0: -146.44, z1: -143.06, y: 2.80, thickness: 0.72 },
+  { x0: -8.44, x1: 8.44, z0: -165.04, z1: -151.56, y: 3.40, thickness: 0.95 },
   // Podium Tops
-  { x0: -1.17, x1: 1.17, z0: -161.22, z1: -159.18, y: 4.65 },
-  { x0: -3.42, x1: -1.28, z0: -161.15, z1: -159.25, y: 4.25 },
-  { x0: 1.28, x1: 3.42, z0: -161.15, z1: -159.25, y: 3.95 },
+  { x0: -1.17, x1: 1.17, z0: -161.22, z1: -159.18, y: 4.65, thickness: 0 },
+  { x0: -3.42, x1: -1.28, z0: -161.15, z1: -159.25, y: 4.25, thickness: 0 },
+  { x0: 1.28, x1: 3.42, z0: -161.15, z1: -159.25, y: 3.95, thickness: 0 },
 ];
 
 export const STATIC_CIRCLE_SURFACES = [
-  { x: 0.0, z: -76.2, r: 7.26, y: 0.80 },
-  { x: 0.0, z: -92.6, r: 7.26, y: 0.80 },
-  { x: 1.75, z: -120.8, r: 1.09, y: 1.316 },
-  { x: 1.75, z: -124.0, r: 1.09, y: 1.466 },
+  { x: 0.0, z: -76.2, r: 7.26, y: 0.80, thickness: 0.75 },
+  { x: 0.0, z: -92.6, r: 7.26, y: 0.80, thickness: 0.75 },
+  { x: 1.75, z: -120.8, r: 1.09, y: 1.316, thickness: 0.50 },
+  { x: 1.75, z: -124.0, r: 1.09, y: 1.466, thickness: 0.50 },
 ];
 
 export const STATIC_RAMP_SURFACES = [
-  { ax: 0.0, az: -107.4, bx: 0.0, bz: -114.4, halfW: 0.96, yA: 0.80, yB: 1.15 },
-  { ax: 0.0, az: -117.4, bx: 1.75, bz: -120.8, halfW: 0.86, yA: 1.15, yB: 1.30 },
-  { ax: 1.75, az: -120.8, bx: 1.75, bz: -124.0, halfW: 0.86, yA: 1.30, yB: 1.45 },
-  { ax: 1.75, az: -124.0, bx: 0.0, bz: -127.4, halfW: 0.86, yA: 1.45, yB: 1.60 },
-  { ax: 0.0, az: -147.8, bx: 0.0, bz: -151.6, halfW: 5.74, yA: 2.80, yB: 3.40 },
+  { ax: 0.0, az: -107.4, bx: 0.0, bz: -114.4, halfW: 0.96, yA: 0.80, yB: 1.15, thickness: 0.52 },
+  { ax: 0.0, az: -117.4, bx: 1.75, bz: -120.8, halfW: 0.86, yA: 1.15, yB: 1.30, thickness: 0.52 },
+  { ax: 1.75, az: -120.8, bx: 1.75, bz: -124.0, halfW: 0.86, yA: 1.30, yB: 1.45, thickness: 0.52 },
+  { ax: 1.75, az: -124.0, bx: 0.0, bz: -127.4, halfW: 0.86, yA: 1.45, yB: 1.60, thickness: 0.52 },
+  { ax: 0.0, az: -147.8, bx: 0.0, bz: -151.6, halfW: 5.74, yA: 2.80, yB: 3.40, thickness: 0.72 },
 ];
 
-// Solid obstacle/wall AABBs (height-tagged; Start_Gate_Bar tagged isGate: true)
 export const STATIC_BOX_COLLIDERS = [
-  // Start Plaza perimeter bumper rails
   { x0: -8.00, x1: 8.00, z0: 5.45, z1: 6.00, yMin: 0.0, yMax: 0.95 },
   { x0: -8.00, x1: -7.45, z0: -6.00, z1: 5.45, yMin: 0.0, yMax: 0.95 },
   { x0: 7.45, x1: 8.00, z0: -6.00, z1: 5.45, yMin: 0.0, yMax: 0.95 },
-  // Start_Gate_Bar (active only during countdown)
   { x0: -6.55, x1: 6.55, z0: -4.58, z1: -4.22, yMin: 0.35, yMax: 1.40, isGate: true },
-  // HurdleTrack side rails
   { x0: -6.26, x1: -5.78, z0: -61.20, z1: -37.20, yMin: 0.80, yMax: 1.70 },
   { x0: 5.78, x1: 6.26, z0: -61.20, z1: -37.20, yMin: 0.80, yMax: 1.70 },
-  // Padded Hurdles (Row 1..5)
+  // Padded Hurdles
   { x0: -5.60, x1: 5.60, z0: -40.70, z1: -40.30, yMin: 0.80, yMax: 1.52 },
   { x0: -5.50, x1: -2.30, z0: -45.20, z1: -44.80, yMin: 0.80, yMax: 1.62 },
   { x0: -1.50, x1: 1.50, z0: -45.20, z1: -44.80, yMin: 0.80, yMax: 1.50 },
@@ -310,23 +391,18 @@ export const STATIC_BOX_COLLIDERS = [
   { x0: -5.60, x1: 5.60, z0: -54.20, z1: -53.80, yMin: 0.80, yMax: 1.60 },
   { x0: -5.50, x1: -0.90, z0: -58.70, z1: -58.30, yMin: 0.80, yMax: 1.54 },
   { x0: 0.90, x1: 5.50, z0: -58.70, z1: -58.30, yMin: 0.80, yMax: 1.54 },
-  // Final Stretch Hurdle
   { x0: -3.80, x1: 3.80, z0: -140.25, z1: -139.85, yMin: 2.40, yMax: 3.10 },
-  // Finish Plaza side & back rails
   { x0: -8.40, x1: -7.82, z0: -164.40, z1: -151.60, yMin: 3.40, yMax: 4.30 },
   { x0: 7.82, x1: 8.40, z0: -164.40, z1: -151.60, yMin: 3.40, yMax: 4.30 },
   { x0: -8.40, x1: 8.40, z0: -165.00, z1: -164.40, yMin: 3.40, yMax: 4.30 },
-  // Podium bases (jump onto caps cleanly)
   { x0: -1.12, x1: 1.12, z0: -161.18, z1: -159.22, yMin: 3.40, yMax: 4.55 },
   { x0: -3.38, x1: -1.32, z0: -161.10, z1: -159.30, yMin: 3.40, yMax: 4.15 },
   { x0: 1.32, x1: 3.38, z0: -161.10, z1: -159.30, yMin: 3.40, yMax: 3.85 },
 ];
 
 export const STATIC_CIRCLE_COLLIDERS = [
-  // Start Arch pillars
   { x: -7.05, z: -4.40, r: 0.68, yMin: 0.0, yMax: 6.0, bouncy: false },
   { x: 7.05, z: -4.40, r: 0.68, yMin: 0.0, yMax: 6.0, bouncy: false },
-  // Checkpoint 1-4 Arch pillars
   { x: -6.25, z: -33.20, r: 0.45, yMin: 0.80, yMax: 5.0, bouncy: false },
   { x: 6.25, z: -33.20, r: 0.45, yMin: 0.80, yMax: 5.0, bouncy: false },
   { x: -6.25, z: -63.40, r: 0.45, yMin: 0.80, yMax: 5.0, bouncy: false },
@@ -335,19 +411,15 @@ export const STATIC_CIRCLE_COLLIDERS = [
   { x: 5.75, z: -104.00, r: 0.45, yMin: 0.80, yMax: 5.0, bouncy: false },
   { x: -5.75, z: -129.20, r: 0.45, yMin: 1.60, yMax: 5.8, bouncy: false },
   { x: 5.75, z: -129.20, r: 0.45, yMin: 1.60, yMax: 5.8, bouncy: false },
-  // Bouncy Hurdle track bollards
-  { x: -1.90, z: -45.00, r: 0.34, yMin: 0.80, yMax: 2.2, bouncy: true, bounceSpeed: 7.2 },
-  { x: 1.90, z: -45.00, r: 0.34, yMin: 0.80, yMax: 2.2, bouncy: true, bounceSpeed: 7.2 },
-  { x: 0.00, z: -58.50, r: 0.34, yMin: 0.80, yMax: 2.2, bouncy: true, bounceSpeed: 7.4 },
-  // Spinner center hubs (slightly bouncy)
-  { x: 0.00, z: -76.20, r: 1.15, yMin: 0.80, yMax: 2.6, bouncy: true, bounceSpeed: 6.8 },
-  { x: 0.00, z: -92.60, r: 1.15, yMin: 0.80, yMax: 2.6, bouncy: true, bounceSpeed: 6.8 },
-  // SpinMid & Bridge_Mid bumper posts
-  { x: -2.55, z: -84.40, r: 0.34, yMin: 0.79, yMax: 2.0, bouncy: true, bounceSpeed: 7.0 },
-  { x: 2.55, z: -84.40, r: 0.34, yMin: 0.79, yMax: 2.0, bouncy: true, bounceSpeed: 7.0 },
-  { x: -1.45, z: -115.90, r: 0.34, yMin: 1.15, yMax: 2.1, bouncy: true, bounceSpeed: 6.4 },
-  { x: 1.45, z: -115.90, r: 0.34, yMin: 1.15, yMax: 2.1, bouncy: true, bounceSpeed: 6.4 },
-  // Finish Arch pillars & Trophy posts
+  { x: -1.90, z: -45.00, r: 0.34, yMin: 0.80, yMax: 2.2, bouncy: true, bounceSpeed: 6.8 },
+  { x: 1.90, z: -45.00, r: 0.34, yMin: 0.80, yMax: 2.2, bouncy: true, bounceSpeed: 6.8 },
+  { x: 0.00, z: -58.50, r: 0.34, yMin: 0.80, yMax: 2.2, bouncy: true, bounceSpeed: 7.0 },
+  { x: 0.00, z: -76.20, r: 1.15, yMin: 0.80, yMax: 2.6, bouncy: true, bounceSpeed: 6.5 },
+  { x: 0.00, z: -92.60, r: 1.15, yMin: 0.80, yMax: 2.6, bouncy: true, bounceSpeed: 6.5 },
+  { x: -2.55, z: -84.40, r: 0.34, yMin: 0.79, yMax: 2.0, bouncy: true, bounceSpeed: 6.6 },
+  { x: 2.55, z: -84.40, r: 0.34, yMin: 0.79, yMax: 2.0, bouncy: true, bounceSpeed: 6.6 },
+  { x: -1.45, z: -115.90, r: 0.34, yMin: 1.15, yMax: 2.1, bouncy: true, bounceSpeed: 6.0 },
+  { x: 1.45, z: -115.90, r: 0.34, yMin: 1.15, yMax: 2.1, bouncy: true, bounceSpeed: 6.0 },
   { x: -7.45, z: -153.20, r: 0.72, yMin: 3.40, yMax: 10.0, bouncy: false },
   { x: 7.45, z: -153.20, r: 0.72, yMin: 3.40, yMax: 10.0, bouncy: false },
   { x: -6.20, z: -162.40, r: 0.36, yMin: 3.40, yMax: 5.8, bouncy: false },

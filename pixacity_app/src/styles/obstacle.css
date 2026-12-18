@@ -328,16 +328,15 @@
   to { opacity: 1; transform: translateX(-50%) scale(1); }
 }
 
-/* Bottom Desktop Controls & Push Gauge */
+/* Bottom-Right Desktop Shove Gauge */
 .rush-bottom-desk {
   position: absolute;
-  bottom: max(16px, var(--safe-bottom));
-  left: 50%;
-  transform: translateX(-50%);
+  bottom: max(18px, var(--safe-bottom));
+  right: max(20px, var(--safe-right));
   display: flex;
   flex-direction: column;
-  align-items: center;
-  gap: 8px;
+  align-items: flex-end;
+  gap: 6px;
   z-index: 24;
 }
 
@@ -706,5 +705,100 @@
   .rush-hud.touch-mode .rush-feed {
     top: calc(max(8px, var(--safe-top)) + 38px);
     max-width: 140px;
+  }
+}
+
+/* ============================================================================
+   SPLIT-STAGE POST-MATCH PODIUM OVERLAY (Unobstructed 3D Podium on Left/Top)
+   ============================================================================ */
+.rush-podium-stage {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  pointer-events: none;
+}
+
+.rush-podium-topleft {
+  position: absolute;
+  top: max(12px, var(--safe-top));
+  left: max(12px, var(--safe-left));
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  pointer-events: auto;
+}
+
+.rush-podium-winner-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 13px;
+  border-radius: 999px;
+  background: #ffd500;
+  border: 2.5px solid #111111;
+  box-shadow: 3px 3px 0 #111111;
+  max-width: 240px;
+}
+
+.rush-podium-toggle-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 7px 12px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.94);
+  border: 2px solid #111111;
+  box-shadow: 2.5px 2.5px 0 #111111;
+  font-size: 11px;
+  font-weight: 800;
+  color: #111111;
+  cursor: pointer;
+}
+
+.rush-podium-panel {
+  position: absolute;
+  top: max(12px, var(--safe-top));
+  right: max(12px, var(--safe-right));
+  bottom: max(12px, var(--safe-bottom));
+  width: clamp(260px, 31vw, 370px);
+  border-radius: 24px;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  pointer-events: auto;
+}
+
+@media (max-height: 520px) and (min-aspect-ratio: 115/100) {
+  .rush-podium-topleft {
+    top: max(8px, var(--safe-top));
+    left: max(10px, var(--safe-left));
+    gap: 6px;
+  }
+  .rush-podium-winner-badge {
+    padding: 4px 10px;
+  }
+  .rush-podium-toggle-btn {
+    padding: 5px 10px;
+    font-size: 10px;
+  }
+  .rush-podium-panel {
+    top: max(8px, var(--safe-top));
+    right: max(10px, var(--safe-right));
+    bottom: max(8px, var(--safe-bottom));
+    width: clamp(218px, 36vw, 290px);
+    border-radius: 20px;
+  }
+}
+
+@media (max-aspect-ratio: 115/100) {
+  .rush-podium-panel {
+    top: auto;
+    left: max(10px, var(--safe-left));
+    right: max(10px, var(--safe-right));
+    bottom: max(10px, var(--safe-bottom));
+    width: auto;
+    max-height: 44dvh;
+    border-radius: 22px;
   }
 }

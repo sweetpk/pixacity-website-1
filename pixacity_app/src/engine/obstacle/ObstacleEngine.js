@@ -170,6 +170,7 @@ export class ObstacleEngine {
     this._finishCounter = 0;
     this._matchEndedSent = false;
     this._podiumRevealTimer = 0;
+    this._podiumCamTime = 0;
     this._podiumStandings = null;
 
     // Racers
@@ -200,7 +201,6 @@ export class ObstacleEngine {
     this.camYaw = 0.0;
     this.camPitch = 0.28;
     this.camDist = 4.6;
-    this.firstPerson = false;
     this.camShake = 0;
     this.fovKick = 0;
     this.camPosCurr = new THREE.Vector3(0, 3.0, 4.5);
@@ -373,9 +373,7 @@ export class ObstacleEngine {
     if (Math.abs(dx) > 250 || Math.abs(dy) > 250) return;
     const scale = 0.0044 * this.sensitivity;
     this.camYaw -= dx * scale;
-    const minP = this.firstPerson ? -0.75 : -0.15;
-    const maxP = this.firstPerson ? 0.75 : 1.05;
-    this.camPitch = Math.max(minP, Math.min(maxP, this.camPitch + dy * scale));
+    this.camPitch = Math.max(-0.15, Math.min(1.05, this.camPitch + dy * scale));
   }
 
   triggerTouchJump() {
@@ -386,13 +384,6 @@ export class ObstacleEngine {
   triggerTouchPush() {
     this.sound.init();
     this.pushQueued = true;
-  }
-
-  toggleCameraView() {
-    this.firstPerson = !this.firstPerson;
-    if (this.firstPerson) this.camPitch = Math.max(-0.55, Math.min(0.55, this.camPitch));
-    else this.camPitch = Math.max(0.08, this.camPitch);
-    this._emitHudState(true);
   }
 
   cycleSpectate() {
@@ -492,7 +483,6 @@ export class ObstacleEngine {
     this.camYaw = 0.0;
     this.camPitch = 0.28;
     this.camDist = 4.6;
-    this.firstPerson = false;
     this._camInit = false;
 
     this.world.resetCheckpoints();
@@ -787,6 +777,7 @@ export class ObstacleEngine {
     this.state = 'podium';
     this._podiumStandings = standings;
     this._podiumRevealTimer = 1.65;
+    this._podiumCamTime = 0;
     this.vfx.startConfetti();
     this.exitPointerLock();
 
@@ -1201,7 +1192,7 @@ export class ObstacleEngine {
           ? [this.player]
           : [];
       if (simRacers.length > 1) {
-        resolveRacerBodyCollisions(simRacers);
+        resolveRacerBodyCollisions(simRacers, this.world);
       } else if (!this.isHost && this.player && !this.player.finished && this.player.respawnGhostTimer <= 0) {
         // Gentle local push-out against remote racers for responsive crowd jostle
         const minD = P.PLAYER_RADIUS * 1.9;
@@ -1319,21 +1310,44 @@ export class ObstacleEngine {
 
   _updateCamera(dt, snap = false) {
     if (this.state === 'podium') {
-      // Hero podium framing showing Top 3 + Golden Crown arch!
-      _camTargetPos.set(0, 6.4, -152.8);
-      _camLookAt.set(0, 4.75, -160.2);
+      this._podiumCamTime += dt;
+      const targetPodiumFov = 60;
+      if (Math.abs(this.camera.fov - targetPodiumFov) > 0.05) {
+        this.camera.fov += (targetPodiumFov - this.camera.fov) * Math.min(1, dt * 6);
+        this.camera.updateProjectionMatrix();
+      }
+
+      const aspect = this.camera.aspect || 1.6;
+      const tanHalfFov = Math.tan(THREE.MathUtils.degToRad(this.camera.fov * 0.5));
+      const swayX = Math.sin(this._podiumCamTime * 0.55) * 0.24;
+      const swayY = Math.cos(this._podiumCamTime * 0.42) * 0.08;
+
+      if (aspect >= 1.15) {
+        // Widescreen (Desktop & Mobile Landscape): frame podium cleanly on the left stage,
+        // leaving the right ~32-38% open for the docked Leaderboard panel.
+        const dist = Math.max(9.0, Math.min(11.6, 6.45 / Math.max(0.55, tanHalfFov * aspect * 0.52)));
+        const halfW = dist * tanHalfFov * aspect;
+        const shiftX = halfW * (this.isTouchMode ? 0.37 : 0.33);
+        _camTargetPos.set(shiftX + 0.35 + swayX, 5.70 + swayY, -160.2 + dist);
+        _camLookAt.set(shiftX, 4.95, -160.2);
+      } else {
+        // Portrait fallback: pull back slightly so all 3 podium blocks fit horizontally above bottom panel
+        _camTargetPos.set(swayX, 6.45 + swayY, -145.8);
+        _camLookAt.set(0, 3.35, -160.2);
+      }
+
       if (snap || !this._camInit) {
         this.camPosCurr.copy(_camTargetPos);
         this.camLookCurr.copy(_camLookAt);
         this._camInit = true;
       } else {
-        const k = Math.min(1, dt * 3.5);
+        const k = Math.min(1, dt * 3.8);
         this.camPosCurr.lerp(_camTargetPos, k);
         this.camLookCurr.lerp(_camLookAt, k);
       }
       this.camera.position.copy(this.camPosCurr);
       this.camera.lookAt(this.camLookCurr);
-      _camFocusPos.set(0, 3.8, -158.0);
+      _camFocusPos.set(0, 4.0, -160.2);
       return;
     }
 
@@ -1344,45 +1358,31 @@ export class ObstacleEngine {
     const sx = this.camShake > 0.005 ? (Math.random() - 0.5) * this.camShake * 0.25 : 0;
     const sy = this.camShake > 0.005 ? (Math.random() - 0.5) * this.camShake * 0.25 : 0;
 
-    const is1P = this.firstPerson && target === this.player && target.state !== 'tumble';
-    if (is1P) {
-      const eyeY = target.y + 1.54;
-      _camTargetPos.set(target.x + sx, eyeY + sy, target.z);
-      _camLookAt.set(
-        target.x - Math.sin(this.camYaw) * Math.cos(this.camPitch),
-        eyeY - Math.sin(this.camPitch),
-        target.z - Math.cos(this.camYaw) * Math.cos(this.camPitch)
-      );
-      this.camera.position.copy(_camTargetPos);
-      this.camera.lookAt(_camLookAt);
+    const focusY = target.y + (target.state === 'tumble' ? 0.65 : 1.28);
+    _camLookAt.set(target.x, focusY, target.z);
+    const horiz = this.camDist * Math.cos(this.camPitch);
+    _camTargetPos.set(
+      target.x + Math.sin(this.camYaw) * horiz + sx,
+      focusY + Math.sin(this.camPitch) * this.camDist + sy,
+      target.z + Math.cos(this.camYaw) * horiz
+    );
+
+    if (snap || !this._camInit) {
+      this.camPosCurr.copy(_camTargetPos);
+      this.camLookCurr.copy(_camLookAt);
       this._camInit = true;
     } else {
-      const focusY = target.y + (target.state === 'tumble' ? 0.65 : 1.28);
-      _camLookAt.set(target.x, focusY, target.z);
-      const horiz = this.camDist * Math.cos(this.camPitch);
-      _camTargetPos.set(
-        target.x + Math.sin(this.camYaw) * horiz + sx,
-        focusY + Math.sin(this.camPitch) * this.camDist + sy,
-        target.z + Math.cos(this.camYaw) * horiz
-      );
-
-      if (snap || !this._camInit) {
-        this.camPosCurr.copy(_camTargetPos);
-        this.camLookCurr.copy(_camLookAt);
-        this._camInit = true;
-      } else {
-        const kPos = Math.min(1, dt * 16);
-        const kLook = Math.min(1, dt * 20);
-        this.camPosCurr.lerp(_camTargetPos, kPos);
-        this.camLookCurr.lerp(_camLookAt, kLook);
-      }
-      this.camera.position.copy(this.camPosCurr);
-      this.camera.lookAt(this.camLookCurr);
+      const kPos = Math.min(1, dt * 16);
+      const kLook = Math.min(1, dt * 20);
+      this.camPosCurr.lerp(_camTargetPos, kPos);
+      this.camLookCurr.lerp(_camLookAt, kLook);
     }
+    this.camera.position.copy(this.camPosCurr);
+    this.camera.lookAt(this.camLookCurr);
 
     // Subtle sprint FOV punch
     const spd = Math.hypot(target.vx, target.vz);
-    const targetFov = spd > 6.2 && target.state === 'normal' ? 67 : 62;
+    const targetFov = spd > 4.5 && target.state === 'normal' ? 66 : 62;
     this.camera.fov += (targetFov - this.camera.fov) * Math.min(1, dt * 8);
     this.camera.updateProjectionMatrix();
 
@@ -1397,7 +1397,7 @@ export class ObstacleEngine {
     f.pushReadyPct = this.pushEnabled ? Math.max(0, Math.min(1, 1 - p.pushCooldown / P.PUSH_COOLDOWN)) : 0;
     f.canPush = this.pushEnabled && p.pushCooldown <= 0 && p.state === 'normal' && !p.finished && this.state !== 'countdown';
     f.isTumbling = p.state === 'tumble' || p.state === 'getup';
-    f.isSprinting = Math.hypot(p.vx, p.vz) > 5.85;
+    f.isSprinting = Math.hypot(p.vx, p.vz) > 4.25;
     this.callbacks.onHudFrame?.(f);
   }
 
@@ -1425,12 +1425,11 @@ export class ObstacleEngine {
       finishOrder: this.player?.finishOrder || 999,
       pushEnabled: this.pushEnabled,
       canPush: this.pushEnabled && (this.player?.pushCooldown || 0) <= 0 && this.player?.state === 'normal',
-      firstPerson: this.firstPerson,
       spectatingName: this.player?.finished && spectateTarget && spectateTarget !== this.player ? spectateTarget.name : null,
       standings,
     };
 
-    const key = `${payload.phase}|${payload.timerSec}|${payload.countdownSec}|${payload.rank}|${payload.progressPct}|${payload.checkpointIdx}|${payload.zoneLabel}|${payload.finished}|${payload.canPush}|${payload.firstPerson}|${payload.spectatingName}|${standings.map((s) => `${s.id}:${s.rank}:${s.finished}`).join(',')}`;
+    const key = `${payload.phase}|${payload.timerSec}|${payload.countdownSec}|${payload.rank}|${payload.progressPct}|${payload.checkpointIdx}|${payload.zoneLabel}|${payload.finished}|${payload.canPush}|${payload.spectatingName}|${standings.map((s) => `${s.id}:${s.rank}:${s.finished}`).join(',')}`;
     if (!force && key === this._lastHudKey) return;
     this._lastHudKey = key;
     this.callbacks.onHudState?.(payload);
@@ -1481,14 +1480,12 @@ export class ObstacleEngine {
     if (steps === P.MAX_SUBSTEPS) this._physicsAccum = 0;
 
     // Remote racer interpolation & all racer animations
-    const spectateTarget = this._getSpectateTarget();
     for (let i = 0; i < this.racers.length; i += 1) {
       const r = this.racers[i];
       if (r.isRemote && this.state !== 'podium') {
         r.updateRemote(rawDt);
       }
-      const hide1P = this.firstPerson && this.state !== 'podium' && r === spectateTarget && r.state !== 'tumble';
-      r.updateVisuals(rawDt, hide1P);
+      r.updateVisuals(rawDt, false);
     }
 
     this._updateCamera(rawDt, false);
@@ -1544,8 +1541,6 @@ export class ObstacleEngine {
       } else if ((e.code === 'KeyF' || e.code === 'KeyE') && !e.repeat) {
         this.sound.init();
         this.pushQueued = true;
-      } else if (e.code === 'KeyV' && !e.repeat) {
-        this.toggleCameraView();
       } else if (e.code === 'KeyC' && !e.repeat && this.player?.finished) {
         this.cycleSpectate();
       }
@@ -1583,9 +1578,7 @@ export class ObstacleEngine {
         if (Math.abs(dx) > 250 || Math.abs(dy) > 250) return;
         const scale = 0.0024 * this.sensitivity;
         this.camYaw -= dx * scale;
-        const minP = this.firstPerson ? -0.75 : -0.15;
-        const maxP = this.firstPerson ? 0.75 : 1.05;
-        this.camPitch = Math.max(minP, Math.min(maxP, this.camPitch + dy * scale));
+        this.camPitch = Math.max(-0.15, Math.min(1.05, this.camPitch + dy * scale));
       } else if (this._isDraggingLook) {
         const dx = e.clientX - this._dragLastX;
         const dy = e.clientY - this._dragLastY;
@@ -1593,9 +1586,7 @@ export class ObstacleEngine {
         this._dragLastY = e.clientY;
         const scale = 0.0038 * this.sensitivity;
         this.camYaw -= dx * scale;
-        const minP = this.firstPerson ? -0.75 : -0.15;
-        const maxP = this.firstPerson ? 0.75 : 1.05;
-        this.camPitch = Math.max(minP, Math.min(maxP, this.camPitch + dy * scale));
+        this.camPitch = Math.max(-0.15, Math.min(1.05, this.camPitch + dy * scale));
       }
     };
 
@@ -1618,7 +1609,7 @@ export class ObstacleEngine {
     };
 
     this._onWheel = (e) => {
-      if (this.firstPerson || this.paused || this.state === 'podium') return;
+      if (this.paused || this.state === 'podium') return;
       this.camDist = Math.max(2.4, Math.min(7.8, this.camDist + e.deltaY * 0.0025));
     };
 

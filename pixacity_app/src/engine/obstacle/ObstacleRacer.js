@@ -107,10 +107,13 @@ export class ObstacleRacer {
       mergeSkinnedMeshes: true,
       castShadow: quality !== 'low',
       receiveShadow: false,
-      showNametag: !this.isPlayer,
+      showNametag: true,
       name: this.name,
       isHost: this.isHost,
     });
+    if (this.avatarInst.nametag?.sprite) {
+      this.avatarInst.nametag.sprite.visible = !this.isPlayer;
+    }
     this.animator = new ObstacleAvatarAnimator(this.avatarInst);
 
     // Lightweight orbiting dizzy stars shown during knockdown tumble
@@ -343,13 +346,17 @@ export class ObstacleRacer {
     this._motion.state = this.state;
     this._motion.stateProgress = this.getStateProgress();
     this._motion.isMoving = horizSpeed > 0.35 && this.state !== 'tumble' && this.state !== 'getup';
-    this._motion.isRunning = horizSpeed > 5.75;
+    this._motion.isRunning = horizSpeed > 4.25;
     this._motion.grounded = this.grounded;
     this._motion.jumpHeight = this.jumpHeight;
     this._motion.velocityY = this.vy;
     this._motion.celebrating = this.celebrating || this.podiumRank > 0;
 
     this.animator?.update(dt, this._motion);
+
+    if (this.avatarInst.nametag?.sprite) {
+      this.avatarInst.nametag.sprite.visible = !this.isPlayer || this.podiumRank > 0;
+    }
 
     // Subtle shimmer on merged palette material for respawn ghost or post-getup shove immunity
     const mat = this.avatarInst.paletteState?.paletteMat;
