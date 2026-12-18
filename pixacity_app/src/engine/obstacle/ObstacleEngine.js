@@ -820,6 +820,8 @@ export class ObstacleEngine {
       r.grounded = true;
       r.podiumRank = 0;
       r.celebrating = false;
+      r.capturePrevPose();
+      r.updateRenderPose(1);
     }
 
     // Place Top 3 onto the 3D Winners' Podium!
@@ -838,6 +840,8 @@ export class ObstacleEngine {
         racer.netYaw = slot.yaw;
         racer.podiumRank = slot.rank;
         racer.celebrating = true;
+        racer.capturePrevPose();
+        racer.updateRenderPose(1);
       }
     }
 
@@ -1150,6 +1154,7 @@ export class ObstacleEngine {
       }
 
       if (this.state !== 'countdown') {
+        this.player.capturePrevPose();
         stepRacerPhysics(this.player, localInput, dt, this.world, gateClosed, this._physicsCallbacks);
         // Smoothly rotate character toward wish movement direction while normal
         if (this.player.state === 'normal') {
@@ -1203,6 +1208,7 @@ export class ObstacleEngine {
       for (let i = 0; i < this.botControllers.length; i += 1) {
         const bc = this.botControllers[i];
         const bot = bc.racer;
+        bot.capturePrevPose();
         const botIn = bc.update(dt, this.world, this.racers, this.pushEnabled, this._onBotPush);
         stepRacerPhysics(bot, botIn, dt, this.world, gateClosed, this._physicsCallbacks);
         if (bot.state === 'normal') {
@@ -1415,8 +1421,8 @@ export class ObstacleEngine {
     const sx = this.camShake > 0.005 ? (Math.random() - 0.5) * this.camShake * 0.25 * shakeScale : 0;
     const sy = this.camShake > 0.005 ? (Math.random() - 0.5) * this.camShake * 0.25 * shakeScale : 0;
 
-    const focusY = target.y + (target.state === 'tumble' ? 0.65 : 1.28);
-    _camPivot.set(target.x, focusY, target.z);
+    const focusY = target.renderY + (target.state === 'tumble' ? 0.65 : 1.28);
+    _camPivot.set(target.renderX, focusY, target.renderZ);
 
     // Arena-grade 9-ray frustum bundle + sphere clearance camera boom collision
     const cosPitch = Math.cos(this.camPitch);
@@ -1453,8 +1459,7 @@ export class ObstacleEngine {
         camRes.smoothDist < this.camActualDist ? 1 - Math.exp(-26 * dt) : 1 - Math.exp(-7.5 * dt);
       this.camActualDist += (camRes.smoothDist - this.camActualDist) * distAlpha;
       this.camActualDist = Math.min(this.camActualDist, camRes.hardDist);
-      const kLook = Math.min(1, dt * 22);
-      this.camLookCurr.lerp(_camPivot, kLook);
+      this.camLookCurr.copy(_camPivot);
     }
 
     _camTargetPos.copy(_camPivot).addScaledVector(_camBackDir, this.camActualDist);
@@ -1473,7 +1478,7 @@ export class ObstacleEngine {
       this.camera.updateProjectionMatrix();
     }
 
-    _camFocusPos.set(target.x, target.y, target.z);
+    _camFocusPos.set(target.renderX, target.renderY, target.renderZ);
   }
 
   _emitHudFrame() {
@@ -1523,7 +1528,6 @@ export class ObstacleEngine {
   }
 
   _updateDRS(dt) {
-    this._smoothedDt = dt > 0.045 ? dt : this._smoothedDt * 0.5 + dt * 0.5;
     this._drsFrames += 1;
     this._drsTime += dt;
     if (this._drsTime < 1.2) return;
@@ -1554,6 +1558,12 @@ export class ObstacleEngine {
 
     const rawDt = Math.min(0.05, Math.max(0.001, (now - this.lastTime) / 1000));
     this.lastTime = now;
+    if (rawDt > 0.045) {
+      this._smoothedDt = rawDt;
+    } else {
+      this._smoothedDt = this._smoothedDt * 0.5 + rawDt * 0.5;
+    }
+    const dt = this._smoothedDt;
 
     this._updateDRS(rawDt);
 
@@ -1567,13 +1577,22 @@ export class ObstacleEngine {
     }
     if (steps === P.MAX_SUBSTEPS) this._physicsAccum = 0;
 
+    const isPodium = this.state === 'podium';
+    const renderAlpha = isPodium ? 1 : Math.max(0, Math.min(1, this._physicsAccum / P.FIXED_DT));
+    for (let i = 0; i < this.racers.length; i += 1) {
+      const r = this.racers[i];
+      if (r.isRemote && !isPodium) {
+        r.updateRemote(dt);
+      }
+      r.updateRenderPose(r.isRemote || isPodium ? 1 : renderAlpha);
+    }
+
     // Update camera & frustum BEFORE racer visuals for frustum culling + anim LOD
-    this._updateCamera(rawDt, false);
+    this._updateCamera(dt, false);
     this.camera.updateMatrixWorld();
     this._projScreenMatrix.multiplyMatrices(this.camera.projectionMatrix, this.camera.matrixWorldInverse);
     this._frustum.setFromProjectionMatrix(this._projScreenMatrix);
 
-    const isPodium = this.state === 'podium';
     const camFollowTarget = !isPodium ? this._getSpectateTarget() : null;
     const camX = this.camera.position.x;
     const camY = this.camera.position.y;
@@ -1581,28 +1600,24 @@ export class ObstacleEngine {
     const staggerThreshSq = this.isMobilePerf || this.quality !== 'high' ? 324 : 625;
     let animatedCount = 0;
 
-    // Remote racer interpolation & distance/frustum-culled racer animations
+    // Distance/frustum-culled racer visuals & animations
     for (let i = 0; i < this.racers.length; i += 1) {
       const r = this.racers[i];
-      if (r.isRemote && !isPodium) {
-        r.updateRemote(rawDt);
-      }
-
       const hideFollow = camFollowTarget === r && this.camActualDist < 0.50;
       let skipAnim = false;
-      let animDt = rawDt;
+      let animDt = dt;
       let skipFootIK = false;
       let hideNametag = false;
 
       if (!isPodium) {
-        this._cullSphere.center.set(r.x, r.y + 0.95, r.z);
+        this._cullSphere.center.set(r.renderX, r.renderY + 0.95, r.renderZ);
         if (!this._frustum.intersectsSphere(this._cullSphere)) {
           skipAnim = true;
           hideNametag = true;
         } else {
-          const dx = r.x - camX;
-          const dy = r.y - camY;
-          const dz = r.z - camZ;
+          const dx = r.renderX - camX;
+          const dy = r.renderY - camY;
+          const dz = r.renderZ - camZ;
           const dSq = dx * dx + dy * dy + dz * dz;
           skipFootIK = dSq > 225;
           hideNametag = dSq > 1296;
@@ -1610,7 +1625,7 @@ export class ObstacleEngine {
             if (((this._frameId + r.slotIndex) & 1) !== 0) {
               skipAnim = true;
             } else {
-              animDt = rawDt * 2;
+              animDt = dt * 2;
             }
           }
         }
@@ -1623,14 +1638,14 @@ export class ObstacleEngine {
 
     this.world.update(
       this.raceTime,
-      rawDt,
+      dt,
       _camFocusPos,
       this.camera.position,
       this.state,
       this.countdownTimer,
       this.gateOpenProgress
     );
-    this.vfx.update(rawDt);
+    this.vfx.update(dt);
 
     this._sendNetworkSync(rawDt);
     this._emitHudFrame();
@@ -1643,9 +1658,7 @@ export class ObstacleEngine {
     if (this.renderer.shadowMap.enabled) {
       const hidden = typeof document !== 'undefined' && document.hidden;
       const pauseFrozen = this.paused && !this.isMultiplayer;
-      const mobileCadenceSkip =
-        (this.isMobilePerf || this.quality === 'medium') && (this._frameId & 1) !== 0;
-      if (!hidden && !pauseFrozen && !mobileCadenceSkip) {
+      if (!hidden && !pauseFrozen) {
         this.renderer.shadowMap.needsUpdate = true;
       }
     }

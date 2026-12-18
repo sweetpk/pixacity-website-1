@@ -38,6 +38,12 @@ export class ObstacleRacer {
     this.x = 0;
     this.y = 0;
     this.z = 0;
+    this.prevX = 0;
+    this.prevY = 0;
+    this.prevZ = 0;
+    this.renderX = 0;
+    this.renderY = 0;
+    this.renderZ = 0;
     this.vx = 0;
     this.vy = 0;
     this.vz = 0;
@@ -136,6 +142,12 @@ export class ObstacleRacer {
     this.x = slot.x;
     this.y = slot.y;
     this.z = slot.z;
+    this.prevX = slot.x;
+    this.prevY = slot.y;
+    this.prevZ = slot.z;
+    this.renderX = slot.x;
+    this.renderY = slot.y;
+    this.renderZ = slot.z;
     this.vx = 0;
     this.vy = 0;
     this.vz = 0;
@@ -181,6 +193,12 @@ export class ObstacleRacer {
     this.x = Math.max(-cp.halfW + 0.6, Math.min(cp.halfW - 0.6, spread));
     this.y = cp.y + 0.35;
     this.z = cp.respawnZ + (this.slotIndex >= 6 ? 1.0 : 0.0);
+    this.prevX = this.x;
+    this.prevY = this.y;
+    this.prevZ = this.z;
+    this.renderX = this.x;
+    this.renderY = this.y;
+    this.renderZ = this.z;
     this.vx = 0;
     this.vy = 0;
     this.vz = 0;
@@ -291,7 +309,31 @@ export class ObstacleRacer {
       this.x = this.netX;
       this.y = this.netY;
       this.z = this.netZ;
+      this.prevX = this.x;
+      this.prevY = this.y;
+      this.prevZ = this.z;
+      this.renderX = this.x;
+      this.renderY = this.y;
+      this.renderZ = this.z;
       this.yaw = this.netYaw;
+    }
+  }
+
+  capturePrevPose() {
+    this.prevX = this.x;
+    this.prevY = this.y;
+    this.prevZ = this.z;
+  }
+
+  updateRenderPose(alpha = 1) {
+    if (this.isRemote || alpha >= 1) {
+      this.renderX = this.x;
+      this.renderY = this.y;
+      this.renderZ = this.z;
+    } else {
+      this.renderX = this.prevX + (this.x - this.prevX) * alpha;
+      this.renderY = this.prevY + (this.y - this.prevY) * alpha;
+      this.renderZ = this.prevZ + (this.z - this.prevZ) * alpha;
     }
   }
 
@@ -391,7 +433,7 @@ export class ObstacleRacer {
 
   syncVisualPosition(dt) {
     if (!this.avatarInst) return;
-    this.avatarInst.root.position.set(this.x, this.y, this.z);
+    this.avatarInst.root.position.set(this.renderX, this.renderY, this.renderZ);
     if (dt > 0 && !this.isRemote) {
       this.avatarInst.root.rotation.y = shortestAngleLerp(
         this.avatarInst.root.rotation.y,

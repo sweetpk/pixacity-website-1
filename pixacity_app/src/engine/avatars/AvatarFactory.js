@@ -8,6 +8,10 @@ const loader = new GLTFLoader();
 const templateCache = new Map();
 const loadingPromises = new Map();
 const TMP_RGB = { r: 0, g: 0, b: 0 };
+const _skelMeshInv = new THREE.Matrix4();
+const _skelPrefix = new THREE.Matrix4();
+const _skelOffset = new THREE.Matrix4();
+const _skelIdentity = new THREE.Matrix4();
 
 function normalizeBoneKey(name) {
   return String(name || '')
@@ -379,7 +383,24 @@ export async function createAvatarInstance(avatarConfig, options = {}) {
     mergedSkinned.castShadow = options.castShadow !== false;
     mergedSkinned.receiveShadow = options.receiveShadow !== false;
     mergedSkinned.frustumCulled = false;
+    mergedSkinned.bindMode = THREE.DetachedBindMode;
     mergedSkinned.bind(clonedSkeleton, clonedBindMatrix);
+    clonedSkeleton.update = function updateLocalSkeleton() {
+      const bones = this.bones;
+      const boneInverses = this.boneInverses;
+      const boneMatrices = this.boneMatrices;
+      const boneTexture = this.boneTexture;
+      _skelMeshInv.copy(mergedSkinned.matrixWorld).invert();
+      _skelPrefix.multiplyMatrices(mergedSkinned.bindMatrix, _skelMeshInv);
+      for (let i = 0, il = bones.length; i < il; i += 1) {
+        const matrix = bones[i] ? bones[i].matrixWorld : _skelIdentity;
+        _skelOffset.multiplyMatrices(_skelPrefix, matrix).multiply(boneInverses[i]);
+        _skelOffset.toArray(boneMatrices, i * 16);
+      }
+      if (boneTexture !== null) {
+        boneTexture.needsUpdate = true;
+      }
+    };
     modelClone.add(mergedSkinned);
 
     paletteState = {
