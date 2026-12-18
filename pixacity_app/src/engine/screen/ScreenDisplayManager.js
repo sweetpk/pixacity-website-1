@@ -42,6 +42,7 @@ export class ScreenDisplayManager {
     this.videoTexture.colorSpace = THREE.SRGBColorSpace;
     this.videoTexture.minFilter = THREE.LinearFilter;
     this.videoTexture.magFilter = THREE.LinearFilter;
+    this.videoTexture.anisotropy = 4;
     this.videoTexture.generateMipmaps = false;
 
     this.material = new THREE.MeshBasicMaterial({
