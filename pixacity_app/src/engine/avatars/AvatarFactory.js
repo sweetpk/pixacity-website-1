@@ -155,6 +155,9 @@ export function applyAvatarColors(avatarInstance, rawColors) {
   if (!avatarInstance) return;
   const safe = sanitizeAvatarConfig({ modelId: avatarInstance.modelId, colors: rawColors });
   const c = safe.colors;
+  const sig = `${c.hair}|${c.overshirt}|${c.undershirt}|${c.pants}|${c.shoes}`;
+  if (avatarInstance._lastColorSig === sig) return;
+  avatarInstance._lastColorSig = sig;
 
   if (avatarInstance.paletteState) {
     const { slotOrder, paletteData, paletteTexture } = avatarInstance.paletteState;
@@ -335,10 +338,12 @@ export async function createAvatarInstance(avatarConfig, options = {}) {
   });
 
   let paletteState = null;
+  let mergedSkeleton = null;
 
   if (shouldMerge && clonedSkinnedMeshes.length > 0 && clonedSkinnedMeshes[0].skeleton) {
     const first = clonedSkinnedMeshes[0];
     const clonedSkeleton = first.skeleton;
+    mergedSkeleton = clonedSkeleton;
     const clonedBindMatrix = first.bindMatrix.clone();
     const { mergedGeometry, slotOrder, defaultSlotColors } = template.mergedTemplate;
 
@@ -385,16 +390,20 @@ export async function createAvatarInstance(avatarConfig, options = {}) {
     };
   }
 
-  // Measure rest foot clearances in root-local space for grounded walk/run IK
-  root.updateMatrixWorld(true);
-  const footRestMetrics = {
-    heelL: measureBoneLocalY(root, bonesByName.get('Foot.L')),
-    ballL: measureBoneLocalY(root, bonesByName.get('Toe.L')),
-    tipL: measureBoneLocalY(root, bonesByName.get('Toe.L'), 0.085),
-    heelR: measureBoneLocalY(root, bonesByName.get('Foot.R')),
-    ballR: measureBoneLocalY(root, bonesByName.get('Toe.R')),
-    tipR: measureBoneLocalY(root, bonesByName.get('Toe.R'), 0.085),
-  };
+  // Measure rest foot clearances once per template in root-local space
+  let footRestMetrics = template.footRestMetrics;
+  if (!footRestMetrics) {
+    root.updateMatrixWorld(true);
+    footRestMetrics = {
+      heelL: measureBoneLocalY(root, bonesByName.get('Foot.L')),
+      ballL: measureBoneLocalY(root, bonesByName.get('Toe.L')),
+      tipL: measureBoneLocalY(root, bonesByName.get('Toe.L'), 0.085),
+      heelR: measureBoneLocalY(root, bonesByName.get('Foot.R')),
+      ballR: measureBoneLocalY(root, bonesByName.get('Toe.R')),
+      tipR: measureBoneLocalY(root, bonesByName.get('Toe.R'), 0.085),
+    };
+    template.footRestMetrics = footRestMetrics;
+  }
 
   let nametag = null;
   if (options.showNametag !== false) {
@@ -413,13 +422,16 @@ export async function createAvatarInstance(avatarConfig, options = {}) {
     modelClone,
     materialsByName,
     paletteState,
+    skeleton: mergedSkeleton,
     bonesByName,
     restQuats,
     restPositions,
     footRestMetrics,
     nametag,
+    _lastColorSig: '',
     dispose() {
       nametag?.dispose();
+      mergedSkeleton?.dispose?.();
       if (paletteState) {
         paletteState.paletteTexture.dispose();
         paletteState.paletteMat.dispose();

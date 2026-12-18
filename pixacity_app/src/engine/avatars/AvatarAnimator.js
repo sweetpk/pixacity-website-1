@@ -13,7 +13,7 @@ const TMP_QUAT = new THREE.Quaternion();
  */
 export class AvatarAnimator {
   constructor(avatarInstance) {
-    this.avatar = avatarInstance;
+    this.avatar = null;
     this.idleTime = Math.random() * 10;
     this.walkPhase = 0;
     this.moveBlend = 0;
@@ -22,32 +22,91 @@ export class AvatarAnimator {
     this.barstoolBlend = 0;
     this.landSquash = 0;
     this.wasAirborne = false;
+    this._bonesList = [];
+    this._hips = null;
+    this._hipsRestPos = null;
+    this._spine = null;
+    this._spineRest = null;
+    this._chest = null;
+    this._chestRest = null;
+    this._head = null;
+    this._headRest = null;
+    this._upperLegL = null;
+    this._upperLegLRest = null;
+    this._upperLegR = null;
+    this._upperLegRRest = null;
+    this._lowerLegL = null;
+    this._lowerLegLRest = null;
+    this._lowerLegR = null;
+    this._lowerLegRRest = null;
+    this._footL = null;
+    this._footLRest = null;
+    this._footR = null;
+    this._footRRest = null;
+    this._toeL = null;
+    this._toeR = null;
+    this._upperArmL = null;
+    this._upperArmLRest = null;
+    this._upperArmR = null;
+    this._upperArmRRest = null;
+    this._forearmL = null;
+    this._forearmLRest = null;
+    this._forearmR = null;
+    this._forearmRRest = null;
+    this.setAvatarInstance(avatarInstance);
   }
 
   setAvatarInstance(nextInstance) {
     this.avatar = nextInstance;
+    this._bonesList = [];
+    if (!nextInstance?.bonesByName) return;
+    const b = nextInstance.bonesByName;
+    const r = nextInstance.restQuats;
+    for (const [name, bone] of b.entries()) {
+      const rq = r.get(name);
+      if (rq) this._bonesList.push({ bone, rq });
+    }
+    this._hips = b.get('Hips') || null;
+    this._hipsRest = r.get('Hips') || null;
+    this._hipsRestPos = nextInstance.restPositions?.get('Hips') || null;
+    this._spine = b.get('Spine') || null;
+    this._spineRest = r.get('Spine') || null;
+    this._chest = b.get('Chest') || null;
+    this._chestRest = r.get('Chest') || null;
+    this._head = b.get('Head') || null;
+    this._headRest = r.get('Head') || null;
+    this._upperLegL = b.get('UpperLeg.L') || null;
+    this._upperLegLRest = r.get('UpperLeg.L') || null;
+    this._upperLegR = b.get('UpperLeg.R') || null;
+    this._upperLegRRest = r.get('UpperLeg.R') || null;
+    this._lowerLegL = b.get('LowerLeg.L') || null;
+    this._lowerLegLRest = r.get('LowerLeg.L') || null;
+    this._lowerLegR = b.get('LowerLeg.R') || null;
+    this._lowerLegRRest = r.get('LowerLeg.R') || null;
+    this._footL = b.get('Foot.L') || null;
+    this._footLRest = r.get('Foot.L') || null;
+    this._footR = b.get('Foot.R') || null;
+    this._footRRest = r.get('Foot.R') || null;
+    this._toeL = b.get('Toe.L') || null;
+    this._toeR = b.get('Toe.R') || null;
+    this._upperArmL = b.get('UpperArm.L') || null;
+    this._upperArmLRest = r.get('UpperArm.L') || null;
+    this._upperArmR = b.get('UpperArm.R') || null;
+    this._upperArmRRest = r.get('UpperArm.R') || null;
+    this._forearmL = b.get('Forearm.L') || null;
+    this._forearmLRest = r.get('Forearm.L') || null;
+    this._forearmR = b.get('Forearm.R') || null;
+    this._forearmRRest = r.get('Forearm.R') || null;
   }
 
-  _setBoneDeg(boneName, rxDeg = 0, ryDeg = 0, rzDeg = 0) {
-    const bone = this.avatar.bonesByName.get(boneName);
-    const restQuat = this.avatar.restQuats.get(boneName);
+  _setBoneRefDeg(bone, restQuat, rxDeg = 0, ryDeg = 0, rzDeg = 0) {
     if (!bone || !restQuat) return;
     TMP_EULER.set(rxDeg * DEG2RAD, ryDeg * DEG2RAD, rzDeg * DEG2RAD, 'ZXY');
     TMP_QUAT.setFromEuler(TMP_EULER);
     bone.quaternion.copy(restQuat).multiply(TMP_QUAT);
   }
 
-  _poseLimb(prefix, side, swingFwdDeg = 0, twistInDeg = 0, abductOutDeg = 0) {
-    const s = side === 'L' ? -1 : 1;
-    this._setBoneDeg(`${prefix}.${side}`, -swingFwdDeg, s * twistInDeg, s * abductOutDeg);
-  }
-
-  _poseKnee(side, bendBackDeg = 0) {
-    this._setBoneDeg(`LowerLeg.${side}`, bendBackDeg, 0, 0);
-  }
-
-  _getBoneWorldY(boneName, offsetY = 0) {
-    const bone = this.avatar.bonesByName.get(boneName);
+  _getBoneRefWorldY(bone, offsetY = 0) {
     if (!bone) return 0;
     TMP_VEC.set(0, offsetY, 0).applyMatrix4(bone.matrixWorld);
     return TMP_VEC.y;
@@ -100,10 +159,11 @@ export class AvatarAnimator {
     this.sitBlend += ((isSeated ? 1 : 0) - this.sitBlend) * Math.min(1, clampedDt * 12);
     this.barstoolBlend += ((isBarstool ? 1 : 0) - this.barstoolBlend) * Math.min(1, clampedDt * 12);
 
-    // Reset all bones to rest pose before composing
-    for (const [name, bone] of this.avatar.bonesByName.entries()) {
-      const rq = this.avatar.restQuats.get(name);
-      if (rq) bone.quaternion.copy(rq);
+    // Reset all bones to rest pose before composing (zero iterator/tuple allocs)
+    const bonesList = this._bonesList;
+    for (let i = 0; i < bonesList.length; i += 1) {
+      const item = bonesList[i];
+      item.bone.quaternion.copy(item.rq);
     }
 
     const breath = Math.sin(this.idleTime * 2.1);
@@ -175,73 +235,48 @@ export class AvatarAnimator {
     const sitArmOut = 8;
     const sitElbow = 50;
 
-    // Blend final bone angles
-    this._poseLimb(
-      'UpperLeg',
-      'L',
-      locoLegL * locoWeight + sitLegFwd * this.sitBlend,
-      0,
-      2.5 * locoWeight + 3.5 * this.sitBlend
-    );
-    this._poseLimb(
-      'UpperLeg',
-      'R',
-      locoLegR * locoWeight + sitLegFwd * this.sitBlend,
-      0,
-      2.5 * locoWeight + 3.5 * this.sitBlend
-    );
-    this._poseKnee('L', locoKneeL * locoWeight + sitKnee * this.sitBlend);
-    this._poseKnee('R', locoKneeR * locoWeight + sitKnee * this.sitBlend);
-    this._poseLimb('Foot', 'L', locoFootL * locoWeight + sitFoot * this.sitBlend, 0, 0);
-    this._poseLimb('Foot', 'R', locoFootR * locoWeight + sitFoot * this.sitBlend, 0, 0);
+    // Blend final bone angles (direct cached bone/rest refs — zero string concat)
+    const abL = locoArmOut * locoWeight + sitArmOut * this.sitBlend;
+    const legAbd = 2.5 * locoWeight + 3.5 * this.sitBlend;
 
-    this._poseLimb(
-      'UpperArm',
-      'L',
-      locoArmL * locoWeight + sitArmFwd * this.sitBlend,
-      0,
-      locoArmOut * locoWeight + sitArmOut * this.sitBlend
-    );
-    this._poseLimb(
-      'UpperArm',
-      'R',
-      locoArmR * locoWeight + sitArmFwd * this.sitBlend,
-      0,
-      locoArmOut * locoWeight + sitArmOut * this.sitBlend
-    );
-    this._poseLimb('Forearm', 'L', locoElbowL * locoWeight + sitElbow * this.sitBlend, 14 * this.sitBlend, 0);
-    this._poseLimb('Forearm', 'R', locoElbowR * locoWeight + sitElbow * this.sitBlend, 14 * this.sitBlend, 0);
+    this._setBoneRefDeg(this._upperLegL, this._upperLegLRest, -(locoLegL * locoWeight + sitLegFwd * this.sitBlend), 0, -legAbd);
+    this._setBoneRefDeg(this._upperLegR, this._upperLegRRest, -(locoLegR * locoWeight + sitLegFwd * this.sitBlend), 0, legAbd);
+    this._setBoneRefDeg(this._lowerLegL, this._lowerLegLRest, locoKneeL * locoWeight + sitKnee * this.sitBlend, 0, 0);
+    this._setBoneRefDeg(this._lowerLegR, this._lowerLegRRest, locoKneeR * locoWeight + sitKnee * this.sitBlend, 0, 0);
+    this._setBoneRefDeg(this._footL, this._footLRest, -(locoFootL * locoWeight + sitFoot * this.sitBlend), 0, 0);
+    this._setBoneRefDeg(this._footR, this._footRRest, -(locoFootR * locoWeight + sitFoot * this.sitBlend), 0, 0);
 
-    this._setBoneDeg(
-      'Hips',
-      -2 * this.sitBlend,
-      hipTwist * locoWeight,
-      hipTilt * locoWeight
-    );
-    this._setBoneDeg(
-      'Spine',
-      (fwdLean * 0.45 + breath * 0.7 * (1 - this.moveBlend)) * locoWeight +
-        (3.5 + breath * 1.0) * this.sitBlend,
+    this._setBoneRefDeg(this._upperArmL, this._upperArmLRest, -(locoArmL * locoWeight + sitArmFwd * this.sitBlend), 0, -abL);
+    this._setBoneRefDeg(this._upperArmR, this._upperArmRRest, -(locoArmR * locoWeight + sitArmFwd * this.sitBlend), 0, abL);
+    this._setBoneRefDeg(this._forearmL, this._forearmLRest, -(locoElbowL * locoWeight + sitElbow * this.sitBlend), -14 * this.sitBlend, 0);
+    this._setBoneRefDeg(this._forearmR, this._forearmRRest, -(locoElbowR * locoWeight + sitElbow * this.sitBlend), 14 * this.sitBlend, 0);
+
+    this._setBoneRefDeg(this._hips, this._hipsRest, -2 * this.sitBlend, hipTwist * locoWeight, hipTilt * locoWeight);
+    this._setBoneRefDeg(
+      this._spine,
+      this._spineRest,
+      (fwdLean * 0.45 + breath * 0.7 * (1 - this.moveBlend)) * locoWeight + (3.5 + breath * 1.0) * this.sitBlend,
       chestTwist * 0.45 * locoWeight + sitLook * 0.3 * this.sitBlend,
       -hipTilt * 0.4 * locoWeight
     );
-    this._setBoneDeg(
-      'Chest',
-      (fwdLean * 0.55 + breath * 1.1 * (1 - this.moveBlend)) * locoWeight +
-        (2.5 + breath * 0.9) * this.sitBlend,
+    this._setBoneRefDeg(
+      this._chest,
+      this._chestRest,
+      (fwdLean * 0.55 + breath * 1.1 * (1 - this.moveBlend)) * locoWeight + (2.5 + breath * 0.9) * this.sitBlend,
       chestTwist * 0.55 * locoWeight + sitLook * 0.4 * this.sitBlend,
       -hipTilt * 0.4 * locoWeight
     );
-    this._setBoneDeg(
-      'Head',
+    this._setBoneRefDeg(
+      this._head,
+      this._headRest,
       (-fwdLean * 0.65) * locoWeight + (-2.5 + breath * 0.6) * this.sitBlend,
       (-chestTwist * 0.55) * locoWeight + sitLook * this.sitBlend,
       0
     );
 
     // --- Root-local Foot-Grounding IK & Seated Hip Drop ---
-    const hips = this.avatar.bonesByName.get('Hips');
-    const hipsRestPos = this.avatar.restPositions.get('Hips');
+    const hips = this._hips;
+    const hipsRestPos = this._hipsRestPos;
     const fm = this.avatar.footRestMetrics;
 
     if (hips && hipsRestPos) {
@@ -254,31 +289,30 @@ export class AvatarAnimator {
       if (!needsFootIK) {
         hips.position.copy(hipsRestPos);
       } else {
-        const savedRootY = this.avatar.root.position.y;
-        this.avatar.root.position.y = 0;
-        hips.position.copy(hipsRestPos);
-        this.avatar.root.updateMatrixWorld(true);
-
         let locoHipDeltaY = 0;
         if (fm && locoWeight > 0.01) {
+          const savedRootY = this.avatar.root.position.y;
+          this.avatar.root.position.y = 0;
+          hips.position.copy(hipsRestPos);
+          this.avatar.root.updateMatrixWorld(true);
+
           const clearL = Math.min(
-            this._getBoneWorldY('Foot.L') - fm.heelL,
-            this._getBoneWorldY('Toe.L') - fm.ballL,
-            this._getBoneWorldY('Toe.L', 0.085) - fm.tipL
+            this._getBoneRefWorldY(this._footL) - fm.heelL,
+            this._getBoneRefWorldY(this._toeL) - fm.ballL,
+            this._getBoneRefWorldY(this._toeL, 0.085) - fm.tipL
           );
           const clearR = Math.min(
-            this._getBoneWorldY('Foot.R') - fm.heelR,
-            this._getBoneWorldY('Toe.R') - fm.ballR,
-            this._getBoneWorldY('Toe.R', 0.085) - fm.tipR
+            this._getBoneRefWorldY(this._footR) - fm.heelR,
+            this._getBoneRefWorldY(this._toeR) - fm.ballR,
+            this._getBoneRefWorldY(this._toeR, 0.085) - fm.tipR
           );
           const minClearance = Math.max(-0.004, Math.min(clearL, clearR));
           locoHipDeltaY = -minClearance * groundWeight;
+          this.avatar.root.position.y = savedRootY;
         }
 
         const sitHipDrop = THREE.MathUtils.lerp(-0.305, -0.22, this.barstoolBlend);
         hips.position.y = hipsRestPos.y + locoHipDeltaY * locoWeight + sitHipDrop * this.sitBlend;
-        this.avatar.root.position.y = savedRootY;
-        this.avatar.root.updateMatrixWorld(true);
       }
     }
   }

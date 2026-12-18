@@ -31,7 +31,7 @@ export function MobileOrientationGate({ device }) {
   };
 
   let title = 'Rotate to Landscape';
-  let subtitle = 'Pixacity Hangout Space requires landscape mode on mobile devices.';
+  let subtitle = 'Pixacity requires landscape mode on mobile devices.';
   let showFullscreenBtn = device.supportsFullscreen;
   let btnLabel = needsLandscape ? 'Enter Fullscreen & Landscape' : 'Enter Fullscreen to Continue';
 
@@ -51,8 +51,8 @@ export function MobileOrientationGate({ device }) {
   }
 
   return (
-    <div className="fixed inset-0 z-[100] pix-sky-bg flex items-center justify-center p-5">
-      <div className="w-full max-w-sm pix-card rounded-3xl p-6 text-center flex flex-col items-center gap-4">
+    <div className="fixed inset-0 z-[100] pix-sky-bg flex items-center justify-center p-3 sm:p-5">
+      <div className="w-full max-w-sm max-h-[92dvh] overflow-y-auto pix-scroll pix-card rounded-3xl p-4 sm:p-6 text-center flex flex-col items-center gap-3">
         <div className="flex items-center gap-2.5">
           <img
             src="./logo_transparent.png"

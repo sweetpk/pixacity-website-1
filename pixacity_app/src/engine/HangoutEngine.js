@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { GAMES_PORTAL_CONFIG, getZoneAt, SCREEN_CONFIG } from '../config/hangoutSpaceConfig.js';
+import { GAMES_PORTAL_CONFIG, SCREEN_CONFIG } from '../config/hangoutSpaceConfig.js';
 import { setupHangoutLighting } from './lighting/setupHangoutLighting.js';
 import {
   applyAvatarColors,
@@ -87,12 +87,14 @@ export class HangoutEngine {
 
     this.environmentRoot = null;
     this.environmentDrawCalls = 0;
-    this.lastZone = '';
     this.lastNearestSeatId = null;
     this.lastNearestGameId = null;
     this._arbitratedNearestGame = null;
     this.lastNearPodium = false;
     this.lastNearPortal = false;
+    this._localTagCache = { name: '', isHost: false, isMuted: false, isSpeaking: false };
+    this._frustum = new THREE.Frustum();
+    this._projScreenMatrix = new THREE.Matrix4();
     this.renderPaused = false;
     this.rafId = null;
     this.lastTime = performance.now();
@@ -201,6 +203,7 @@ export class HangoutEngine {
     const staticEntries = [];
     const extraCameraBoxes = [];
     const clonedGlassMaterials = new Map();
+    const replacedGlassSourceMats = new Set();
     let screenMesh = null;
 
     this.environmentRoot.updateMatrixWorld(true);
@@ -262,6 +265,7 @@ export class HangoutEngine {
             sharedGlass.roughness = 0.06;
             sharedGlass.needsUpdate = true;
             clonedGlassMaterials.set(child.material.uuid, sharedGlass);
+            replacedGlassSourceMats.add(child.material);
           }
           child.material = sharedGlass;
         }
@@ -319,6 +323,12 @@ export class HangoutEngine {
     });
 
     for (const prop of removedProps) {
+      prop.geometry?.dispose?.();
+      if (Array.isArray(prop.material)) {
+        for (const m of prop.material) m?.dispose?.();
+      } else {
+        prop.material?.dispose?.();
+      }
       prop.removeFromParent();
     }
 
@@ -530,6 +540,18 @@ export class HangoutEngine {
       }
     }
 
+    for (const m of replacedGlassSourceMats) {
+      m?.dispose?.();
+    }
+    const usedBucketCats = new Set();
+    for (const bucket of buckets.values()) {
+      usedBucketCats.add(bucket.category);
+    }
+    for (const [cat, mat] of Object.entries(bucketMaterials)) {
+      if (!usedBucketCats.has(cat)) {
+        mat.dispose?.();
+      }
+    }
     for (const m of disposedSourceMats) {
       if (!Object.values(bucketMaterials).includes(m)) {
         m.dispose?.();
@@ -553,6 +575,7 @@ export class HangoutEngine {
 
     onProgress?.(65, 'Preparing 3D Avatars...');
     await preloadAllAvatars();
+    this.renderer.compile?.(this.scene, this.camera);
     onProgress?.(100, 'Ready');
   }
 
@@ -586,14 +609,31 @@ export class HangoutEngine {
     if (typeof meta?.isHost === 'boolean') {
       this.isLocalHost = meta.isHost;
     }
-    if (!this.localAvatar?.nametag) return;
-    this.localProfile = { ...this.localProfile, ...meta };
-    this.localAvatar.nametag.update({
-      name: this.localProfile.name,
-      isHost: Boolean(this.localProfile.isHost),
-      isMuted: Boolean(!this.localProfile.micEnabled || this.localProfile.mutedByHost),
-      isSpeaking: Boolean(this.localProfile.isSpeaking),
-    });
+    if (!meta || !this.localAvatar?.nametag) return;
+    if (this.localProfile) {
+      Object.assign(this.localProfile, meta);
+    } else {
+      this.localProfile = { ...meta };
+    }
+    if (this.renderPaused) return;
+    const nextName = this.localProfile.name;
+    const nextHost = Boolean(this.localProfile.isHost);
+    const nextMuted = Boolean(!this.localProfile.micEnabled || this.localProfile.mutedByHost);
+    const nextSpeaking = Boolean(this.localProfile.isSpeaking);
+    const lc = this._localTagCache;
+    if (
+      lc.name === nextName &&
+      lc.isHost === nextHost &&
+      lc.isMuted === nextMuted &&
+      lc.isSpeaking === nextSpeaking
+    ) {
+      return;
+    }
+    lc.name = nextName;
+    lc.isHost = nextHost;
+    lc.isMuted = nextMuted;
+    lc.isSpeaking = nextSpeaking;
+    this.localAvatar.nametag.update(lc);
   }
 
   async syncRemoteParticipant(participant) {
@@ -623,12 +663,17 @@ export class HangoutEngine {
       }
 
       existing.profile = participant;
-      existing.instance.nametag?.update({
-        name: participant.name,
-        isHost: Boolean(participant.isHost),
-        isMuted: Boolean(!participant.micEnabled || participant.mutedByHost),
-        isSpeaking: Boolean(participant.isSpeaking),
-      });
+      if (this.renderPaused) {
+        existing._dirtyMeta = true;
+      } else {
+        existing._dirtyMeta = false;
+        existing.instance.nametag?.update({
+          name: participant.name,
+          isHost: Boolean(participant.isHost),
+          isMuted: Boolean(!participant.micEnabled || participant.mutedByHost),
+          isSpeaking: Boolean(participant.isSpeaking),
+        });
+      }
       return;
     }
 
@@ -747,6 +792,10 @@ export class HangoutEngine {
         cancelAnimationFrame(this.rafId);
         this.rafId = null;
       }
+      if (this.lighting?.sunLight?.shadow?.map) {
+        this.lighting.sunLight.shadow.map.dispose();
+        this.lighting.sunLight.shadow.map = null;
+      }
       if (!this._pausedSpatialInterval) {
         this._pausedSpatialInterval = window.setInterval(() => {
           if (!this.disposed && this.renderPaused) {
@@ -762,6 +811,20 @@ export class HangoutEngine {
         clearInterval(this._pausedSpatialInterval);
         this._pausedSpatialInterval = null;
       }
+      if (this.localProfile) {
+        this.updateLocalProfileMeta(this.localProfile);
+      }
+      for (const entry of this.remoteAvatars.values()) {
+        if (entry._dirtyMeta) {
+          entry._dirtyMeta = false;
+          entry.instance.nametag?.update({
+            name: entry.profile.name,
+            isHost: Boolean(entry.profile.isHost),
+            isMuted: Boolean(!entry.profile.micEnabled || entry.profile.mutedByHost),
+            isSpeaking: Boolean(entry.profile.isSpeaking),
+          });
+        }
+      }
       this.lastTime = performance.now();
       this._shadowDirtyFrames = 2;
       this.start();
@@ -775,11 +838,11 @@ export class HangoutEngine {
   getLocalTransform() {
     return {
       position: {
-        x: Number(this.playerController.position.x.toFixed(3)),
-        y: Number(this.playerController.position.y.toFixed(3)),
-        z: Number(this.playerController.position.z.toFixed(3)),
+        x: Math.round(this.playerController.position.x * 1000) * 0.001,
+        y: Math.round(this.playerController.position.y * 1000) * 0.001,
+        z: Math.round(this.playerController.position.z * 1000) * 0.001,
       },
-      yaw: Number(this.playerController.yaw.toFixed(3)),
+      yaw: Math.round(this.playerController.yaw * 1000) * 0.001,
       animState: this.playerController.animState,
     };
   }
@@ -858,10 +921,9 @@ export class HangoutEngine {
       const interpAlpha = 1 - Math.exp(-12 * dt);
       const rm = this._remoteMotionScratch;
       for (const entry of this.remoteAvatars.values()) {
-        const horizDist = Math.hypot(
-          entry.targetPos.x - entry.instance.root.position.x,
-          entry.targetPos.z - entry.instance.root.position.z
-        );
+        const dx = entry.targetPos.x - entry.instance.root.position.x;
+        const dz = entry.targetPos.z - entry.instance.root.position.z;
+        const horizDistSq = dx * dx + dz * dz;
         entry.instance.root.position.lerp(entry.targetPos, interpAlpha);
         let diff = entry.targetYaw - entry.instance.root.rotation.y;
         while (diff > Math.PI) diff -= Math.PI * 2;
@@ -872,7 +934,7 @@ export class HangoutEngine {
         const isAir = entry.animState === 'jump' || entry.animState === 'fall';
         const isMoving =
           !isSeated &&
-          (entry.animState === 'walk' || entry.animState === 'run' || horizDist > 0.025);
+          (entry.animState === 'walk' || entry.animState === 'run' || horizDistSq > 0.000625);
         rm.animState = entry.animState;
         rm.isMoving = isMoving;
         rm.isRunning = entry.animState === 'run';
@@ -887,12 +949,13 @@ export class HangoutEngine {
       // Nearest seat, Game Station, Podium & Games Portal proximity check (strict mutual exclusion)
       const isSeated = Boolean(this.playerController.seatedSeat);
       const pPos = this.playerController.position;
-      const portalDist = Math.hypot(
-        pPos.x - GAMES_PORTAL_CONFIG.pos[0],
-        pPos.z - GAMES_PORTAL_CONFIG.pos[2]
-      );
-      const nearPortal =
-        !isSeated && this.isLocalHost && portalDist <= GAMES_PORTAL_CONFIG.interactRadius;
+      let nearPortal = false;
+      if (!isSeated && this.isLocalHost) {
+        const pdx = pPos.x - GAMES_PORTAL_CONFIG.pos[0];
+        const pdz = pPos.z - GAMES_PORTAL_CONFIG.pos[2];
+        const pr = GAMES_PORTAL_CONFIG.interactRadius;
+        nearPortal = pdx * pdx + pdz * pdz <= pr * pr;
+      }
 
       if (this.portalRing) {
         this.portalRing.visible = nearPortal;
@@ -902,47 +965,52 @@ export class HangoutEngine {
         }
       }
 
-      const { nearestSeat, nearPodium } = this.seating.update(
-        this.elapsed,
-        pPos,
-        this.localPeerId,
-        isSeated,
-        this.collision
-      );
-      const rawGame = this.gameStations.update(
-        this.elapsed,
-        pPos,
-        isSeated
-      );
-
-      let finalSeat = nearestSeat;
-      let finalGame = rawGame;
+      let finalSeat = null;
+      let nearPodium = false;
+      let finalGame = null;
 
       if (nearPortal) {
-        finalSeat = null;
-        finalGame = null;
         this.seating.setRingVisible(false);
         this.gameStations.setRingVisible(false);
-      } else if (nearPodium) {
-        finalSeat = null;
-        finalGame = null;
-        this.seating.setRingVisible(false);
-        this.gameStations.setRingVisible(false);
-      } else if (finalSeat && finalGame) {
-        const seatDistSq =
-          (pPos.x - finalSeat.seatPos[0]) ** 2 + (pPos.z - finalSeat.seatPos[2]) ** 2;
-        const gameTarget = this.gameStations.getActiveSpotFor(finalGame, pPos)?.spot || {
-          x: finalGame.pos[0],
-          z: finalGame.pos[2],
-        };
-        const gameDistSq = (pPos.x - gameTarget.x) ** 2 + (pPos.z - gameTarget.z) ** 2;
+        this.seating.podiumRing.visible = false;
+      } else {
+        const seatRes = this.seating.update(
+          this.elapsed,
+          pPos,
+          this.localPeerId,
+          isSeated,
+          this.collision
+        );
+        finalSeat = seatRes.nearestSeat;
+        nearPodium = seatRes.nearPodium;
 
-        if (gameDistSq <= seatDistSq) {
+        if (nearPodium) {
           finalSeat = null;
           this.seating.setRingVisible(false);
-        } else {
-          finalGame = null;
           this.gameStations.setRingVisible(false);
+        } else {
+          finalGame = this.gameStations.update(
+            this.elapsed,
+            pPos,
+            isSeated
+          );
+          if (finalSeat && finalGame) {
+            const seatDistSq =
+              (pPos.x - finalSeat.seatPos[0]) ** 2 + (pPos.z - finalSeat.seatPos[2]) ** 2;
+            const gameTarget = this.gameStations.getActiveSpotFor(finalGame, pPos)?.spot || {
+              x: finalGame.pos[0],
+              z: finalGame.pos[2],
+            };
+            const gameDistSq = (pPos.x - gameTarget.x) ** 2 + (pPos.z - gameTarget.z) ** 2;
+
+            if (gameDistSq <= seatDistSq) {
+              finalSeat = null;
+              this.seating.setRingVisible(false);
+            } else {
+              finalGame = null;
+              this.gameStations.setRingVisible(false);
+            }
+          }
         }
       }
 
@@ -968,15 +1036,14 @@ export class HangoutEngine {
         this.options.onNearestGameChanged?.(finalGame || null);
       }
 
-      // Zone label update
-      const zone = getZoneAt(this.playerController.position.x, this.playerController.position.z);
-      if (zone !== this.lastZone) {
-        this.lastZone = zone;
-        this.options.onZoneChanged?.(zone);
-      }
-
-      // Update Screen_Display canvas
-      this.screenDisplay.update(now);
+      // Update Screen_Display canvas only when visible inside frustum (or streaming video)
+      this.camera.updateMatrixWorld();
+      this._projScreenMatrix.multiplyMatrices(
+        this.camera.projectionMatrix,
+        this.camera.matrixWorldInverse
+      );
+      this._frustum.setFromProjectionMatrix(this._projScreenMatrix);
+      this.screenDisplay.update(now, this._frustum);
 
       // Update spatial audio positions at 20 Hz (smoothness handled by 80ms Web Audio ramp)
       if (now - this._lastSpatialUpdateMs >= 50) {

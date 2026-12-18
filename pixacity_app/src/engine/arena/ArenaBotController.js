@@ -55,6 +55,12 @@ export class ArenaBotController {
     this.cfg = DIFF_CONFIG[difficulty] || DIFF_CONFIG.hard;
 
     this.path = [];
+    this._pathIdx = 0;
+    this._bfsQueue = new Int8Array(64);
+    this._bfsParent = new Int8Array(64);
+    this._bfsVisited = new Uint8Array(64);
+    this._actionOut = { action: '', origin: null, dir: null, dmgMult: 1, cooldownMult: 1 };
+    this._reloadOut = { action: 'reload' };
     this.repathTimer = Math.random() * 0.6;
     this.strafeDir = Math.random() < 0.5 ? 1 : -1;
     this.strafeTimer = 1.0 + Math.random() * 1.5;
@@ -73,7 +79,8 @@ export class ArenaBotController {
   }
 
   onSpawn() {
-    this.path = [];
+    this.path.length = 0;
+    this._pathIdx = 0;
     this.enemy = null;
     this.hasLos = false;
     this.enemySeenTime = 0;
@@ -103,29 +110,49 @@ export class ArenaBotController {
   }
 
   _findPath(startId, goalId) {
-    if (startId === goalId) return [goalId];
-    const queue = [startId];
-    const prev = new Map([[startId, null]]);
-    while (queue.length > 0) {
-      const cur = queue.shift();
-      if (cur === goalId) break;
+    this.path.length = 0;
+    this._pathIdx = 0;
+    if (startId === goalId) {
+      this.path.push(goalId);
+      return;
+    }
+    const queue = this._bfsQueue;
+    const parent = this._bfsParent;
+    const visited = this._bfsVisited;
+    visited.fill(0);
+    let qHead = 0;
+    let qTail = 0;
+    queue[qTail++] = startId;
+    visited[startId] = 1;
+    parent[startId] = -1;
+
+    let found = false;
+    while (qHead < qTail) {
+      const cur = queue[qHead++];
+      if (cur === goalId) {
+        found = true;
+        break;
+      }
       const links = this.arena.waypoints[cur].links;
       for (let i = 0; i < links.length; i += 1) {
         const nxt = links[i];
-        if (!prev.has(nxt)) {
-          prev.set(nxt, cur);
-          queue.push(nxt);
+        if (!visited[nxt]) {
+          visited[nxt] = 1;
+          parent[nxt] = cur;
+          queue[qTail++] = nxt;
         }
       }
     }
-    if (!prev.has(goalId)) return [goalId];
-    const path = [];
-    let c = goalId;
-    while (c !== null && c !== startId) {
-      path.unshift(c);
-      c = prev.get(c);
+    if (!found) {
+      this.path.push(goalId);
+      return;
     }
-    return path;
+    let c = goalId;
+    while (c !== -1 && c !== startId) {
+      this.path.push(c);
+      c = parent[c];
+    }
+    this.path.reverse();
   }
 
   _chooseGoalWaypoint(allCombatants) {
@@ -212,13 +239,13 @@ export class ArenaBotController {
     if (this.losTimer <= 0) {
       this.losTimer = 0.10 + Math.random() * 0.05;
       let bestTarget = null;
-      let bestDist = 38;
+      let bestDistSq = 38 * 38;
       for (let i = 0; i < allCombatants.length; i += 1) {
         const other = allCombatants[i];
         if (other === b || !other.alive || other.spawnProtectTimer > 0) continue;
-        const d = b.pos.distanceTo(other.pos);
-        if (d < bestDist && this._checkLosTo(other)) {
-          bestDist = d;
+        const d2 = b.pos.distanceToSquared(other.pos);
+        if (d2 < bestDistSq && this._checkLosTo(other)) {
+          bestDistSq = d2;
           bestTarget = other;
         }
       }
@@ -237,14 +264,18 @@ export class ArenaBotController {
       this.hasLos = false;
     }
 
-    this.repathTimer -= dt;
-    if (this.repathTimer <= 0 || this.path.length === 0) {
-      this.repathTimer = 1.4 + Math.random() * 0.8;
-      const startWp = this._nearestWaypoint(b.pos);
-      const goalWp = this._chooseGoalWaypoint(allCombatants);
-      if (startWp && goalWp) {
-        this.path = this._findPath(startWp.id, goalWp.id);
+    if (!this.hasLos || !this.enemy) {
+      this.repathTimer -= dt;
+      if (this.repathTimer <= 0 || this._pathIdx >= this.path.length) {
+        this.repathTimer = 1.4 + Math.random() * 0.8;
+        const startWp = this._nearestWaypoint(b.pos);
+        const goalWp = this._chooseGoalWaypoint(allCombatants);
+        if (startWp && goalWp) {
+          this._findPath(startWp.id, goalWp.id);
+        }
       }
+    } else {
+      this.repathTimer = 0;
     }
 
     const moveDir = _moveDir.set(0, 0, 0);
@@ -252,7 +283,8 @@ export class ArenaBotController {
 
     if (this.hasLos && this.enemy) {
       _toEnemy.subVectors(this.enemy.pos, b.pos);
-      const dist = Math.hypot(_toEnemy.x, _toEnemy.z);
+      const horizD2 = _toEnemy.x * _toEnemy.x + _toEnemy.z * _toEnemy.z;
+      const dist = Math.sqrt(horizD2);
       if (dist > 0.01) _fwd.set(_toEnemy.x / dist, 0, _toEnemy.z / dist);
       else _fwd.set(0, 0, -1);
       _right.set(-_fwd.z, 0, _fwd.x);
@@ -277,15 +309,16 @@ export class ArenaBotController {
       if (b.grounded && !b.isLegCrippled() && Math.random() < dt * 0.35) {
         b.vel.y = 6.8;
       }
-    } else if (this.path.length > 0) {
-      const wp = this.arena.waypoints[this.path[0]];
+    } else if (this._pathIdx < this.path.length) {
+      const wp = this.arena.waypoints[this.path[this._pathIdx]];
       const dx = wp.pos.x - b.pos.x;
       const dz = wp.pos.z - b.pos.z;
-      const d = Math.hypot(dx, dz);
-      if (d < 1.15 && Math.abs(wp.pos.y - b.pos.y) < 1.3) {
-        this.path.shift();
-      } else if (d > 0.05) {
-        moveDir.set(dx / d, 0, dz / d);
+      const d2 = dx * dx + dz * dz;
+      if (d2 < 1.15 * 1.15 && Math.abs(wp.pos.y - b.pos.y) < 1.3) {
+        this._pathIdx += 1;
+      } else if (d2 > 0.0025) {
+        const invD = 1 / Math.sqrt(d2);
+        moveDir.set(dx * invD, 0, dz * invD);
       }
     }
 
@@ -299,9 +332,10 @@ export class ArenaBotController {
 
     this.stuckTimer += dt;
     if (this.stuckTimer > 0.85) {
-      if (b.pos.distanceTo(this.lastCheckPos) < 0.35 && desiredSpeed > 1) {
+      if (b.pos.distanceToSquared(this.lastCheckPos) < 0.1225 && desiredSpeed > 1) {
         if (b.grounded && !b.hasBothLegsSevered()) b.vel.y = 7.0;
-        this.path = [];
+        this.path.length = 0;
+        this._pathIdx = 0;
         this.repathTimer = 0;
         this.strafeDir *= -1;
       }
@@ -311,6 +345,7 @@ export class ArenaBotController {
 
     let targetYaw = b.yaw;
     let targetPitch = 0;
+    let aimDist = 0;
 
     if (this.hasLos && this.enemy) {
       const eye = b.getEyePos(_eyePos);
@@ -320,12 +355,13 @@ export class ArenaBotController {
         this.enemy.pos.z
       );
       const delta = _targetAim.sub(eye);
-      const dist = delta.length();
+      const hLenSq = delta.x * delta.x + delta.z * delta.z;
+      aimDist = Math.sqrt(hLenSq + delta.y * delta.y);
       targetYaw = Math.atan2(-delta.x, -delta.z);
-      targetPitch = Math.atan2(delta.y, Math.hypot(delta.x, delta.z));
+      targetPitch = Math.atan2(delta.y, Math.sqrt(hLenSq));
 
-      if (b.hasRightArm() && (!b.isReloading || dist < 2.1)) {
-        if (dist < 2.2) {
+      if (b.hasRightArm() && (!b.isReloading || aimDist < 2.1)) {
+        if (aimDist < 2.2) {
           b.switchWeapon('knife');
         } else if (b.ammo.rifle.mag > 0 || b.ammo.rifle.reserve > 0) {
           b.switchWeapon('rifle');
@@ -348,7 +384,7 @@ export class ArenaBotController {
     const am = b.ammo[b.activeWeapon];
     if (b.hasRightArm() && am && am.mag <= 0 && am.reserve > 0 && !b.isReloading) {
       b.startReload();
-      return { action: 'reload' };
+      return this._reloadOut;
     }
 
     this.nadeCooldown = Math.max(0, this.nadeCooldown - dt);
@@ -366,7 +402,7 @@ export class ArenaBotController {
       !b.isReloading &&
       Math.abs(diffYaw) < 0.14
     ) {
-      const dist = b.pos.distanceTo(this.enemy.pos);
+      const dist = aimDist;
       if (
         b.hasRightArm() &&
         this.nadeCooldown <= 0 &&
@@ -384,7 +420,11 @@ export class ArenaBotController {
         if (!nearBlock) {
           this.nadeCooldown = 14 + Math.random() * 8;
           b.fireCooldown = 0.75;
-          return { action: 'grenade', origin: eye, dir: aimDir };
+          const out = this._actionOut;
+          out.action = 'grenade';
+          out.origin = eye;
+          out.dir = aimDir;
+          return out;
         }
       }
 
@@ -410,13 +450,13 @@ export class ArenaBotController {
       aimDir.z += (Math.random() - 0.5) * effSpread;
       aimDir.normalize();
 
-      return {
-        action: 'fire',
-        origin: eye,
-        dir: aimDir,
-        dmgMult: this.cfg.dmgMult,
-        cooldownMult: this.cfg.fireCooldownMult,
-      };
+      const out = this._actionOut;
+      out.action = 'fire';
+      out.origin = eye;
+      out.dir = aimDir;
+      out.dmgMult = this.cfg.dmgMult;
+      out.cooldownMult = this.cfg.fireCooldownMult;
+      return out;
     }
 
     return null;

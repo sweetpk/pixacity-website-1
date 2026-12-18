@@ -45,7 +45,79 @@ function shouldSkipCollisionMesh(name) {
     name.includes('Bulb') ||
     name.includes('LanternGlow') ||
     name.startsWith('Center_Objective') ||
-    name.startsWith('Spawn_')
+    name.startsWith('Spawn_') ||
+    name.startsWith('Paving_') ||
+    name.endsWith('_Inlay') ||
+    name.endsWith('_FloorInlay')
+  ) {
+    return true;
+  }
+  return false;
+}
+
+/**
+ * Small protruding hardware, trim, molding, clutter & ramp side curbs that should block
+ * bullets/camera/ragdolls for visual fidelity, but NOT snag player capsules while moving.
+ */
+function shouldSkipMovementMesh(name) {
+  if (!name) return false;
+  if (
+    name.includes('_Curb_') ||
+    name.endsWith('DeckTopFloor') ||
+    name.endsWith('Plinth_InnerFloor') ||
+    name.endsWith('_TopTrim') ||
+    name.endsWith('_CapA') ||
+    name.endsWith('_CapB') ||
+    name.includes('BalustradeCap_') ||
+    name.startsWith('Divider_North_Cap') ||
+    name.startsWith('Divider_South_Cap') ||
+    name.startsWith('Divider_North_PillarCap') ||
+    name.startsWith('Divider_South_PillarCap') ||
+    name.startsWith('Divider_North_Urn') ||
+    name.startsWith('Divider_South_Urn') ||
+    name.includes('_ColCap_') ||
+    name.includes('_Fascia_') ||
+    name.includes('GatePull') ||
+    name.includes('GateBar') ||
+    name.includes('GateStrip') ||
+    name.includes('GateThreshold') ||
+    name.includes('_Stud_') ||
+    name.includes('_ArchTrim_') ||
+    name.includes('_Bowl_') ||
+    name.includes('_Spice_') ||
+    name.includes('_Bolt_') ||
+    name.includes('_JarLid_') ||
+    name.includes('_Kettle') ||
+    name.includes('_BenchLeg_') ||
+    name.includes('_MatkaNeck_') ||
+    name.startsWith('Thela_Handle') ||
+    name.startsWith('Thela_Hub_') ||
+    name.startsWith('Thela_Fruit_') ||
+    name.startsWith('Thela_SideRail_') ||
+    name.startsWith('Thela_TireRim_') ||
+    name.startsWith('Thela_UmbrellaTrim') ||
+    name.startsWith('Auto_FrontBumperStay') ||
+    name.startsWith('Auto_RearBumperStay') ||
+    name.startsWith('Auto_SideGuard') ||
+    name.startsWith('Auto_RoofGutter') ||
+    name.startsWith('Auto_RearLouver') ||
+    name.startsWith('Auto_FrontPlate') ||
+    name.startsWith('Auto_RearPlate') ||
+    name.startsWith('Auto_FareMeter') ||
+    name.startsWith('Auto_HandleGrip') ||
+    name.startsWith('Auto_HandlebarTube') ||
+    name.startsWith('Auto_ForkStrut') ||
+    name.startsWith('Auto_DoorSill') ||
+    name.startsWith('Auto_DashShelf') ||
+    name.startsWith('Auto_SteerColumn') ||
+    name.startsWith('Auto_PassArmrest') ||
+    name.startsWith('Auto_Headlight') ||
+    name.startsWith('Auto_Signal') ||
+    name.startsWith('Auto_Badge') ||
+    name.startsWith('Auto_Emblem') ||
+    name.startsWith('Auto_Mudguard') ||
+    name.startsWith('Auto_Exhaust') ||
+    name.startsWith('Auto_SpareTire')
   ) {
     return true;
   }
@@ -123,9 +195,11 @@ export class ArenaWorld {
     this._triMaxY = null;
     this._triMinZ = null;
     this._triMaxZ = null;
+    this._triMoveSolid = null;
     this._triStamp = null;
     this._stampId = 0;
     this._candBuf = [];
+    this._wallCandBuf = [];
 
     // Zero-allocation scratch buffers
     this._closest = new THREE.Vector3();
@@ -134,8 +208,10 @@ export class ArenaWorld {
     this._yOffsets = [0, 0, 0];
     this._hsl = { h: 0, s: 0, l: 0 };
     this._camOrigin = new THREE.Vector3();
+    this._camOffDir = new THREE.Vector3();
+    this._camTestPos = new THREE.Vector3();
     this._camHit = { distance: 0, point: new THREE.Vector3(), normal: new THREE.Vector3() };
-    this._camDistRes = { centerDist: 2.15, whiskerDist: 2.15 };
+    this._camDistRes = { centerDist: 2.15, whiskerDist: 2.15, hardDist: 2.15, smoothDist: 2.15 };
     this._moveRes = { grounded: false };
     this._elapsed = 0;
   }
@@ -147,7 +223,7 @@ export class ArenaWorld {
       if (!res.ok) throw new Error(`Failed to fetch arena GLB (${res.status})`);
       _cachedArenaGlbBuffer = await res.arrayBuffer();
     }
-    const gltf = await loader.parseAsync(_cachedArenaGlbBuffer.slice(0), './models/');
+    const gltf = await loader.parseAsync(_cachedArenaGlbBuffer, './models/');
     if (this.disposed) return;
 
     this._setupSkyAndLighting();
@@ -271,6 +347,10 @@ export class ArenaWorld {
     this.sunLight = new THREE.DirectionalLight(0xffe3a3, 3.15);
     this.sunLight.position.set(-16.0, 23.0, 15.0);
     this.sunLight.target.position.set(1.5, 0.0, -1.5);
+    this.sunLight.matrixAutoUpdate = false;
+    this.sunLight.updateMatrix();
+    this.sunLight.target.matrixAutoUpdate = false;
+    this.sunLight.target.updateMatrix();
     const useShadows = this.quality !== 'low';
     this.sunLight.castShadow = useShadows;
     if (useShadows) {
@@ -385,6 +465,7 @@ export class ArenaWorld {
       this._triMaxY = c.triMaxY;
       this._triMinZ = c.triMinZ;
       this._triMaxZ = c.triMaxZ;
+      this._triMoveSolid = c.triMoveSolid;
       this._triStamp = new Int32Array(this.triCount);
     } else {
       this._collectTrianglesFromScene(rawScene);
@@ -418,6 +499,7 @@ export class ArenaWorld {
         triMaxY: this._triMaxY,
         triMinZ: this._triMinZ,
         triMaxZ: this._triMaxZ,
+        triMoveSolid: this._triMoveSolid,
       };
     }
 
@@ -598,6 +680,10 @@ export class ArenaWorld {
     });
     this.drawCallsCount = meshCount;
     this.root = optimizedRoot;
+    this.root.matrixAutoUpdate = false;
+    this.root.updateMatrix();
+    this._pickupGroup.matrixAutoUpdate = false;
+    this._pickupGroup.updateMatrix();
     this.scene.add(this.root);
   }
 
@@ -635,10 +721,12 @@ export class ArenaWorld {
     const maxYs = [];
     const minZs = [];
     const maxZs = [];
+    const moveSolid = [];
 
     rawScene.traverse((obj) => {
       if (!obj.isMesh || !obj.geometry) return;
       if (shouldSkipCollisionMesh(obj.name)) return;
+      const isMoveSolid = shouldSkipMovementMesh(obj.name) ? 0 : 1;
 
       const geo = obj.geometry;
       const pos = geo.attributes.position;
@@ -683,6 +771,7 @@ export class ArenaWorld {
         maxYs.push(maxY);
         minZs.push(minZ);
         maxZs.push(maxZ);
+        moveSolid.push(isMoveSolid);
 
         const gx0 = Math.max(0, Math.min(this.gridDim - 1, Math.floor((minX - this.gridMin) / this.cellSize)));
         const gx1 = Math.max(0, Math.min(this.gridDim - 1, Math.floor((maxX - this.gridMin) / this.cellSize)));
@@ -723,6 +812,7 @@ export class ArenaWorld {
     this._triMaxY = new Float32Array(maxYs);
     this._triMinZ = new Float32Array(minZs);
     this._triMaxZ = new Float32Array(maxZs);
+    this._triMoveSolid = new Uint8Array(moveSolid);
     for (let c = 0; c < this.grid.length; c += 1) {
       this.grid[c] = new Uint32Array(this.grid[c]);
     }
@@ -805,8 +895,12 @@ export class ArenaWorld {
 
     this._healthIconInst = new THREE.InstancedMesh(healthIconGeo, healthIconMat, Math.max(1, healthCount));
     this._healthIconInst.frustumCulled = false;
+    this._healthIconInst.matrixAutoUpdate = false;
+    this._healthIconInst.updateMatrix();
     this._supplyIconInst = new THREE.InstancedMesh(supplyIconGeo, supplyIconMat, Math.max(1, supplyCount));
     this._supplyIconInst.frustumCulled = false;
+    this._supplyIconInst.matrixAutoUpdate = false;
+    this._supplyIconInst.updateMatrix();
     this._pickupGroup.add(this._healthIconInst, this._supplyIconInst);
 
     this._pickupGeos.push(mergedBasesGeo, healthIconGeo, supplyIconGeo);
@@ -825,6 +919,7 @@ export class ArenaWorld {
         position: new THREE.Vector3(def.x, def.y, def.z),
         respawnSec: def.respawnSec,
         active: true,
+        wasActive: true,
         respawnTimer: 0,
         instMesh,
         instIndex,
@@ -876,15 +971,17 @@ export class ArenaWorld {
         dummy.scale.setScalar(1);
         dummy.updateMatrix();
         pk.instMesh.setMatrixAt(pk.instIndex, dummy.matrix);
+        pk.wasActive = true;
         pk.dirty = false;
         if (pk.kind === 'health') healthDirty = true;
         else supplyDirty = true;
-      } else if (pk.dirty) {
+      } else if (pk.dirty || pk.wasActive) {
         dummy.position.set(pk.position.x, -100, pk.position.z);
         dummy.rotation.set(0, 0, 0);
         dummy.scale.setScalar(0);
         dummy.updateMatrix();
         pk.instMesh.setMatrixAt(pk.instIndex, dummy.matrix);
+        pk.wasActive = false;
         pk.dirty = false;
         if (pk.kind === 'health') healthDirty = true;
         else supplyDirty = true;
@@ -927,22 +1024,94 @@ export class ArenaWorld {
     return this._candBuf;
   }
 
+  _sampleFloorTriY(px, pz, ti) {
+    const ax = this._triAx[ti];
+    const az = this._triAz[ti];
+    const bx = this._triBx[ti];
+    const bz = this._triBz[ti];
+    const cx = this._triCx[ti];
+    const cz = this._triCz[ti];
+
+    const abx = bx - ax, abz = bz - az;
+    const acx = cx - ax, acz = cz - az;
+    const apx = px - ax, apz = pz - az;
+    const d1 = abx * apx + abz * apz;
+    const d2 = acx * apx + acz * apz;
+
+    let sx, sz;
+    if (d1 <= 0 && d2 <= 0) {
+      sx = ax; sz = az;
+    } else {
+      const bpx = px - bx, bpz = pz - bz;
+      const d3 = abx * bpx + abz * bpz;
+      const d4 = acx * bpx + acz * bpz;
+      if (d3 >= 0 && d4 <= d3) {
+        sx = bx; sz = bz;
+      } else {
+        const vc = d1 * d4 - d3 * d2;
+        if (vc <= 0 && d1 >= 0 && d3 <= 0) {
+          const v = d1 / (d1 - d3);
+          sx = ax + abx * v; sz = az + abz * v;
+        } else {
+          const cpx = px - cx, cpz = pz - cz;
+          const d5 = abx * cpx + abz * cpz;
+          const d6 = acx * cpx + acz * cpz;
+          if (d6 >= 0 && d5 <= d6) {
+            sx = cx; sz = cz;
+          } else {
+            const vb = d5 * d2 - d1 * d6;
+            if (vb <= 0 && d2 >= 0 && d6 <= 0) {
+              const w = d2 / (d2 - d6);
+              sx = ax + acx * w; sz = az + acz * w;
+            } else {
+              const va = d3 * d6 - d5 * d4;
+              if (va <= 0 && d4 - d3 >= 0 && d5 - d6 >= 0) {
+                const w = (d4 - d3) / (d4 - d3 + (d5 - d6));
+                sx = bx + (cx - bx) * w; sz = bz + (cz - bz) * w;
+              } else {
+                const denom = 1 / (va + vb + vc);
+                const v = vb * denom;
+                const w = vc * denom;
+                sx = ax + abx * v + acx * w;
+                sz = az + abz * v + acz * w;
+              }
+            }
+          }
+        }
+      }
+    }
+
+    const dx = sx - px;
+    const dz = sz - pz;
+    const hDistSq = dx * dx + dz * dz;
+    const ay = this._triAy[ti];
+    const nx = this._triNx[ti];
+    const ny = this._triNy[ti];
+    const nz = this._triNz[ti];
+    const rawY = ay - ((sx - ax) * nx + (sz - az) * nz) / ny;
+    const minY = this._triMinY[ti];
+    const maxY = this._triMaxY[ti];
+    this._floorSampleHDistSq = hDistSq;
+    return rawY < minY ? minY : rawY > maxY ? maxY : rawY;
+  }
+
   /**
-   * Moves character capsule using 3D GLB triangle-mesh collision, sphere-chord wall sliding,
+   * Moves character capsule using filtered GLB triangle-mesh collision, smooth net-normal wall sliding,
    * ramp climbing/descent, step-up clamping, and ceiling checks.
    */
   moveCharacter(pos, vel, radius = ARENA_PLAYER_RADIUS, height = 1.76, dt = 0.016, wasGrounded = false) {
-    const stepHeight = 0.26;
+    const stepHeight = 0.30;
     const prevY = pos.y;
 
     const horizDist = Math.hypot(vel.x * dt, vel.z * dt);
-    const substeps = Math.max(1, Math.min(6, Math.ceil(horizDist / 0.15)));
+    const moveDist = Math.max(horizDist, Math.abs(vel.y * dt) * 0.75);
+    const substeps = Math.max(1, Math.min(6, Math.ceil(moveDist / 0.14)));
     const subDt = dt / substeps;
 
     let grounded = false;
     let subGrounded = wasGrounded;
 
-    const lowY = Math.min(stepHeight + radius, Math.max(radius, height - radius));
+    const lowY = Math.min(stepHeight + radius * 0.85, Math.max(radius, height - radius));
     const headY = Math.max(lowY, height - radius);
     const midY = (lowY + headY) * 0.5;
     const yOffsets = this._yOffsets;
@@ -967,6 +1136,7 @@ export class ArenaWorld {
     const triMaxY = this._triMaxY;
     const triMinZ = this._triMinZ;
     const triMaxZ = this._triMaxZ;
+    const triMoveSolid = this._triMoveSolid;
     const rSq = radius * radius;
     const minBoundX = ARENA_BOUNDS.minX + radius;
     const maxBoundX = ARENA_BOUNDS.maxX - radius;
@@ -984,21 +1154,40 @@ export class ArenaWorld {
       else if (pos.z > maxBoundZ) pos.z = maxBoundZ;
 
       const candidates = this._collectCandidates(
-        pos.x - radius - 0.12,
-        pos.x + radius + 0.12,
-        pos.z - radius - 0.12,
-        pos.z + radius + 0.12
+        pos.x - radius - 0.14,
+        pos.x + radius + 0.14,
+        pos.z - radius - 0.14,
+        pos.z + radius + 0.14
       );
 
-      // 1. Wall & obstacle sliding pass (sphere-chord horizontal push against non-walkable tris)
+      // 1. Wall & obstacle sliding pass (pre-filter wall candidates on iter 0 + clean net-normal slide)
       if (triAx) {
-        for (let iter = 0; iter < 2; iter += 1) {
-          for (let ci = 0; ci < candidates.length; ci += 1) {
-            const ti = candidates[ci];
-            if (Math.abs(triNy[ti]) > 0.62) continue;
+        const preWallX = pos.x;
+        const preWallZ = pos.z;
+        const wallCands = this._wallCandBuf;
+        wallCands.length = 0;
+        const boxMinX = pos.x - radius;
+        const boxMaxX = pos.x + radius;
+        const boxMinZ = pos.z - radius;
+        const boxMaxZ = pos.z + radius;
+        const boxMinY = pos.y - 0.05;
+        const boxMaxY = pos.y + height + 0.05;
+        for (let ci = 0; ci < candidates.length; ci += 1) {
+          const ti = candidates[ci];
+          if (triMoveSolid && !triMoveSolid[ti]) continue;
+          if (Math.abs(triNy[ti]) > 0.60) continue;
+          if (triMaxX[ti] < boxMinX || triMinX[ti] > boxMaxX) continue;
+          if (triMaxZ[ti] < boxMinZ || triMinZ[ti] > boxMaxZ) continue;
+          if (triMaxY[ti] < boxMinY || triMinY[ti] > boxMaxY) continue;
+          wallCands.push(ti);
+        }
+
+        for (let iter = 0; iter < 3 && wallCands.length > 0; iter += 1) {
+          let maxPush = 0;
+          for (let ci = 0; ci < wallCands.length; ci += 1) {
+            const ti = wallCands[ci];
             if (triMaxX[ti] + radius < pos.x || triMinX[ti] - radius > pos.x) continue;
             if (triMaxZ[ti] + radius < pos.z || triMinZ[ti] - radius > pos.z) continue;
-            if (triMaxY[ti] < pos.y - 0.05 || triMinY[ti] > pos.y + height + 0.05) continue;
 
             for (let oi = 0; oi < 3; oi += 1) {
               const cy = pos.y + yOffsets[oi];
@@ -1018,18 +1207,28 @@ export class ArenaWorld {
               const vertRem = rSq - ddy * ddy;
               if (vertRem > 0 && horizD2 < vertRem && horizD2 > 1e-10) {
                 const horizD = Math.sqrt(horizD2);
-                const push = Math.sqrt(vertRem) - horizD;
+                const push = Math.min(radius, Math.sqrt(vertRem) - horizD);
                 const hnx = ddx / horizD;
                 const hnz = ddz / horizD;
                 pos.x += hnx * push;
                 pos.z += hnz * push;
-                const vn = vel.x * hnx + vel.z * hnz;
-                if (vn < 0) {
-                  vel.x -= vn * hnx;
-                  vel.z -= vn * hnz;
-                }
+                if (push > maxPush) maxPush = push;
               }
             }
+          }
+          if (maxPush < 1e-4) break;
+        }
+        const netDx = pos.x - preWallX;
+        const netDz = pos.z - preWallZ;
+        const netLenSq = netDx * netDx + netDz * netDz;
+        if (netLenSq > 1e-8) {
+          const invNet = 1 / Math.sqrt(netLenSq);
+          const wnx = netDx * invNet;
+          const wnz = netDz * invNet;
+          const vn = vel.x * wnx + vel.z * wnz;
+          if (vn < 0) {
+            vel.x -= vn * wnx;
+            vel.z -= vn * wnz;
           }
         }
       }
@@ -1042,28 +1241,27 @@ export class ArenaWorld {
       // 2. Walkable floor, ramp step-up/down & ceiling pass
       let bestFloorY = 0.0;
       let ceilY = Infinity;
+      const footRadiusSq = (radius * 0.82) * (radius * 0.82);
+      const ceilRadiusSq = (radius * 0.78) * (radius * 0.78);
+      const headMidY = pos.y + height * 0.5;
+      const headTopY = pos.y + height + 0.05;
 
       if (triAx) {
         for (let ci = 0; ci < candidates.length; ci += 1) {
           const ti = candidates[ci];
+          if (triMoveSolid && !triMoveSolid[ti]) continue;
           if (triMaxX[ti] < pos.x - radius || triMinX[ti] > pos.x + radius) continue;
           if (triMaxZ[ti] < pos.z - radius || triMinZ[ti] > pos.z + radius) continue;
 
           const ny = triNy[ti];
-          if (ny > 0.62) {
-            if (triMinY[ti] > pos.y + stepHeight + 0.08) continue;
-            this._closestPointOnTriCoords(
-              pos.x, pos.y + stepHeight, pos.z,
-              triAx[ti], triAy[ti], triAz[ti],
-              triBx[ti], triBy[ti], triBz[ti],
-              triCx[ti], triCy[ti], triCz[ti],
-              closest
-            );
-            const hDist = Math.hypot(closest.x - pos.x, closest.z - pos.z);
-            if (hDist <= radius * 0.80 && closest.y <= pos.y + stepHeight + 0.04) {
-              if (closest.y > bestFloorY) bestFloorY = closest.y;
+          if (ny > 0.60) {
+            if (triMaxY[ti] <= bestFloorY || triMinY[ti] > pos.y + stepHeight + 0.08) continue;
+            const floorY = this._sampleFloorTriY(pos.x, pos.z, ti);
+            if (this._floorSampleHDistSq <= footRadiusSq && floorY <= pos.y + stepHeight + 0.04) {
+              if (floorY > bestFloorY) bestFloorY = floorY;
             }
-          } else if (ny < -0.62) {
+          } else if (ny < -0.60) {
+            if (triMaxY[ti] < headMidY || triMinY[ti] > headTopY) continue;
             this._closestPointOnTriCoords(
               pos.x, pos.y + height - radius, pos.z,
               triAx[ti], triAy[ti], triAz[ti],
@@ -1071,28 +1269,24 @@ export class ArenaWorld {
               triCx[ti], triCy[ti], triCz[ti],
               closest
             );
-            const hDist = Math.hypot(closest.x - pos.x, closest.z - pos.z);
-            if (hDist <= radius * 0.78 && closest.y >= pos.y + height * 0.5 && closest.y < pos.y + height + 0.05) {
+            const dx = closest.x - pos.x;
+            const dz = closest.z - pos.z;
+            if (dx * dx + dz * dz <= ceilRadiusSq && closest.y >= headMidY && closest.y < headTopY) {
               if (closest.y < ceilY) ceilY = closest.y;
             }
           }
         }
       }
 
-      const snapTolerance = subGrounded && vel.y <= 0.5 ? 0.26 : 0.06;
-      if (pos.y <= bestFloorY + snapTolerance && vel.y <= 1.2) {
-        if (bestFloorY > pos.y) {
-          pos.y = THREE.MathUtils.lerp(pos.y, bestFloorY, 0.72);
-          if (bestFloorY - pos.y < 0.025) pos.y = bestFloorY;
-        } else {
-          pos.y = bestFloorY;
-        }
+      const snapTolerance = subGrounded && vel.y <= 0.05 ? 0.30 : 0.06;
+      if (pos.y <= bestFloorY + snapTolerance && vel.y <= 0.05) {
+        pos.y = bestFloorY;
         if (vel.y < 0) vel.y = 0;
-        grounded = true;
         subGrounded = true;
       } else {
         subGrounded = false;
       }
+      grounded = subGrounded;
 
       if (ceilY < pos.y + height) {
         pos.y = Math.max(bestFloorY, Math.min(pos.y, ceilY - height));
@@ -1111,40 +1305,114 @@ export class ArenaWorld {
   }
 
   /**
-   * Computes center and whisker boom clearances behind pivot using a 5-whisker DDA raycast bundle
-   * with zero allocations, separating hard wall ceiling from smooth whisker avoidance.
+   * Resolves 3P camera boom clearance via an anti-thin-wall 9-ray frustum bundle plus
+   * inward-only sphere clearance verification (zero allocations, zero sideways snap).
    */
-  resolveCameraPosition(pivot, backDir, camRight, camUp, desiredDist, camRadius = 0.22, outResult = null) {
+  resolveCameraPosition(pivot, backDir, camRight, camUp, desiredDist, halfW = 0.20, halfH = 0.15, outResult = null) {
     const out = outResult || this._camDistRes;
-    const probeDist = desiredDist + camRadius;
+    const probeDist = desiredDist + 0.28;
     const hit = this._camHit;
     const orig = this._camOrigin;
+    const offDir = this._camOffDir;
 
-    let centerDist = desiredDist;
-    let whiskerDist = desiredDist;
+    let hardDist = desiredDist;
+    let smoothDist = desiredDist;
+    const diagLen = Math.hypot(halfW, halfH);
 
-    const rw = camRadius * 0.55;
-    const ru = camRadius * 0.45;
+    for (let i = 0; i < 9; i += 1) {
+      let ox = 0;
+      let oy = 0;
+      let offLen = 0;
+      if (i === 1) { ox = halfW; offLen = halfW; }
+      else if (i === 2) { ox = -halfW; offLen = halfW; }
+      else if (i === 3) { oy = halfH; offLen = halfH; }
+      else if (i === 4) { oy = -halfH; offLen = halfH; }
+      else if (i === 5) { ox = halfW; oy = halfH; offLen = diagLen; }
+      else if (i === 6) { ox = -halfW; oy = halfH; offLen = diagLen; }
+      else if (i === 7) { ox = halfW; oy = -halfH; offLen = diagLen; }
+      else if (i === 8) { ox = -halfW; oy = -halfH; offLen = diagLen; }
 
-    for (let i = 0; i < 5; i += 1) {
       orig.copy(pivot);
-      if (i === 1) orig.addScaledVector(camRight, rw);
-      else if (i === 2) orig.addScaledVector(camRight, -rw);
-      else if (i === 3) orig.addScaledVector(camUp, ru);
-      else if (i === 4) orig.addScaledVector(camUp, -ru * 0.75);
+      if (i !== 0 && offLen > 1e-5) {
+        offDir.set(0, 0, 0).addScaledVector(camRight, ox).addScaledVector(camUp, oy).multiplyScalar(1 / offLen);
+        const latHit = this.raycast(pivot, offDir, offLen + 0.06, hit);
+        const safeLen = latHit ? Math.max(0, latHit.distance - 0.06) : offLen;
+        orig.addScaledVector(offDir, safeLen);
+      }
 
-      const res = this.raycast(orig, backDir, probeDist, hit);
+      const maxRayDist = i === 0 ? probeDist : Math.min(probeDist, Math.max(hardDist + 0.22, smoothDist + 0.26));
+      const res = this.raycast(orig, backDir, maxRayDist, hit);
       if (res) {
-        if (i === 0) {
-          centerDist = Math.min(centerDist, Math.max(0.24, res.distance - camRadius * 0.85));
-        }
-        const safe = Math.max(0.24, res.distance - camRadius);
-        if (safe < whiskerDist) whiskerDist = safe;
+        const hardPad = i === 0 ? 0.22 : 0.18;
+        const hSafe = Math.max(0.08, res.distance - hardPad);
+        const sSafe = Math.max(0.10, res.distance - 0.26);
+        if (hSafe < hardDist) hardDist = hSafe;
+        if (sSafe < smoothDist) smoothDist = sSafe;
       }
     }
 
-    out.centerDist = centerDist;
-    out.whiskerDist = whiskerDist;
+    // Inward-only sphere clearance check at candidate boom end to block corner/underside pokes
+    if (this._triAx) {
+      const testPos = this._camTestPos;
+      const closest = this._closest;
+      const sphereR = 0.18;
+      const rSq = sphereR * sphereR;
+      const triAx = this._triAx;
+      const triAy = this._triAy;
+      const triAz = this._triAz;
+      const triBx = this._triBx;
+      const triBy = this._triBy;
+      const triBz = this._triBz;
+      const triCx = this._triCx;
+      const triCy = this._triCy;
+      const triCz = this._triCz;
+      const triMinX = this._triMinX;
+      const triMaxX = this._triMaxX;
+      const triMinY = this._triMinY;
+      const triMaxY = this._triMaxY;
+      const triMinZ = this._triMinZ;
+      const triMaxZ = this._triMaxZ;
+
+      for (let pass = 0; pass < 2; pass += 1) {
+        testPos.copy(pivot).addScaledVector(backDir, hardDist);
+        const candidates = this._collectCandidates(
+          testPos.x - sphereR,
+          testPos.x + sphereR,
+          testPos.z - sphereR,
+          testPos.z + sphereR
+        );
+        let minDistSq = rSq;
+        for (let ci = 0; ci < candidates.length; ci += 1) {
+          const ti = candidates[ci];
+          if (triMaxX[ti] + sphereR < testPos.x || triMinX[ti] - sphereR > testPos.x) continue;
+          if (triMaxZ[ti] + sphereR < testPos.z || triMinZ[ti] - sphereR > testPos.z) continue;
+          if (triMaxY[ti] + sphereR < testPos.y || triMinY[ti] - sphereR > testPos.y) continue;
+          this._closestPointOnTriCoords(
+            testPos.x, testPos.y, testPos.z,
+            triAx[ti], triAy[ti], triAz[ti],
+            triBx[ti], triBy[ti], triBz[ti],
+            triCx[ti], triCy[ti], triCz[ti],
+            closest
+          );
+          const dx = testPos.x - closest.x;
+          const dy = testPos.y - closest.y;
+          const dz = testPos.z - closest.z;
+          const d2 = dx * dx + dy * dy + dz * dz;
+          if (d2 < minDistSq) minDistSq = d2;
+        }
+        if (minDistSq >= rSq - 1e-6) break;
+        const pen = sphereR - Math.sqrt(minDistSq) + 0.02;
+        const nextDist = Math.max(0.08, hardDist - pen);
+        if (nextDist >= hardDist - 1e-4) break;
+        hardDist = nextDist;
+        if (hardDist < smoothDist) smoothDist = hardDist;
+      }
+    }
+
+    out.hardDist = hardDist;
+    out.smoothDist = smoothDist;
+    out.centerDist = hardDist;
+    out.whiskerDist = smoothDist;
     return out;
   }
 
@@ -1507,11 +1775,19 @@ export class ArenaWorld {
       this.skyDome = null;
     }
     if (this.root) {
+      const disposeMatTex = (m) => {
+        if (!m) return;
+        m.map?.dispose?.();
+        m.emissiveMap?.dispose?.();
+        m.normalMap?.dispose?.();
+        m.roughnessMap?.dispose?.();
+        m.dispose?.();
+      };
       this.root.traverse((obj) => {
         if (obj.isMesh) {
           obj.geometry?.dispose?.();
-          if (Array.isArray(obj.material)) obj.material.forEach((m) => m?.dispose?.());
-          else obj.material?.dispose?.();
+          if (Array.isArray(obj.material)) obj.material.forEach(disposeMatTex);
+          else disposeMatTex(obj.material);
         }
       });
       this.scene.remove(this.root);
@@ -1558,7 +1834,10 @@ export class ArenaWorld {
     this._triMaxY = null;
     this._triMinZ = null;
     this._triMaxZ = null;
+    this._triMoveSolid = null;
     this._triStamp = null;
+    this._candBuf = [];
+    this._wallCandBuf = [];
     this.grid = [];
   }
 }

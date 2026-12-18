@@ -68,6 +68,8 @@ export class ArenaWeaponSystem {
     this.sparkMat = new THREE.MeshBasicMaterial({ color: 0xffd166 });
     this.sparkInstMesh = new THREE.InstancedMesh(this.sparkGeo, this.sparkMat, 96);
     this.sparkInstMesh.frustumCulled = false;
+    this.sparkInstMesh.matrixAutoUpdate = false;
+    this.sparkInstMesh.updateMatrix();
     this.sparkInstMesh.count = 0;
     this.scene.add(this.sparkInstMesh);
 
@@ -79,10 +81,20 @@ export class ArenaWeaponSystem {
     this.brassMat = new THREE.MeshBasicMaterial({ color: 0xe6b83c });
     this.brassShellInst = new THREE.InstancedMesh(this.shellGeo, this.brassMat, 36);
     this.brassShellInst.frustumCulled = false;
+    this.brassShellInst.matrixAutoUpdate = false;
+    this.brassShellInst.updateMatrix();
     this.brassShellInst.count = 0;
     this.scene.add(this.brassShellInst);
 
     this.tracers = [];
+    this._shellCursor = 0;
+    this._tracerCursor = 0;
+    this._sparkCursor = 0;
+    this._vmList = [];
+    this._lastVmId = null;
+    this._lastVmVisible = null;
+    this._flashGeo = null;
+    this._flashMat = null;
     this._tracerPositions = new Float32Array(MAX_TRACERS * 6);
     this._tracerColors = new Float32Array(MAX_TRACERS * 6);
     const tracerGeo = new THREE.BufferGeometry();
@@ -99,6 +111,8 @@ export class ArenaWeaponSystem {
     });
     this.tracerLines = new THREE.LineSegments(tracerGeo, this.tracerMat);
     this.tracerLines.frustumCulled = false;
+    this.tracerLines.matrixAutoUpdate = false;
+    this.tracerLines.updateMatrix();
     this.scene.add(this.tracerLines);
     this._hadTracers = false;
 
@@ -248,7 +262,7 @@ export class ArenaWeaponSystem {
         buf = await res.arrayBuffer();
         _cachedWeaponGlbBuffers.set(id, buf);
       }
-      return loader.parseAsync(buf.slice(0), './models/weapons/');
+      return loader.parseAsync(buf, './models/weapons/');
     };
 
     const [knife, rifle, grenade] = await Promise.all([
@@ -263,6 +277,7 @@ export class ArenaWeaponSystem {
       grenade: grenade.scene,
     };
 
+    this._vmList = [];
     for (const [id, rawTpl] of Object.entries(rawTemplates)) {
       const merged = this._mergeWeaponTemplate(id, rawTpl);
       this.templates[id] = merged;
@@ -271,11 +286,13 @@ export class ArenaWeaponSystem {
       vm.visible = false;
       this.vmRoot.add(vm);
       this.vmWeapons[id] = vm;
+      this._vmList.push({ id, vm });
       const muzzle = vm.getObjectByName('MuzzlePoint') || null;
       this.vmMuzzleObj[id] = muzzle;
       this.vmMuzzlePos[id] = muzzle ? muzzle.position.clone() : null;
     }
 
+    const flashGeo = new THREE.PlaneGeometry(0.18, 0.18);
     const flashMat = new THREE.MeshBasicMaterial({
       color: 0xffd269,
       transparent: true,
@@ -283,9 +300,11 @@ export class ArenaWeaponSystem {
       depthWrite: false,
       side: THREE.DoubleSide,
     });
+    this._flashGeo = flashGeo;
+    this._flashMat = flashMat;
     const flashGroup = new THREE.Group();
-    const p1 = new THREE.Mesh(new THREE.PlaneGeometry(0.18, 0.18), flashMat);
-    const p2 = new THREE.Mesh(new THREE.PlaneGeometry(0.18, 0.18), flashMat);
+    const p1 = new THREE.Mesh(flashGeo, flashMat);
+    const p2 = new THREE.Mesh(flashGeo, flashMat);
     p2.rotation.z = Math.PI / 4;
     flashGroup.add(p1, p2);
     flashGroup.visible = false;
@@ -361,10 +380,16 @@ export class ArenaWeaponSystem {
   }
 
   setActiveViewmodel(weaponId, visible = true) {
-    for (const [id, vm] of Object.entries(this.vmWeapons)) {
-      vm.visible = visible && id === weaponId;
+    const vis = Boolean(visible);
+    if (this._lastVmId === weaponId && this._lastVmVisible === vis) return;
+    this._lastVmId = weaponId;
+    this._lastVmVisible = vis;
+    const list = this._vmList;
+    for (let i = 0; i < list.length; i += 1) {
+      const item = list[i];
+      item.vm.visible = vis && item.id === weaponId;
     }
-    if (!visible) {
+    if (!vis) {
       this.flashTimer = 0;
       if (this.muzzleFlashMesh) this.muzzleFlashMesh.visible = false;
       if (this.muzzleLight) this.muzzleLight.intensity = 0;
@@ -427,7 +452,6 @@ export class ArenaWeaponSystem {
   }
 
   _spawnShellCasing(gunObj, basisQuat, isThirdPerson = false) {
-    if (this.shells.length >= 36) this.shells.shift();
     const scale = isThirdPerson ? 1.2 : 1.0;
     this._tmpLocalPort.set(
       isThirdPerson ? 0.03 : 0.04,
@@ -441,23 +465,39 @@ export class ArenaWeaponSystem {
     const rSpeed = 1.8 + Math.random() * 0.9;
     const uSpeed = 1.5 + Math.random() * 0.7;
 
-    this.shells.push({
-      x: this._tmpLocalPort.x,
-      y: this._tmpLocalPort.y,
-      z: this._tmpLocalPort.z,
-      rx: Math.random() * 3,
-      ry: Math.random() * 3,
-      rz: Math.random() * 3,
-      scale,
-      vx: this._tmpRight.x * rSpeed + this._tmpUp.x * uSpeed,
-      vy: this._tmpRight.y * rSpeed + this._tmpUp.y * uSpeed,
-      vz: this._tmpRight.z * rSpeed + this._tmpUp.z * uSpeed,
-      ax: 14,
-      ay: 18,
-      az: 12,
-      age: 0,
-      ttl: 1.6,
-    });
+    if (this.shells.length < 36) {
+      this.shells.push({
+        x: this._tmpLocalPort.x,
+        y: this._tmpLocalPort.y,
+        z: this._tmpLocalPort.z,
+        rx: Math.random() * 3,
+        ry: Math.random() * 3,
+        rz: Math.random() * 3,
+        scale,
+        vx: this._tmpRight.x * rSpeed + this._tmpUp.x * uSpeed,
+        vy: this._tmpRight.y * rSpeed + this._tmpUp.y * uSpeed,
+        vz: this._tmpRight.z * rSpeed + this._tmpUp.z * uSpeed,
+        ax: 14,
+        ay: 18,
+        az: 12,
+        age: 0,
+        ttl: 1.6,
+      });
+    } else {
+      const sh = this.shells[this._shellCursor % this.shells.length];
+      this._shellCursor += 1;
+      sh.x = this._tmpLocalPort.x;
+      sh.y = this._tmpLocalPort.y;
+      sh.z = this._tmpLocalPort.z;
+      sh.rx = Math.random() * 3;
+      sh.ry = Math.random() * 3;
+      sh.rz = Math.random() * 3;
+      sh.scale = scale;
+      sh.vx = this._tmpRight.x * rSpeed + this._tmpUp.x * uSpeed;
+      sh.vy = this._tmpRight.y * rSpeed + this._tmpUp.y * uSpeed;
+      sh.vz = this._tmpRight.z * rSpeed + this._tmpUp.z * uSpeed;
+      sh.age = 0;
+    }
   }
 
   triggerSwitch() {
@@ -606,39 +646,47 @@ export class ArenaWeaponSystem {
   }
 
   spawnTracer(start, end, color = 0xffd54f) {
-    if (this.tracers.length >= MAX_TRACERS) {
-      this.tracers.shift();
-    }
     _tracerColor.setHex(color);
-    this.tracers.push({
-      sx: start.x,
-      sy: start.y,
-      sz: start.z,
-      ex: end.x,
-      ey: end.y,
-      ez: end.z,
-      r: _tracerColor.r,
-      g: _tracerColor.g,
-      b: _tracerColor.b,
-      age: 0,
-      ttl: 0.085,
-    });
+    if (this.tracers.length < MAX_TRACERS) {
+      this.tracers.push({
+        sx: start.x,
+        sy: start.y,
+        sz: start.z,
+        ex: end.x,
+        ey: end.y,
+        ez: end.z,
+        r: _tracerColor.r,
+        g: _tracerColor.g,
+        b: _tracerColor.b,
+        age: 0,
+        ttl: 0.085,
+      });
+    } else {
+      const t = this.tracers[this._tracerCursor % this.tracers.length];
+      this._tracerCursor += 1;
+      t.sx = start.x; t.sy = start.y; t.sz = start.z;
+      t.ex = end.x; t.ey = end.y; t.ez = end.z;
+      t.r = _tracerColor.r; t.g = _tracerColor.g; t.b = _tracerColor.b;
+      t.age = 0;
+    }
   }
 
   spawnImpactSparks(pos, normal, count = 6) {
     for (let i = 0; i < count; i += 1) {
-      if (this.sparks.length >= 96) this.sparks.shift();
       const speed = 2.2 + Math.random() * 3.5;
-      this.sparks.push({
-        x: pos.x,
-        y: pos.y,
-        z: pos.z,
-        vx: normal.x * speed + (Math.random() - 0.5) * 4,
-        vy: normal.y * speed + Math.random() * 3.2,
-        vz: normal.z * speed + (Math.random() - 0.5) * 4,
-        age: 0,
-        ttl: 0.25 + Math.random() * 0.18,
-      });
+      const vx = normal.x * speed + (Math.random() - 0.5) * 4;
+      const vy = normal.y * speed + Math.random() * 3.2;
+      const vz = normal.z * speed + (Math.random() - 0.5) * 4;
+      const ttl = 0.25 + Math.random() * 0.18;
+      if (this.sparks.length < 96) {
+        this.sparks.push({ x: pos.x, y: pos.y, z: pos.z, vx, vy, vz, age: 0, ttl });
+      } else {
+        const sp = this.sparks[this._sparkCursor % this.sparks.length];
+        this._sparkCursor += 1;
+        sp.x = pos.x; sp.y = pos.y; sp.z = pos.z;
+        sp.vx = vx; sp.vy = vy; sp.vz = vz;
+        sp.age = 0; sp.ttl = ttl;
+      }
     }
   }
 
@@ -779,7 +827,11 @@ export class ArenaWeaponSystem {
     if (tracerIdx > 0 || this._hadTracers) {
       this.tracerLines.geometry.setDrawRange(0, tracerIdx * 2);
       if (tracerIdx > 0) {
+        this._tracerPosAttr.clearUpdateRanges?.();
+        this._tracerPosAttr.addUpdateRange?.(0, tracerIdx * 6);
         this._tracerPosAttr.needsUpdate = true;
+        this._tracerColAttr.clearUpdateRanges?.();
+        this._tracerColAttr.addUpdateRange?.(0, tracerIdx * 6);
         this._tracerColAttr.needsUpdate = true;
       }
       this._hadTracers = tracerIdx > 0;
@@ -865,7 +917,7 @@ export class ArenaWeaponSystem {
         if (hit) {
           g.mesh.position.copy(g.pos);
           g.angVel.multiplyScalar(0.75);
-          if (g.bounceCooldown <= 0 && g.vel.length() > 1.8) {
+          if (g.bounceCooldown <= 0 && g.vel.lengthSq() > 3.24) {
             g.bounceCooldown = 0.14;
             onBounce?.(g.pos);
           }
@@ -930,7 +982,19 @@ export class ArenaWeaponSystem {
       b.waveMat.dispose();
     }
     if (this.tpsMuzzleFlash) this.scene.remove(this.tpsMuzzleFlash);
-    if (this.tpsMuzzleLight) this.scene.remove(this.tpsMuzzleLight);
+    this._flashGeo?.dispose?.();
+    this._flashMat?.dispose?.();
+    this._flashGeo = null;
+    this._flashMat = null;
+    if (this.muzzleLight) {
+      this.muzzleLight.dispose?.();
+      this.muzzleLight = null;
+    }
+    if (this.tpsMuzzleLight) {
+      this.scene.remove(this.tpsMuzzleLight);
+      this.tpsMuzzleLight.dispose?.();
+      this.tpsMuzzleLight = null;
+    }
     if (this.slashArcMesh) {
       this.slashArcMesh.geometry?.dispose?.();
       this.slashArcMat?.dispose?.();

@@ -28,6 +28,17 @@ const _ikQRootInv = new THREE.Quaternion();
 const _ohQHandW = new THREE.Quaternion();
 const _ohCurFingerW = new THREE.Vector3();
 const _ohTargetFingerW = new THREE.Vector3();
+
+const ARM_RESET_BONES = [
+  'Shoulder.R',
+  'UpperArm.R',
+  'Forearm.R',
+  'Hand.R',
+  'Shoulder.L',
+  'UpperArm.L',
+  'Forearm.L',
+  'Hand.L',
+];
 const _ohTargetFingerParent = new THREE.Vector3();
 const _ohQParent = new THREE.Quaternion();
 const _ohQParentInv = new THREE.Quaternion();
@@ -100,8 +111,8 @@ export class ArenaProceduralAnimator {
     this.downedDrop = 0;
     this.crouchBlend = 0;
     this._airTime = 0;
-    this._airBlend = 0;
     this._smoothAimPitch = 0;
+    this._runDirSign = 1;
 
     this.fireKick = 0;
     this.slashTimer = 0;
@@ -111,120 +122,151 @@ export class ArenaProceduralAnimator {
   }
 
   _precomputeAxes() {
-    this.char.root.position.set(0, 0, 0);
-    this.char.root.rotation.set(0, 0, 0);
-    this.char.root.updateMatrixWorld(true);
+    const tpl = this.char.template;
+    let cached = tpl?._cachedAnimMeta;
+    if (!cached) {
+      this.char.root.position.set(0, 0, 0);
+      this.char.root.rotation.set(0, 0, 0);
+      this.char.root.updateMatrixWorld(true);
 
-    const worldRight = new THREE.Vector3(1, 0, 0);
-    const worldUp = new THREE.Vector3(0, 1, 0);
-    const worldFwd = new THREE.Vector3(0, 0, -1);
+      const worldRight = new THREE.Vector3(1, 0, 0);
+      const worldUp = new THREE.Vector3(0, 1, 0);
+      const worldFwd = new THREE.Vector3(0, 0, -1);
 
-    const qInv = new THREE.Quaternion();
-    for (const [name, bone] of Object.entries(this.char.bones)) {
-      bone.getWorldQuaternion(qInv);
-      qInv.invert();
-      this.localAxes[name] = {
-        right: worldRight.clone().applyQuaternion(qInv).normalize(),
-        up: worldUp.clone().applyQuaternion(qInv).normalize(),
-        fwd: worldFwd.clone().applyQuaternion(qInv).normalize(),
+      const localAxes = {};
+      const handBasis = {};
+      const fingerCurlAxes = {};
+
+      const qInv = new THREE.Quaternion();
+      for (const [name, bone] of Object.entries(this.char.bones)) {
+        bone.getWorldQuaternion(qInv);
+        qInv.invert();
+        localAxes[name] = {
+          right: worldRight.clone().applyQuaternion(qInv).normalize(),
+          up: worldUp.clone().applyQuaternion(qInv).normalize(),
+          fwd: worldFwd.clone().applyQuaternion(qInv).normalize(),
+        };
+      }
+
+      const distBetween = (aName, bName, fallback) => {
+        const a = this.char.bones[aName];
+        const b = this.char.bones[bName];
+        if (!a || !b) return fallback;
+        const pa = new THREE.Vector3();
+        const pb = new THREE.Vector3();
+        a.getWorldPosition(pa);
+        b.getWorldPosition(pb);
+        const d = pa.distanceTo(pb);
+        return d > 1e-4 ? d : fallback;
       };
-    }
 
-    const distBetween = (aName, bName, fallback) => {
-      const a = this.char.bones[aName];
-      const b = this.char.bones[bName];
-      if (!a || !b) return fallback;
-      const pa = new THREE.Vector3();
-      const pb = new THREE.Vector3();
-      a.getWorldPosition(pa);
-      b.getWorldPosition(pb);
-      const d = pa.distanceTo(pb);
-      return d > 1e-4 ? d : fallback;
-    };
+      const armLengths = {
+        upperR: distBetween('UpperArm.R', 'Forearm.R', 0.25),
+        foreR: distBetween('Forearm.R', 'Hand.R', 0.24),
+        upperL: distBetween('UpperArm.L', 'Forearm.L', 0.25),
+        foreL: distBetween('Forearm.L', 'Hand.L', 0.24),
+      };
 
-    this.armLengths = {
-      upperR: distBetween('UpperArm.R', 'Forearm.R', 0.25),
-      foreR: distBetween('Forearm.R', 'Hand.R', 0.24),
-      upperL: distBetween('UpperArm.L', 'Forearm.L', 0.25),
-      foreL: distBetween('Forearm.L', 'Hand.L', 0.24),
-    };
+      for (const side of ['R', 'L']) {
+        const isLeft = side === 'L';
+        const handName = `Hand.${side}`;
+        const hand = this.char.bones[handName];
+        const fingers = this.char.bones[`Fingers.${side}`];
+        const thumb = this.char.bones[`Thumb.${side}`];
+        if (!hand) continue;
 
-    // Measure exact rest-pose finger & palm vectors in Hand.L / Hand.R local space
-    for (const side of ['R', 'L']) {
-      const isLeft = side === 'L';
-      const handName = `Hand.${side}`;
-      const hand = this.char.bones[handName];
-      const fingers = this.char.bones[`Fingers.${side}`];
-      const thumb = this.char.bones[`Thumb.${side}`];
-      if (!hand) continue;
+        hand.getWorldQuaternion(qInv);
+        qInv.invert();
 
-      hand.getWorldQuaternion(qInv);
-      qInv.invert();
+        const pH = new THREE.Vector3();
+        hand.getWorldPosition(pH);
 
-      const pH = new THREE.Vector3();
-      hand.getWorldPosition(pH);
+        let fingerDirW = new THREE.Vector3(isLeft ? -0.35 : 0.35, -0.92, 0).normalize();
+        if (fingers) {
+          const pF = new THREE.Vector3();
+          fingers.getWorldPosition(pF);
+          if (pF.distanceToSquared(pH) > 1e-6) {
+            fingerDirW.subVectors(pF, pH).normalize();
+          }
+        }
 
-      let fingerDirW = new THREE.Vector3(isLeft ? -0.35 : 0.35, -0.92, 0).normalize();
-      if (fingers) {
-        const pF = new THREE.Vector3();
-        fingers.getWorldPosition(pF);
-        if (pF.distanceToSquared(pH) > 1e-6) {
-          fingerDirW.subVectors(pF, pH).normalize();
+        const inwardW = new THREE.Vector3(isLeft ? 1 : -1, 0, -0.15).normalize();
+        let palmDirW = inwardW.clone().addScaledVector(fingerDirW, -inwardW.dot(fingerDirW));
+        if (palmDirW.lengthSq() < 1e-5) {
+          palmDirW.set(0, 0, -1);
+        }
+        palmDirW.normalize();
+
+        const fingerL = fingerDirW.clone().applyQuaternion(qInv).normalize();
+        const palmL = palmDirW.clone().applyQuaternion(qInv).normalize();
+        handBasis[handName] = { fingerL, palmL };
+
+        if (fingers) {
+          fingers.getWorldQuaternion(qInv);
+          qInv.invert();
+          const curlAxisW = new THREE.Vector3().crossVectors(fingerDirW, palmDirW).normalize();
+          fingerCurlAxes[`Fingers.${side}`] = curlAxisW.clone().applyQuaternion(qInv).normalize();
+        }
+        if (thumb) {
+          thumb.getWorldQuaternion(qInv);
+          qInv.invert();
+          const thumbCurlW = new THREE.Vector3(0, 0, isLeft ? 1 : -1).normalize();
+          fingerCurlAxes[`Thumb.${side}`] = thumbCurlW.clone().applyQuaternion(qInv).normalize();
         }
       }
 
-      // Palm faces inward toward body center (or forward-inward) perpendicular to fingers
-      const inwardW = new THREE.Vector3(isLeft ? 1 : -1, 0, -0.15).normalize();
-      let palmDirW = inwardW.clone().addScaledVector(fingerDirW, -inwardW.dot(fingerDirW));
-      if (palmDirW.lengthSq() < 1e-5) {
-        palmDirW.set(0, 0, -1);
+      let mountPosR = null;
+      if (this.char.weaponMount && handBasis['Hand.R']) {
+        const hbR = handBasis['Hand.R'];
+        const ws = this.char.handWorldScale?.x || 1;
+        const invS = ws > 1e-5 ? 1.0 / ws : 1.0;
+        mountPosR = new THREE.Vector3()
+          .copy(hbR.fingerL)
+          .multiplyScalar(0.044 * invS)
+          .addScaledVector(hbR.palmL, 0.022 * invS);
       }
-      palmDirW.normalize();
 
-      const fingerL = fingerDirW.clone().applyQuaternion(qInv).normalize();
-      const palmL = palmDirW.clone().applyQuaternion(qInv).normalize();
-      this.handBasis[handName] = { fingerL, palmL };
+      let mountPosL = null;
+      if (this.char.leftWeaponMount && handBasis['Hand.L']) {
+        const hbL = handBasis['Hand.L'];
+        const wsL = this.char.leftHandWorldScale?.x || 1;
+        const invSL = wsL > 1e-5 ? 1.0 / wsL : 1.0;
+        mountPosL = new THREE.Vector3()
+          .copy(hbL.fingerL)
+          .multiplyScalar(0.044 * invSL)
+          .addScaledVector(hbL.palmL, 0.022 * invSL);
+      }
 
-      if (fingers) {
-        fingers.getWorldQuaternion(qInv);
-        qInv.invert();
-        const curlAxisW = new THREE.Vector3().crossVectors(fingerDirW, palmDirW).normalize();
-        this.fingerCurlAxes[`Fingers.${side}`] = curlAxisW.clone().applyQuaternion(qInv).normalize();
+      const hips = this.char.bones['Hips'];
+      let hipsInvScaleY = 1.0;
+      if (hips?.parent) {
+        const ws = new THREE.Vector3();
+        hips.parent.getWorldScale(ws);
+        hipsInvScaleY = ws.y > 1e-5 ? 1.0 / ws.y : 1.0;
       }
-      if (thumb) {
-        thumb.getWorldQuaternion(qInv);
-        qInv.invert();
-        const thumbCurlW = new THREE.Vector3(0, 0, isLeft ? 1 : -1).normalize();
-        this.fingerCurlAxes[`Thumb.${side}`] = thumbCurlW.clone().applyQuaternion(qInv).normalize();
-      }
+
+      cached = {
+        localAxes,
+        armLengths,
+        handBasis,
+        fingerCurlAxes,
+        hipsInvScaleY,
+        mountPosR,
+        mountPosL,
+      };
+      if (tpl) tpl._cachedAnimMeta = cached;
     }
 
-    // Seat weaponMounts inside cupped palms
-    if (this.char.weaponMount && this.handBasis['Hand.R']) {
-      const hbR = this.handBasis['Hand.R'];
-      const ws = this.char.handWorldScale?.x || 1;
-      const invS = ws > 1e-5 ? 1.0 / ws : 1.0;
-      this.char.weaponMount.position
-        .copy(hbR.fingerL)
-        .multiplyScalar(0.044 * invS)
-        .addScaledVector(hbR.palmL, 0.022 * invS);
+    this.localAxes = cached.localAxes;
+    this.armLengths = cached.armLengths;
+    this.handBasis = cached.handBasis;
+    this.fingerCurlAxes = cached.fingerCurlAxes;
+    this.hipsInvScaleY = cached.hipsInvScaleY;
+    if (this.char.weaponMount && cached.mountPosR) {
+      this.char.weaponMount.position.copy(cached.mountPosR);
     }
-    if (this.char.leftWeaponMount && this.handBasis['Hand.L']) {
-      const hbL = this.handBasis['Hand.L'];
-      const wsL = this.char.leftHandWorldScale?.x || 1;
-      const invSL = wsL > 1e-5 ? 1.0 / wsL : 1.0;
-      this.char.leftWeaponMount.position
-        .copy(hbL.fingerL)
-        .multiplyScalar(0.044 * invSL)
-        .addScaledVector(hbL.palmL, 0.022 * invSL);
-    }
-
-    const hips = this.char.bones['Hips'];
-    this.hipsInvScaleY = 1.0;
-    if (hips?.parent) {
-      const ws = new THREE.Vector3();
-      hips.parent.getWorldScale(ws);
-      this.hipsInvScaleY = ws.y > 1e-5 ? 1.0 / ws.y : 1.0;
+    if (this.char.leftWeaponMount && cached.mountPosL) {
+      this.char.leftWeaponMount.position.copy(cached.mountPosL);
     }
   }
 
@@ -401,7 +443,7 @@ export class ArenaProceduralAnimator {
     }
     this.wasGrounded = grounded;
     this.landCompress = Math.max(0, this.landCompress - dt * 5.4);
-    this._airBlend = damp(this._airBlend, grounded || this._airTime < 0.08 ? 0 : 1, 14, dt);
+    this.airBlend = damp(this.airBlend, grounded || this._airTime < 0.09 ? 0 : 1, 14, dt);
 
     const fwdX = -Math.sin(yaw);
     const fwdZ = -Math.cos(yaw);
@@ -419,14 +461,14 @@ export class ArenaProceduralAnimator {
     this.velFwd = damp(this.velFwd, rawFwd, 14, dt);
     this.velRight = damp(this.velRight, rawRight, 14, dt);
     this.strideBlend = damp(this.strideBlend, Math.min(1, rawSpeed / 6.0), 12, dt);
-    this.airBlend = damp(this.airBlend, grounded ? 0 : 1, 14, dt);
     this.reloadBlend = damp(this.reloadBlend, isReloading ? 1 : 0, 12, dt);
     this.crouchBlend = damp(this.crouchBlend, crouchTarget, 12, dt);
 
     const speedMag = Math.hypot(this.velFwd, this.velRight);
-    const dirSign = this.velFwd >= -0.3 ? 1 : -1;
-    if (speedMag > 0.35 && grounded) {
-      this.runPhase += dt * (4.2 + speedMag * 1.45) * dirSign;
+    if (this.velFwd > -0.15) this._runDirSign = 1;
+    else if (this.velFwd < -0.45) this._runDirSign = -1;
+    if (speedMag > 0.35 && (grounded || this._airTime < 0.09)) {
+      this.runPhase += dt * (4.2 + speedMag * 1.45) * this._runDirSign;
     }
     this.idlePhase += dt * 2.1;
 
@@ -568,7 +610,7 @@ export class ArenaProceduralAnimator {
         bothLegsLost || oneLegLost
           ? Math.abs(Math.cos(this.runPhase)) * 0.018 * stride - this.landCompress * 0.035
           : Math.abs(Math.cos(this.runPhase)) * 0.045 * stride - this.landCompress * 0.09;
-      const bob = THREE.MathUtils.lerp(groundBob, 0.03, bothLegsLost || oneLegLost ? 0 : this._airBlend);
+      const bob = THREE.MathUtils.lerp(groundBob, 0.03, bothLegsLost || oneLegLost ? 0 : this.airBlend);
       if (hips.parent) {
         const crouchDrop = !(bothLegsLost || oneLegLost) ? this.crouchBlend * 0.42 : 0;
         hips.position.y += (bob - this.downedDrop - crouchDrop) * this.hipsInvScaleY;
@@ -576,16 +618,8 @@ export class ArenaProceduralAnimator {
     }
 
     // 4. ARMS, 2-BONE IK, PALM-GROUNDED GRIP & FINGER CURL
-    for (const bName of [
-      'Shoulder.R',
-      'UpperArm.R',
-      'Forearm.R',
-      'Hand.R',
-      'Shoulder.L',
-      'UpperArm.L',
-      'Forearm.L',
-      'Hand.L',
-    ]) {
+    for (let i = 0; i < ARM_RESET_BONES.length; i += 1) {
+      const bName = ARM_RESET_BONES[i];
       const b = this.char.bones[bName];
       const r = this.char.restPose[bName];
       if (b && r) b.quaternion.copy(r.quat);
@@ -601,14 +635,8 @@ export class ArenaProceduralAnimator {
     this.char.root.getWorldQuaternion(_uQRoot);
     _uQRootInv.copy(_uQRoot).invert();
 
-    const posToRoot = (out, boneName, fx, fy, fz) => {
-      const b = this.char.bones[boneName];
-      if (!b) return out.set(fx, fy, fz);
-      _uWp.setFromMatrixPosition(b.matrixWorld);
-      return out.copy(_uWp).sub(this.char.root.position).applyQuaternion(_uQRootInv);
-    };
-    posToRoot(_uRShRoot, 'UpperArm.R', 0.19, 1.39, 0.01);
-    posToRoot(_uLShRoot, 'UpperArm.L', -0.19, 1.39, 0.01);
+    this._posToRoot(_uRShRoot, 'UpperArm.R', 0.19, 1.39, 0.01);
+    this._posToRoot(_uLShRoot, 'UpperArm.L', -0.19, 1.39, 0.01);
     _uShoulderMid.addVectors(_uRShRoot, _uLShRoot).multiplyScalar(0.5);
 
     let slashArc = 0;
@@ -768,5 +796,12 @@ export class ArenaProceduralAnimator {
       leftMount.quaternion.copy(_uLeftMountQParent.invert().multiply(_uLeftQTargetWorld));
       updateNodeWorld(leftMount);
     }
+  }
+
+  _posToRoot(out, boneName, fx, fy, fz) {
+    const b = this.char.bones[boneName];
+    if (!b) return out.set(fx, fy, fz);
+    _uWp.setFromMatrixPosition(b.matrixWorld);
+    return out.copy(_uWp).sub(this.char.root.position).applyQuaternion(_uQRootInv);
   }
 }

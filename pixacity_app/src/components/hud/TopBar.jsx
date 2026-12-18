@@ -2,7 +2,7 @@ import React from 'react';
 import { Lock, Menu, Mic, MicOff, Radio, Users } from 'lucide-react';
 import { MAX_ROOM_PARTICIPANTS } from '../../config/networkConfig.js';
 
-export function TopBar({
+export const TopBar = React.memo(function TopBar({
   roomId,
   participantCount,
   isLocked,
@@ -95,4 +95,4 @@ export function TopBar({
       </div>
     </header>
   );
-}
+});

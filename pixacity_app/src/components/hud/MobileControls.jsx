@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useRef } from 'react';
 import {
   Armchair,
   ArrowUp,
@@ -9,7 +9,7 @@ import {
   Monitor,
 } from 'lucide-react';
 
-export function MobileControls({
+export const MobileControls = React.memo(function MobileControls({
   isLandscape,
   nearestSeat,
   nearestGame,
@@ -33,7 +33,6 @@ export function MobileControls({
   const joyPointerId = useRef(null);
   const joyCenterRef = useRef({ cx: 0, cy: 0 });
   const sprintingRef = useRef(false);
-  const [isSprinting, setIsSprinting] = useState(false);
 
   const camPointerId = useRef(null);
   const camLast = useRef({ x: 0, y: 0 });
@@ -45,8 +44,44 @@ export function MobileControls({
   const onJoystickChangeRef = useRef(onJoystickChange);
   onJoystickChangeRef.current = onJoystickChange;
 
+  const setSprintDomState = (active) => {
+    const outer = joyOuterRef.current;
+    const knob = knobRef.current;
+    if (outer) {
+      outer.classList.toggle('bg-[#fff9d6]/90', active);
+      outer.classList.toggle('ring-4', active);
+      outer.classList.toggle('ring-[#ffd500]/75', active);
+      outer.classList.toggle('bg-white/82', !active);
+    }
+    if (knob) {
+      knob.classList.toggle('bg-[#ffd500]', active);
+      knob.classList.toggle('bg-white', !active);
+    }
+  };
+
   useEffect(() => {
+    const clearInputs = () => {
+      joyPointerId.current = null;
+      camPointerId.current = null;
+      if (knobRef.current) {
+        knobRef.current.style.transform = 'translate3d(0px, 0px, 0px)';
+      }
+      if (sprintingRef.current) {
+        sprintingRef.current = false;
+        setSprintDomState(false);
+      }
+      onJoystickChangeRef.current?.(0, 0, false);
+    };
+    const onVisChange = () => {
+      if (document.hidden) clearInputs();
+    };
+    window.addEventListener('blur', clearInputs);
+    window.addEventListener('orientationchange', clearInputs);
+    document.addEventListener('visibilitychange', onVisChange);
     return () => {
+      window.removeEventListener('blur', clearInputs);
+      window.removeEventListener('orientationchange', clearInputs);
+      document.removeEventListener('visibilitychange', onVisChange);
       onJoystickChangeRef.current?.(0, 0, false);
     };
   }, []);
@@ -80,7 +115,7 @@ export function MobileControls({
 
     if (nextSprint !== sprintingRef.current) {
       sprintingRef.current = nextSprint;
-      setIsSprinting(nextSprint);
+      setSprintDomState(nextSprint);
     }
 
     onJoystickChange(normX, normY, nextSprint);
@@ -93,7 +128,7 @@ export function MobileControls({
     }
     if (sprintingRef.current) {
       sprintingRef.current = false;
-      setIsSprinting(false);
+      setSprintDomState(false);
     }
     onJoystickChange(0, 0, false);
   };
@@ -168,11 +203,7 @@ export function MobileControls({
           <div
             ref={joyOuterRef}
             style={{ width: joySize, height: joySize }}
-            className={`relative rounded-full border-[2.5px] border-[#111111] shadow-[4px_4px_0_#111111] flex items-center justify-center transition-colors ${
-              isSprinting
-                ? 'bg-[#fff9d6]/90 ring-4 ring-[#ffd500]/75'
-                : 'bg-white/82'
-            }`}
+            className="relative rounded-full border-[2.5px] border-[#111111] shadow-[4px_4px_0_#111111] flex items-center justify-center transition-colors bg-white/82"
           >
             {/* Subtle directional rim ticks */}
             <span className="pointer-events-none absolute top-2 left-1/2 -translate-x-1/2 w-1.5 h-1.5 rounded-full bg-[#111111]/35" />
@@ -184,9 +215,7 @@ export function MobileControls({
             <div
               ref={knobRef}
               style={{ willChange: 'transform', transform: 'translate3d(0px, 0px, 0)' }}
-              className={`w-[58px] h-[58px] rounded-full border-[2.5px] border-[#111111] shadow-[2px_2px_0_#111111] flex items-center justify-center transition-colors ${
-                isSprinting ? 'bg-[#ffd500]' : 'bg-white'
-              }`}
+              className="w-[58px] h-[58px] rounded-full border-[2.5px] border-[#111111] shadow-[2px_2px_0_#111111] flex items-center justify-center transition-colors bg-white"
             >
               <span className="w-4 h-4 rounded-full border-2 border-[#111111]/35 bg-[#eaf5ff]" />
             </div>
@@ -337,4 +366,4 @@ export function MobileControls({
       </div>
     </>
   );
-}
+});

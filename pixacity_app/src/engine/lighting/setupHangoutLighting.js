@@ -54,12 +54,16 @@ export function setupHangoutLighting(scene, quality = 'high', isMobile = false) 
 
   const skyDome = new THREE.Mesh(skyGeo, skyMat);
   skyDome.name = 'SkyDome';
+  skyDome.matrixAutoUpdate = false;
+  skyDome.updateMatrix();
   scene.add(skyDome);
   disposables.push(skyGeo, skyMat);
 
   // Soft sky-to-plum bounce ambient
   const hemiLight = new THREE.HemisphereLight(0xffe0bc, 0x3b2546, 0.84);
   hemiLight.position.set(0, 6, 0);
+  hemiLight.matrixAutoUpdate = false;
+  hemiLight.updateMatrix();
   scene.add(hemiLight);
 
   const getShadowSize = (q) => {
@@ -73,6 +77,10 @@ export function setupHangoutLighting(scene, quality = 'high', isMobile = false) 
   const sunLight = new THREE.DirectionalLight(0xffb874, 2.75);
   sunLight.position.set(-13.5, 7.2, 16.5);
   sunLight.target.position.set(0.0, 0.5, -0.2);
+  sunLight.matrixAutoUpdate = false;
+  sunLight.updateMatrix();
+  sunLight.target.matrixAutoUpdate = false;
+  sunLight.target.updateMatrix();
   sunLight.castShadow = true;
   const initShadowSize = getShadowSize(quality);
   sunLight.shadow.mapSize.set(initShadowSize, initShadowSize);
@@ -115,6 +123,8 @@ export function setupHangoutLighting(scene, quality = 'high', isMobile = false) 
   const practicalLights = practicalDefs.map((def) => {
     const p = new THREE.PointLight(def.color, def.intensity, def.distance, def.decay);
     p.position.set(def.pos[0], def.pos[1], def.pos[2]);
+    p.matrixAutoUpdate = false;
+    p.updateMatrix();
     if (def.kind) {
       animatedLights.push({ light: p, baseIntensity: def.intensity, kind: def.kind });
     }
@@ -166,6 +176,10 @@ export function setupHangoutLighting(scene, quality = 'high', isMobile = false) 
   }
 
   function dispose() {
+    if (sunLight.shadow.map) {
+      sunLight.shadow.map.dispose();
+      sunLight.shadow.map = null;
+    }
     for (const item of disposables) {
       item.dispose?.();
     }
@@ -178,5 +192,5 @@ export function setupHangoutLighting(scene, quality = 'high', isMobile = false) 
     );
   }
 
-  return { update, setQuality, dispose };
+  return { update, setQuality, dispose, sunLight };
 }

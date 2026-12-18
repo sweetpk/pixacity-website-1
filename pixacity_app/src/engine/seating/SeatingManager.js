@@ -13,6 +13,7 @@ export class SeatingManager {
     this.occupancy = {};
     this.nearestAvailable = null;
     this.nearPodium = false;
+    this._updateResult = { nearestSeat: null, nearPodium: false };
 
     // Subtle glowing highlight ring for nearest unoccupied seat
     const ringGeo = new THREE.RingGeometry(0.24, 0.34, 24);
@@ -100,17 +101,38 @@ export class SeatingManager {
     let bestSeat = null;
     let bestDistSq = INTERACT_RADIUS * INTERACT_RADIUS;
 
-    for (const seat of this.seats) {
+    for (let i = 0; i < this.seats.length; i += 1) {
+      const seat = this.seats[i];
       if (this.isSeatOccupied(seat.id, localPeerId)) continue;
-      if (!this.canApproachSeat(playerPos, seat, collisionSystem)) continue;
 
       const dx = playerPos.x - seat.seatPos[0];
       const dz = playerPos.z - seat.seatPos[2];
       const distSq = dx * dx + dz * dz;
-      if (distSq < bestDistSq) {
-        bestDistSq = distSq;
-        bestSeat = seat;
+      if (distSq >= bestDistSq || distSq < 0.0025) continue;
+
+      const dist = Math.sqrt(distSq);
+      const fx = Math.sin(seat.facingYaw);
+      const fz = Math.cos(seat.facingYaw);
+      const dot = (dx * fx + dz * fz) / dist;
+
+      if (seat.approachSide === 'front' && dot <= 0.05) continue;
+      if (seat.approachSide === 'back_or_side' && dot >= 0.35) continue;
+
+      if (
+        collisionSystem &&
+        !collisionSystem.hasLineOfSight(
+          playerPos.x,
+          playerPos.z,
+          seat.seatPos[0],
+          seat.seatPos[2],
+          seat.ignoreColliderIds
+        )
+      ) {
+        continue;
       }
+
+      bestDistSq = distSq;
+      bestSeat = seat;
     }
 
     this.nearestAvailable = bestSeat;
@@ -118,10 +140,11 @@ export class SeatingManager {
   }
 
   isNearPodium(playerPos) {
+    if (playerPos.y < 0.1) return false;
     const dx = playerPos.x - PODIUM_CONFIG.pos[0];
     const dz = playerPos.z - PODIUM_CONFIG.pos[2];
-    const dist = Math.hypot(dx, dz);
-    return dist <= PODIUM_CONFIG.interactRadius && playerPos.y >= 0.1;
+    const r = PODIUM_CONFIG.interactRadius;
+    return dx * dx + dz * dz <= r * r;
   }
 
   update(elapsed, playerPos, localPeerId, isSeated, collisionSystem) {
@@ -130,7 +153,9 @@ export class SeatingManager {
       this.nearPodium = false;
       this.highlightRing.visible = false;
       this.podiumRing.visible = false;
-      return { nearestSeat: null, nearPodium: false };
+      this._updateResult.nearestSeat = null;
+      this._updateResult.nearPodium = false;
+      return this._updateResult;
     }
 
     const nearPodium = this.allowPodiumShare && this.isNearPodium(playerPos);
@@ -155,7 +180,9 @@ export class SeatingManager {
       this.highlightRing.visible = false;
     }
 
-    return { nearestSeat: candidate, nearPodium };
+    this._updateResult.nearestSeat = candidate;
+    this._updateResult.nearPodium = nearPodium;
+    return this._updateResult;
   }
 
   setRingVisible(visible) {

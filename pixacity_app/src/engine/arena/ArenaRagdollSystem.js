@@ -52,6 +52,8 @@ export class ArenaRagdollSystem {
       this.dropMat = new THREE.MeshBasicMaterial({ color: 0xa80810 });
       this.bloodInstMesh = new THREE.InstancedMesh(this.dropGeo, this.dropMat, this.maxBloodDrops);
       this.bloodInstMesh.frustumCulled = false;
+      this.bloodInstMesh.matrixAutoUpdate = false;
+      this.bloodInstMesh.updateMatrix();
       this.bloodInstMesh.count = 0;
       this.scene.add(this.bloodInstMesh);
 
@@ -66,9 +68,12 @@ export class ArenaRagdollSystem {
       });
       this.decalInstMesh = new THREE.InstancedMesh(this.unitDecalGeo, this.decalMat, this.maxDecals);
       this.decalInstMesh.frustumCulled = false;
+      this.decalInstMesh.matrixAutoUpdate = false;
+      this.decalInstMesh.updateMatrix();
       this.decalInstMesh.count = 0;
       this.scene.add(this.decalInstMesh);
     }
+    this._bloodCursor = 0;
 
     // Zero-allocation scratch objects
     this._dummy = new THREE.Object3D();
@@ -241,13 +246,20 @@ export class ArenaRagdollSystem {
       const nA = nodes[a];
       const nB = nodes[b];
       if (nA.disabled || nB.disabled) return null;
+      const dist = Math.max(0.05, nA.pos.distanceTo(nB.pos));
+      const minD = dist * minScale;
+      const maxD = dist * maxScale;
+      const wSum = nA.weight + nB.weight;
       return {
         a: nA,
         b: nB,
-        dist: Math.max(0.05, nA.pos.distanceTo(nB.pos)),
+        minD,
+        maxD,
+        minDSq: minD * minD,
+        maxDSq: maxD * maxD,
+        wA: nB.weight / wSum,
+        wB: nA.weight / wSum,
         stiffness,
-        minScale,
-        maxScale,
       };
     };
 
@@ -419,22 +431,37 @@ export class ArenaRagdollSystem {
     const actualCount = this.isMobile ? Math.max(2, Math.round(count * 0.6)) : count;
     const spread = heavy ? 5.2 : 3.2;
     for (let i = 0; i < actualCount; i += 1) {
-      if (this.bloodDrops.length >= this.maxBloodDrops) {
-        this.bloodDrops.shift();
-      }
       const s = heavy ? 0.7 + Math.random() * 1.1 : 0.44 + Math.random() * 0.72;
-      this.bloodDrops.push({
-        x: pos.x,
-        y: pos.y,
-        z: pos.z,
-        vx: dirVel.x + (Math.random() - 0.5) * spread,
-        vy: dirVel.y + 1.2 + Math.random() * (heavy ? 4.2 : 2.6),
-        vz: dirVel.z + (Math.random() - 0.5) * spread,
-        scale: s,
-        age: 0,
-        ttl: 1.35,
-        splatted: false,
-      });
+      const vx = dirVel.x + (Math.random() - 0.5) * spread;
+      const vy = dirVel.y + 1.2 + Math.random() * (heavy ? 4.2 : 2.6);
+      const vz = dirVel.z + (Math.random() - 0.5) * spread;
+      if (this.bloodDrops.length < this.maxBloodDrops) {
+        this.bloodDrops.push({
+          x: pos.x,
+          y: pos.y,
+          z: pos.z,
+          vx,
+          vy,
+          vz,
+          scale: s,
+          age: 0,
+          ttl: 1.35,
+          splatted: false,
+        });
+      } else {
+        const drop = this.bloodDrops[this._bloodCursor % this.bloodDrops.length];
+        this._bloodCursor += 1;
+        drop.x = pos.x;
+        drop.y = pos.y;
+        drop.z = pos.z;
+        drop.vx = vx;
+        drop.vy = vy;
+        drop.vz = vz;
+        drop.scale = s;
+        drop.age = 0;
+        drop.ttl = 1.35;
+        drop.splatted = false;
+      }
     }
   }
 
@@ -479,6 +506,15 @@ export class ArenaRagdollSystem {
       this._stepRagdolls(FIXED_DT);
       this.accumulator -= FIXED_DT;
       steps += 1;
+    }
+
+    if (steps > 0) {
+      for (let i = 0; i < this.ragdolls.length; i += 1) {
+        const r = this.ragdolls[i];
+        if (!r.sleeping && r.age <= r.ttl - 1.0) {
+          this._syncRagdollBones(r);
+        }
+      }
     }
 
     this._updatePropsAndBlood(clampedDt);
@@ -542,24 +578,21 @@ export class ArenaRagdollSystem {
           const dx = c.b.pos.x - c.a.pos.x;
           const dy = c.b.pos.y - c.a.pos.y;
           const dz = c.b.pos.z - c.a.pos.z;
-          const d = Math.hypot(dx, dy, dz) || 1e-6;
-          const minD = c.dist * c.minScale;
-          const maxD = c.dist * c.maxScale;
-          let target = d;
-          if (d < minD) target = minD;
-          else if (d > maxD) target = maxD;
-          if (target === d) continue;
+          const dSq = dx * dx + dy * dy + dz * dz;
+          if (dSq >= c.minDSq && dSq <= c.maxDSq) continue;
+          const d = Math.sqrt(dSq) || 1e-6;
+          const target = d < c.minD ? c.minD : c.maxD;
 
           const diff = ((d - target) / d) * c.stiffness;
-          const wSum = c.a.weight + c.b.weight;
-          const wA = c.b.weight / wSum;
-          const wB = c.a.weight / wSum;
-          c.a.pos.x += dx * diff * wA;
-          c.a.pos.y += dy * diff * wA;
-          c.a.pos.z += dz * diff * wA;
-          c.b.pos.x -= dx * diff * wB;
-          c.b.pos.y -= dy * diff * wB;
-          c.b.pos.z -= dz * diff * wB;
+          const ox = dx * diff;
+          const oy = dy * diff;
+          const oz = dz * diff;
+          c.a.pos.x += ox * c.wA;
+          c.a.pos.y += oy * c.wA;
+          c.a.pos.z += oz * c.wA;
+          c.b.pos.x -= ox * c.wB;
+          c.b.pos.y -= oy * c.wB;
+          c.b.pos.z -= oz * c.wB;
         }
 
         const fullCollision = iter === 1 || iter === iters - 1;
@@ -601,8 +634,6 @@ export class ArenaRagdollSystem {
       } else {
         r.sleepTimer = 0;
       }
-
-      this._syncRagdollBones(r);
     }
   }
 
@@ -744,7 +775,6 @@ export class ArenaRagdollSystem {
       spineBone.quaternion.copy(this._qParent.invert().multiply(this._qTargetWorld));
     }
 
-    updateNodeWorld(spineBone);
     spineBone.updateMatrixWorld(true);
 
     const qParent = this._qParent;

@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import {
+  ARENA_BOUNDS,
   ARENA_PALETTES,
   ARENA_SPAWN_POINTS,
   BOT_PRESETS,
@@ -39,6 +40,7 @@ const _tpsPivot = new THREE.Vector3();
 const _tpsShoulderPivot = new THREE.Vector3();
 const _tpsBackDir = new THREE.Vector3();
 const _tpsUpProbeOrigin = new THREE.Vector3();
+const _tpsDiagDir = new THREE.Vector3();
 const _touchCamDir = new THREE.Vector3();
 const _fireDir = new THREE.Vector3();
 const _fireMuzzle = new THREE.Vector3();
@@ -66,6 +68,26 @@ const _rayHitWallBlockScratch = {
   point: new THREE.Vector3(),
   normal: new THREE.Vector3(),
 };
+const _combatantHitScratch = {
+  distance: 0,
+  point: new THREE.Vector3(),
+  zone: null,
+};
+const _bestHitScratch = {
+  distance: 0,
+  point: new THREE.Vector3(),
+  zone: null,
+};
+const _aimRayOut = {
+  origin: _aimOutOrigin,
+  dir: _aimOutDir,
+};
+const _SEVER_BITS = [
+  [1, 'leftArm'],
+  [2, 'rightArm'],
+  [4, 'leftLeg'],
+  [8, 'rightLeg'],
+];
 
 /**
  * Self-contained 3D Arena Shooter Engine for Pixacity.
@@ -127,7 +149,6 @@ export class ArenaEngine {
     this._cullSphere = new THREE.Sphere(new THREE.Vector3(), 1.35);
     this._lastPointerUnlockAt = 0;
     this._lastHudKey = '';
-    this._smoothEyeY = null;
 
     this.arena = new ArenaWorld(this.scene, this.quality, this.isMobilePerf, this.renderer);
     this.charFactory = new ArenaCharacterFactory(this.quality);
@@ -148,9 +169,19 @@ export class ArenaEngine {
     this.player = null;
 
     this.isMultiplayer = false;
+    this.matchId = null;
+    this._netSeq = 0;
+    this._lastHostStateSeq = -1;
     this.netSendTimer = 0;
     this._nextGrenadeId = 1;
     this._explodedGids = new Set();
+    this._standingsVersion = 0;
+    this._cachedStandingsVer = -1;
+    this._standingsCache = [];
+    this._singleVictimHits = new Map();
+    this._playerHorizSpeed = 0;
+    this._grenadeSwitchTimer = null;
+    this._gameoverRendered = false;
 
     // Player inputs & camera state
     this.keys = {};
@@ -200,6 +231,19 @@ export class ArenaEngine {
 
     this._hudThrottleTimer = 0;
     this._lastCountdownSec = -1;
+    this._hudFrameScratch = {
+      spreadPx: 6,
+      hideCrosshair: false,
+      isReloading: false,
+      reloadProg: 0,
+      lowHp: false,
+      nadeWarning: false,
+    };
+    this._onGrenadeDetonate = (g) => this._detonateGrenade(g);
+    this._onGrenadeBounce = (pos) => {
+      const d = this.player ? pos.distanceTo(this.player.pos) : 25;
+      this.sound.playImpact(Math.max(0, 1 - d / 24) * 0.5);
+    };
 
     if (typeof window !== 'undefined') {
       window.__PIXACITY_ARENA_PERF__ = () => ({
@@ -280,11 +324,7 @@ export class ArenaEngine {
       this.adsDown = false;
       this.keys = {};
       this.resetTouchInputs();
-      this.sound.stopReload();
-      this.sound.pause();
       this.exitPointerLock();
-    } else {
-      this.sound.resume();
     }
   }
 
@@ -306,6 +346,38 @@ export class ArenaEngine {
     }
   }
 
+  _sendNet(payload, channel = 'control', targetId) {
+    if (!this.callbacks.sendPacket) return;
+    if (this.matchId && payload.m === undefined) payload.m = this.matchId;
+    this.callbacks.sendPacket(payload, channel, targetId);
+  }
+
+  _reconcileSeverMask(c, mask) {
+    if (!this.bloodEnabled || !c?.charInst || typeof mask !== 'number') return;
+    for (let i = 0; i < _SEVER_BITS.length; i += 1) {
+      const [bit, zone] = _SEVER_BITS[i];
+      if ((mask & bit) !== 0 && !c.charInst.severedZones.has(zone)) {
+        this.charFactory.severLimbOnSkeleton(c.charInst, zone);
+        if (zone === 'rightArm' && c.charInst.weaponMount) {
+          while (c.charInst.weaponMount.children.length > 0) {
+            c.charInst.weaponMount.remove(c.charInst.weaponMount.children[0]);
+          }
+          if (c.hasLeftArm()) {
+            c.activeWeapon = 'knife';
+            this.weaponSystem.attachToCharacterHand(c.charInst, 'knife', 'left');
+          }
+        }
+        if ((zone === 'leftArm' && !c.hasRightArm()) || (zone === 'rightArm' && !c.hasLeftArm())) {
+          if (c.charInst.leftWeaponMount) {
+            while (c.charInst.leftWeaponMount.children.length > 0) {
+              c.charInst.leftWeaponMount.remove(c.charInst.leftWeaponMount.children[0]);
+            }
+          }
+        }
+      }
+    }
+  }
+
   async startMatch(matchConfig) {
     await Promise.all([
       this.arena.load(),
@@ -319,6 +391,15 @@ export class ArenaEngine {
     this.scoreLimit = Number(matchConfig.scoreLimit) || 20;
     this.matchTime = Number(matchConfig.matchDurationSec) || 300;
     this.isMultiplayer = Boolean(matchConfig.isMultiplayer);
+    this.matchId = matchConfig.matchId || null;
+    this._netSeq = 0;
+    this._lastHostStateSeq = -1;
+    this._standingsVersion += 1;
+    this._gameoverRendered = false;
+    if (this._grenadeSwitchTimer) {
+      clearTimeout(this._grenadeSwitchTimer);
+      this._grenadeSwitchTimer = null;
+    }
 
     this.ragdolls = new ArenaRagdollSystem(this.scene, this.arena, this.charFactory, {
       bloodEnabled: this.bloodEnabled,
@@ -381,7 +462,6 @@ export class ArenaEngine {
     this.tpsRecoilZ = 0;
     this._tpsRightOff = 0.46;
     this._tpsUpOff = 0.18;
-    this._smoothEyeY = null;
     this._lastTouchDragAt = 0;
     this._lastTouchDragSpeed = 0;
     this.mouseDown = false;
@@ -397,7 +477,18 @@ export class ArenaEngine {
       this.weaponSystem.setActiveViewmodel(this.player.activeWeapon, !this.thirdPerson);
     }
 
+    // Briefly warm viewmodel materials during initial shader compile so first shot never stutters
+    const vmWasVis = {};
+    for (const [key, vm] of Object.entries(this.weaponSystem.viewmodels || {})) {
+      if (vm) {
+        vmWasVis[key] = vm.visible;
+        vm.visible = true;
+      }
+    }
     this.renderer.compile(this.scene, this.camera);
+    for (const [key, vm] of Object.entries(this.weaponSystem.viewmodels || {})) {
+      if (vm) vm.visible = Boolean(vmWasVis[key]);
+    }
     this.lastTime = performance.now();
     this._emitHudState(true);
     this.callbacks.onReady?.();
@@ -457,9 +548,15 @@ export class ArenaEngine {
   removeRemotePeer(peerId) {
     const c = this.combatantById.get(peerId);
     if (!c) return;
+    for (let i = 0; i < this.botControllers.length; i += 1) {
+      if (this.botControllers[i].enemy === c) {
+        this.botControllers[i].enemy = null;
+      }
+    }
     c.dispose();
     this.combatantById.delete(peerId);
     this.combatants = this.combatants.filter((item) => item.id !== peerId);
+    this._standingsVersion += 1;
     this._emitHudState(true);
   }
 
@@ -579,6 +676,9 @@ export class ArenaEngine {
       this.camera.aspect = w / h;
       this.camera.updateProjectionMatrix();
       this.renderer.setSize(w, h);
+      if (this.state === 'gameover') {
+        this._gameoverRendered = false;
+      }
     };
 
     this._onPointerLockChange = () => {
@@ -647,10 +747,6 @@ export class ArenaEngine {
         return;
       }
 
-      if (e.code === 'KeyM' && !e.repeat) {
-        this.callbacks.onToggleMicRequested?.();
-        return;
-      }
       if (e.code === 'Escape' && !e.repeat && !this.pointerLocked) {
         if (performance.now() - this._lastPointerUnlockAt < 180) return;
         (this.callbacks.onPauseToggle || this.callbacks.onPauseRequested)?.();
@@ -710,7 +806,6 @@ export class ArenaEngine {
         this._tpsRightOff = 0.46;
         this._tpsUpOff = 0.18;
       }
-      this._smoothEyeY = null;
     }
     this.sound.playSwitch();
     this._emitHudState(true);
@@ -724,6 +819,15 @@ export class ArenaEngine {
       this.weaponSystem.setActiveViewmodel(weaponId, !this.thirdPerson);
       this.weaponSystem.triggerSwitch();
       this.sound.playSwitch();
+      if (
+        weaponId === 'rifle' &&
+        this.player.ammo.rifle.mag <= 0 &&
+        this.player.ammo.rifle.reserve > 0 &&
+        this.player.hasRightArm() &&
+        this.player.startReload()
+      ) {
+        this.sound.playReload();
+      }
       this._emitHudState(true);
     }
   }
@@ -782,8 +886,8 @@ export class ArenaEngine {
     if (!this.mouseDown && !this.adsDown) return;
 
     const isKnife = p.activeWeapon === 'knife';
-    const minCos = isKnife ? 0.94 : this.adsDown ? 0.985 : 0.988;
-    const range = isKnife ? 3.5 : 26;
+    const minCos = isKnife ? 0.94 : 0.985;
+    const range = isKnife ? 3.5 : 28;
     const target = this._findTouchAimTarget(minCos, range);
     if (!target) return;
 
@@ -838,10 +942,9 @@ export class ArenaEngine {
   _getPlayerAimRay() {
     const p = this.player;
     if (!this.thirdPerson) {
-      return {
-        origin: _aimOutOrigin.copy(this.camera.position),
-        dir: _aimOutDir.set(0, 0, -1).applyQuaternion(this.camera.quaternion).normalize(),
-      };
+      _aimOutOrigin.copy(this.camera.position);
+      _aimOutDir.set(0, 0, -1).applyQuaternion(this.camera.quaternion).normalize();
+      return _aimRayOut;
     }
 
     const eyeHeight = Math.max(0.45, 1.60 - p.crouchAlpha * 0.58 - p.getStanceDrop());
@@ -857,13 +960,14 @@ export class ArenaEngine {
     for (let i = 0; i < this.combatants.length; i += 1) {
       const other = this.combatants[i];
       if (other === p || !other.alive) continue;
-      const res = other.raycastHit(rayStart, camDir, bestDist);
+      const res = other.raycastHit(rayStart, camDir, bestDist, _combatantHitScratch);
       if (res && res.distance < bestDist) bestDist = res.distance;
     }
 
     const aimPoint = rayStart.addScaledVector(camDir, bestDist);
-    const dir = _aimOutDir.subVectors(aimPoint, origin).normalize();
-    return { origin: _aimOutOrigin.copy(origin), dir };
+    _aimOutOrigin.copy(origin);
+    _aimOutDir.subVectors(aimPoint, origin).normalize();
+    return _aimRayOut;
   }
 
   _tryPlayerFire(isClick) {
@@ -887,8 +991,16 @@ export class ArenaEngine {
     if (p.activeWeapon === 'grenade') {
       this._throwGrenade(p, origin, dir);
       if (p.ammo.grenade.mag <= 0) {
-        setTimeout(() => {
-          if (!this.disposed && this.state === 'playing' && !this.paused && this.player?.alive && this.player.activeWeapon === 'grenade') {
+        if (this._grenadeSwitchTimer) clearTimeout(this._grenadeSwitchTimer);
+        this._grenadeSwitchTimer = setTimeout(() => {
+          this._grenadeSwitchTimer = null;
+          if (
+            !this.disposed &&
+            this.state === 'playing' &&
+            this.player?.alive &&
+            this.player.activeWeapon === 'grenade' &&
+            this.player.ammo.grenade.mag <= 0
+          ) {
             this._switchPlayerWeapon(this.player.ammo.rifle.mag > 0 ? 'rifle' : 'knife');
           }
         }, 280);
@@ -897,12 +1009,20 @@ export class ArenaEngine {
     }
 
     if (p.activeWeapon === 'knife' && p.grounded && !p.isLegCrippled()) {
-      const fwd = new THREE.Vector3(dir.x, 0, dir.z).normalize();
-      p.vel.addScaledVector(fwd, 4.2);
+      _bleedVel.set(dir.x, 0, dir.z).normalize();
+      p.vel.addScaledVector(_bleedVel, 4.2);
     }
 
     const effectiveAds = this.adsDown && p.hasLeftArm() && p.hasRightArm();
     this._executeFire(p, origin, dir, effectiveAds);
+
+    // Auto-reload at 0 magazine ammo when reserve ammo remains
+    if (p.activeWeapon === 'rifle' && am.mag <= 0 && am.reserve > 0 && p.hasRightArm() && !p.isReloading) {
+      if (p.startReload()) {
+        this.adsDown = false;
+        this.sound.playReload();
+      }
+    }
   }
 
   _throwQuickGrenade() {
@@ -912,8 +1032,16 @@ export class ArenaEngine {
     const { origin, dir } = this._getPlayerAimRay();
     this._throwGrenade(p, origin, dir);
     if (p.activeWeapon === 'grenade' && p.ammo.grenade.mag <= 0) {
-      setTimeout(() => {
-        if (!this.disposed && this.state === 'playing' && !this.paused && this.player?.alive && this.player.activeWeapon === 'grenade') {
+      if (this._grenadeSwitchTimer) clearTimeout(this._grenadeSwitchTimer);
+      this._grenadeSwitchTimer = setTimeout(() => {
+        this._grenadeSwitchTimer = null;
+        if (
+          !this.disposed &&
+          this.state === 'playing' &&
+          this.player?.alive &&
+          this.player.activeWeapon === 'grenade' &&
+          this.player.ammo.grenade.mag <= 0
+        ) {
           this._switchPlayerWeapon(this.player.ammo.rifle.mag > 0 ? 'rifle' : 'knife');
         }
       }, 280);
@@ -927,7 +1055,7 @@ export class ArenaEngine {
     am.mag -= 1;
     thrower.fireCooldown = 0.65;
 
-    const distToPlayer = thrower.isPlayer ? 0 : thrower.pos.distanceTo(this.player.pos);
+    const distToPlayer = thrower.isPlayer || !this.player ? 0 : thrower.pos.distanceTo(this.player.pos);
     const audioGain = thrower.isPlayer ? 1.0 : Math.max(0, 1.0 - distToPlayer / 30);
     this.sound.playGrenadePin(audioGain);
 
@@ -938,7 +1066,7 @@ export class ArenaEngine {
     if (thrower.animator) thrower.animator.triggerSlash();
 
     if (this.isMultiplayer && !this.isHost && thrower.isPlayer) {
-      this.callbacks.sendPacket?.(
+      this._sendNet(
         {
           type: 'c_grenade',
           origin: [origin.x, origin.y, origin.z],
@@ -959,7 +1087,7 @@ export class ArenaEngine {
     this.weaponSystem.spawnGrenade(spawnPos, dir, thrower, thrower.vel, gid);
 
     if (this.isMultiplayer && this.isHost) {
-      this.callbacks.sendPacket?.(
+      this._sendNet(
         {
           type: 'ev_grenade',
           gid,
@@ -988,7 +1116,7 @@ export class ArenaEngine {
 
     if (this.isMultiplayer && this.isHost && g.gid != null) {
       this._explodedGids.add(g.gid);
-      this.callbacks.sendPacket?.(
+      this._sendNet(
         { type: 'ev_explode', gid: g.gid, pos: [g.pos.x, g.pos.y, g.pos.z] },
         'control'
       );
@@ -1017,7 +1145,7 @@ export class ArenaEngine {
       if (dist > radius) continue;
 
       const dir = delta.clone().divideScalar(Math.max(0.01, dist));
-      const wall = dist > 0.45 ? this.arena.raycast(blastCenter, dir, dist - 0.25) : null;
+      const wall = dist > 0.45 ? this.arena.raycast(blastCenter, dir, dist - 0.25, _rayHitScratch) : null;
       if (wall && wall.distance < dist - 0.35) continue;
 
       const falloff = Math.max(0.18, 1.0 - (dist / radius) * 0.82);
@@ -1065,7 +1193,7 @@ export class ArenaEngine {
         }
 
         if (this.isMultiplayer && this.isHost) {
-          this.callbacks.sendPacket?.(
+          this._sendNet(
             {
               type: 'ev_damage',
               shooterId: g.thrower?.id || null,
@@ -1199,7 +1327,7 @@ export class ArenaEngine {
     }
 
     if (broadcast && this.isMultiplayer && this.isHost) {
-      this.callbacks.sendPacket?.(
+      this._sendNet(
         {
           type: 'ev_sever',
           victimId: victim.id,
@@ -1225,7 +1353,7 @@ export class ArenaEngine {
     if (am.mag !== Infinity) am.mag = Math.max(0, am.mag - 1);
     shooter.fireCooldown = st.fireRate * cooldownMult;
 
-    const distToPlayer = shooter.isPlayer ? 0 : shooter.pos.distanceTo(this.player.pos);
+    const distToPlayer = shooter.isPlayer || !this.player ? 0 : shooter.pos.distanceTo(this.player.pos);
     const audioGain = shooter.isPlayer ? 1.0 : Math.max(0, 1.0 - distToPlayer / 34);
 
     if (shooter.activeWeapon === 'rifle') this.sound.playRifle(audioGain);
@@ -1285,8 +1413,10 @@ export class ArenaEngine {
     const spreadAmt =
       ((isADS ? st.adsSpread : st.spread) + oneHandSpread) * (1 - (shooter.crouchAlpha || 0) * 0.22);
 
-    const victimHits = new Map();
-    const tracerSegments = [];
+    const victimHits = this._singleVictimHits;
+    victimHits.clear();
+    const collectTracers = this.isMultiplayer && st.id !== 'knife';
+    const tracerSegments = collectTracers ? [] : null;
 
     const dir = _fireDir.copy(baseDir);
     if (spreadAmt > 0) {
@@ -1304,11 +1434,14 @@ export class ArenaEngine {
     for (let i = 0; i < this.combatants.length; i += 1) {
       const other = this.combatants[i];
       if (other === shooter || !other.alive) continue;
-      const res = other.raycastHit(origin, dir, maxT);
+      const res = other.raycastHit(origin, dir, maxT, _combatantHitScratch);
       if (res && res.distance < maxT) {
         maxT = res.distance;
         hitTarget = other;
-        hitRes = res;
+        _bestHitScratch.distance = res.distance;
+        _bestHitScratch.point.copy(res.point);
+        _bestHitScratch.zone = res.zone;
+        hitRes = _bestHitScratch;
       }
     }
 
@@ -1330,12 +1463,15 @@ export class ArenaEngine {
         _magTo.divideScalar(dist);
         const dot = dir.dot(_magTo);
         if (dot > bestMagDot) {
-          const snapRes = other.raycastHit(origin, _magTo, maxT);
+          const snapRes = other.raycastHit(origin, _magTo, maxT, _combatantHitScratch);
           if (snapRes && snapRes.distance < maxT) {
             bestMagDot = dot;
             maxT = snapRes.distance;
             hitTarget = other;
-            hitRes = snapRes;
+            _bestHitScratch.distance = snapRes.distance;
+            _bestHitScratch.point.copy(snapRes.point);
+            _bestHitScratch.zone = snapRes.zone;
+            hitRes = _bestHitScratch;
           }
         }
       }
@@ -1355,7 +1491,6 @@ export class ArenaEngine {
         _meleeFwd.copy(_meleeTo).divideScalar(Math.max(0.001, dist));
         if (_meleeFwd.dot(baseDir) < 0.72) continue;
 
-        // Pass null when checking wallBlock? No, wallHit isn't needed for knife anyway, use dedicated scratch check carefully:
         const wallBlock = this.arena.raycast(origin, _meleeFwd, dist, _rayHitWallBlockScratch);
         if (wallBlock && wallBlock.distance < dist - 0.15) continue;
 
@@ -1365,11 +1500,10 @@ export class ArenaEngine {
 
         bestMeleeDist = dist;
         hitTarget = other;
-        hitRes = {
-          distance: dist,
-          point: (isHeadSlash ? _meleeHead : _meleeTorso).clone(),
-          zone: isHeadSlash ? 'head' : 'chest',
-        };
+        _bestHitScratch.distance = dist;
+        _bestHitScratch.point.copy(isHeadSlash ? _meleeHead : _meleeTorso);
+        _bestHitScratch.zone = isHeadSlash ? 'head' : 'chest';
+        hitRes = _bestHitScratch;
       }
     }
 
@@ -1382,31 +1516,37 @@ export class ArenaEngine {
         dmg,
         zone: hitRes.zone,
         point: hitRes.point,
-        dir: dir.clone(),
+        dir: _fireOrigin.copy(dir),
         dist: hitRes.distance,
         headshot: isHead,
       });
 
-      if (this.bloodEnabled) {
-        this.ragdolls.spawnBloodBurst(hitRes.point, _bleedVel.copy(dir).multiplyScalar(2.2), 6, false);
-      } else {
-        this.weaponSystem.spawnImpactSparks(hitRes.point, _bleedVel.copy(dir).negate(), 6);
+      if (hitTarget.spawnProtectTimer <= 0) {
+        if (this.bloodEnabled) {
+          this.ragdolls.spawnBloodBurst(hitRes.point, _bleedVel.copy(dir).multiplyScalar(3.0), 6, false);
+        } else {
+          this.weaponSystem.spawnImpactSparks(hitRes.point, _bleedVel.copy(dir).negate(), 6);
+        }
       }
 
       if (st.id !== 'knife') {
-        const tracerOrigin = hitRes.distance < 0.75 ? _fireOrigin.copy(origin).lerp(muzzleStart, 0.35) : muzzleStart;
+        const tracerOrigin = hitRes.distance < 0.75 ? _fireEndPt.copy(origin).lerp(muzzleStart, 0.35) : muzzleStart;
         this.weaponSystem.spawnTracer(tracerOrigin, hitRes.point, st.tracerColor);
-        tracerSegments.push({ end: [hitRes.point.x, hitRes.point.y, hitRes.point.z], wallNormal: null });
+        if (collectTracers) {
+          tracerSegments.push({ end: [hitRes.point.x, hitRes.point.y, hitRes.point.z], wallNormal: null });
+        }
       }
     } else {
       const endPt = wallHit ? wallHit.point : _fireEndPt.copy(origin).addScaledVector(dir, st.range);
       if (st.id !== 'knife') {
         const tracerOrigin = wallHit && wallHit.distance < 0.75 ? _fireOrigin.copy(origin).lerp(muzzleStart, 0.35) : muzzleStart;
         this.weaponSystem.spawnTracer(tracerOrigin, endPt, st.tracerColor);
-        tracerSegments.push({
-          end: [endPt.x, endPt.y, endPt.z],
-          wallNormal: wallHit ? [wallHit.normal.x, wallHit.normal.y, wallHit.normal.z] : null,
-        });
+        if (collectTracers) {
+          tracerSegments.push({
+            end: [endPt.x, endPt.y, endPt.z],
+            wallNormal: wallHit ? [wallHit.normal.x, wallHit.normal.y, wallHit.normal.z] : null,
+          });
+        }
       }
       if (wallHit) {
         this.weaponSystem.spawnImpactSparks(wallHit.point, wallHit.normal, 5);
@@ -1433,7 +1573,8 @@ export class ArenaEngine {
           headshot: info.headshot,
         });
       }
-      this.callbacks.sendPacket?.(
+      victimHits.clear();
+      this._sendNet(
         {
           type: 'c_fire',
           weapon: shooter.activeWeapon,
@@ -1457,7 +1598,7 @@ export class ArenaEngine {
     }
 
     if (this.isMultiplayer && this.isHost) {
-      this.callbacks.sendPacket?.(
+      this._sendNet(
         {
           type: 'ev_fire',
           shooterId: shooter.id,
@@ -1470,8 +1611,9 @@ export class ArenaEngine {
       );
     }
 
-    const anyKill = this._applyAuthoritativeHits(shooter, st, victimHits);
-    if (shooter.isPlayer && anyHit) {
+    const { anyKill, anyDamaged } = this._applyAuthoritativeHits(shooter, st, victimHits, true);
+    victimHits.clear();
+    if (shooter.isPlayer && anyDamaged) {
       if (st.id === 'knife') {
         this.sound.playKnifeHit();
         this.camShake = Math.min(0.06, this.camShake + 0.022);
@@ -1481,20 +1623,21 @@ export class ArenaEngine {
     }
   }
 
-  _applyAuthoritativeHits(shooter, st, victimHits) {
+  _applyAuthoritativeHits(shooter, st, victimHits, skipImpactFx = false) {
     let anyKill = false;
+    let anyDamaged = false;
     for (const [victim, info] of victimHits.entries()) {
       victim.lastAttacker = shooter;
       const result = victim.applyDamage(info.dmg);
 
-      if (this.bloodEnabled) {
+      if (result.actualDmg > 0 && this.bloodEnabled) {
         const wallBehind = this.arena.raycast(info.point, info.dir, 2.4, _rayHitScratch);
         if (wallBehind && wallBehind.distance < 2.4) {
           this.ragdolls.spawnWallBloodSplatter(wallBehind.point, wallBehind.normal, 0.68);
         }
       }
 
-      if (victim.isPlayer) {
+      if (result.actualDmg > 0 && victim.isPlayer) {
         this.sound.playHurt();
         this.camShake = Math.min(0.06, this.camShake + 0.025);
         this.callbacks.onHudEvent?.({
@@ -1507,19 +1650,23 @@ export class ArenaEngine {
 
       if (result.killed) {
         anyKill = true;
+        anyDamaged = true;
         this._handleKill(shooter, victim, info, st);
       } else if (result.actualDmg > 0) {
+        anyDamaged = true;
         const kb = st.hitKnockback || 1.5;
         victim.vel.x += info.dir.x * kb;
         victim.vel.z += info.dir.z * kb;
-        if (this.bloodEnabled) {
-          this.ragdolls.spawnBloodBurst(info.point, info.dir.clone().multiplyScalar(3.4), 6, false);
-        } else {
-          this.weaponSystem.spawnImpactSparks(info.point, info.dir.clone().negate(), 5);
+        if (!skipImpactFx) {
+          if (this.bloodEnabled) {
+            this.ragdolls.spawnBloodBurst(info.point, _bleedVel.copy(info.dir).multiplyScalar(3.4), 6, false);
+          } else {
+            this.weaponSystem.spawnImpactSparks(info.point, _bleedVel.copy(info.dir).negate(), 5);
+          }
         }
 
         if (this.isMultiplayer && this.isHost) {
-          this.callbacks.sendPacket?.(
+          this._sendNet(
             {
               type: 'ev_damage',
               shooterId: shooter.id,
@@ -1542,10 +1689,14 @@ export class ArenaEngine {
         }
       }
     }
-    return anyKill;
+    return { anyKill, anyDamaged };
   }
 
   _handleKill(killer, victim, hitInfo, weaponStats) {
+    this._standingsVersion += 1;
+    victim.isReloading = false;
+    victim.reloadTimer = 0;
+    victim.lifeSeq += 1;
     const isSelfKill = !killer || killer === victim;
     if (!isSelfKill) {
       killer.kills += 1;
@@ -1613,8 +1764,10 @@ export class ArenaEngine {
       type: 'killfeed',
       killerName: killer ? killer.name : victim.name,
       killerColor: killer ? killer.palette.hex : victim.palette.hex,
+      killerIsBot: Boolean(killer && !killer.isHuman),
       victimName: victim.name,
       victimColor: victim.palette.hex,
+      victimIsBot: Boolean(!victim.isHuman),
       weaponLabel: weaponStats.label,
       isHeadshot: Boolean(hitInfo.headshot),
       dismemberedZone,
@@ -1627,9 +1780,13 @@ export class ArenaEngine {
       else if (this.multiKillCount >= 4) tags.push('RAMPAGE');
       if (hitInfo.headshot) tags.push('HEADSHOT');
       if (dismemberedZone) tags.push('DISMEMBERED');
+      const tagsText = tags.length ? tags.join(' · ') : '';
       this.callbacks.onHudEvent?.({
         type: 'banner',
-        text: `ELIMINATED ${victim.name}${tags.length ? ' · ' + tags.join(' · ') : ''}`,
+        victimName: victim.name,
+        victimIsBot: Boolean(!victim.isHuman),
+        tagsText,
+        text: `ELIMINATED ${victim.name}${tagsText ? ' · ' + tagsText : ''}`,
       });
     }
 
@@ -1646,11 +1803,12 @@ export class ArenaEngine {
       this.callbacks.onHudEvent?.({
         type: 'death',
         killerName: isSelfKill ? 'YOURSELF' : killer.name,
+        killerIsBot: Boolean(!isSelfKill && killer && !killer.isHuman),
       });
     }
 
     if (this.isMultiplayer && this.isHost) {
-      this.callbacks.sendPacket?.(
+      this._sendNet(
         {
           type: 'ev_kill',
           killerId: killer?.id || null,
@@ -1697,6 +1855,7 @@ export class ArenaEngine {
   forceGameOver() {
     this.state = 'gameover';
     this.paused = false;
+    this._gameoverRendered = false;
     this._clearAllActiveInputs();
     this.sound.resume();
     if (this.player) {
@@ -1708,10 +1867,11 @@ export class ArenaEngine {
     if (this.state === 'gameover') return;
     const standings = this.getStandings();
     if (this.isMultiplayer && this.isHost) {
-      this.callbacks.sendPacket?.({ type: 'ev_gameover', standings }, 'control');
+      this._sendNet({ type: 'ev_gameover', standings }, 'control');
     }
     this.state = 'gameover';
     this.paused = false;
+    this._gameoverRendered = false;
     this._clearAllActiveInputs();
     this.sound.resume();
     if (this.player) {
@@ -1722,7 +1882,11 @@ export class ArenaEngine {
   }
 
   getStandings() {
-    return [...this.combatants]
+    if (this._cachedStandingsVer === this._standingsVersion && this._standingsCache.length === this.combatants.length) {
+      return this._standingsCache;
+    }
+    this._cachedStandingsVer = this._standingsVersion;
+    this._standingsCache = [...this.combatants]
       .sort((a, b) => b.kills - a.kills || a.deaths - b.deaths)
       .map((c) => ({
         id: c.id,
@@ -1734,6 +1898,7 @@ export class ArenaEngine {
         isHuman: c.isHuman,
         isPlayer: c.isPlayer,
       }));
+    return this._standingsCache;
   }
 
   _checkPickups(combatant) {
@@ -1741,7 +1906,10 @@ export class ArenaEngine {
     for (let i = 0; i < this.arena.pickups.length; i += 1) {
       const pk = this.arena.pickups[i];
       if (!pk.active) continue;
-      if (combatant.pos.distanceToSquared(pk.position) > 1.35 * 1.35) continue;
+      const dx = combatant.pos.x - pk.position.x;
+      const dz = combatant.pos.z - pk.position.z;
+      const dy = Math.abs(combatant.pos.y - pk.position.y);
+      if (dx * dx + dz * dz > 1.55 * 1.55 || dy > 1.35) continue;
 
       let consumed = false;
       if (pk.kind === 'health' && (combatant.hp < 100 || combatant.bleedRate > 0)) {
@@ -1760,14 +1928,16 @@ export class ArenaEngine {
 
       if (consumed) {
         pk.active = false;
+        pk.mesh.visible = false;
         pk.respawnTimer = pk.respawnSec;
         if (!combatant.isPlayer) combatant._redrawNameplate();
         if (combatant.isPlayer) {
           this.sound.playPickup();
           this.callbacks.onHudEvent?.({ type: 'pickup' });
+          this._emitHudState(true);
         }
         if (this.isMultiplayer && this.isHost) {
-          this.callbacks.sendPacket?.(
+          this._sendNet(
             {
               type: 'ev_pickup',
               index: i,
@@ -1820,7 +1990,6 @@ export class ArenaEngine {
         this.jumpBufferTimer = 0;
         this.wasPlayerGrounded = true;
         this.landDip = 0;
-        this._smoothEyeY = null;
         this.tpsCamDist = 2.15;
         this.tpsAdsAlpha = 0;
         this.tpsRecoilZ = 0;
@@ -1831,7 +2000,7 @@ export class ArenaEngine {
         this._lastCountdownSec = -1;
         this.callbacks.onHudEvent?.({ type: 'respawn' });
         if (this.isMultiplayer && this.isHost) {
-          this.callbacks.sendPacket?.(
+          this._sendNet(
             { type: 'ev_respawn', id: p.id, pos: [sp.position.x, sp.position.y, sp.position.z], yaw: sp.yaw },
             'control'
           );
@@ -1873,31 +2042,34 @@ export class ArenaEngine {
       }
     }
 
+    const blockInput = this.paused;
     let fwdInput = 0;
     let rightInput = 0;
-    if (this.keys['KeyW'] || this.keys['ArrowUp']) fwdInput += 1;
-    if (this.keys['KeyS'] || this.keys['ArrowDown']) fwdInput -= 1;
-    if (this.keys['KeyD'] || this.keys['ArrowRight']) rightInput += 1;
-    if (this.keys['KeyA'] || this.keys['ArrowLeft']) rightInput -= 1;
-    if (this.isTouchMode) {
-      fwdInput = THREE.MathUtils.clamp(fwdInput + this.touchMoveY, -1, 1);
-      rightInput = THREE.MathUtils.clamp(rightInput + this.touchMoveX, -1, 1);
+    if (!blockInput) {
+      if (this.keys['KeyW'] || this.keys['ArrowUp']) fwdInput += 1;
+      if (this.keys['KeyS'] || this.keys['ArrowDown']) fwdInput -= 1;
+      if (this.keys['KeyD'] || this.keys['ArrowRight']) rightInput += 1;
+      if (this.keys['KeyA'] || this.keys['ArrowLeft']) rightInput -= 1;
+      if (this.isTouchMode) {
+        fwdInput = THREE.MathUtils.clamp(fwdInput + this.touchMoveY, -1, 1);
+        rightInput = THREE.MathUtils.clamp(rightInput + this.touchMoveX, -1, 1);
+      }
     }
 
     const crippled = p.isLegCrippled();
     const bothLegsLost = p.hasBothLegsSevered();
-    const shiftHeld = Boolean(this.keys['ShiftLeft'] || this.keys['ShiftRight']);
-    let wantCrouch = !crippled && (Boolean(this.keys['KeyC']) || (this.isTouchMode && this.touchCrouch));
+    const shiftHeld = !blockInput && Boolean(this.keys['ShiftLeft'] || this.keys['ShiftRight']);
+    let wantCrouch = !blockInput && !crippled && (Boolean(this.keys['KeyC']) || (this.isTouchMode && this.touchCrouch));
     if (!crippled && !wantCrouch && p.crouchAlpha > 0.04) {
       _plCeilOrig.set(p.pos.x, p.pos.y + 0.9, p.pos.z);
       const ceilCheck = this.arena.raycast(_plCeilOrig, _upVec, 1.05, _rayHitScratch);
       if (ceilCheck && ceilCheck.distance < 0.96) wantCrouch = true;
     }
     p.isCrouching = wantCrouch;
-    p.crouchAlpha = THREE.MathUtils.lerp(p.crouchAlpha, wantCrouch ? 1 : 0, Math.min(1, dt * 13));
+    p.crouchAlpha = THREE.MathUtils.lerp(p.crouchAlpha, wantCrouch ? 1 : 0, 1 - Math.exp(-13 * dt));
     p.height = Math.max(0.75, THREE.MathUtils.lerp(1.76, 1.14, p.crouchAlpha) - p.getStanceDrop());
 
-    const effectiveAds = this.adsDown && p.hasLeftArm() && p.hasRightArm();
+    const effectiveAds = !blockInput && this.adsDown && p.hasLeftArm() && p.hasRightArm();
     const wantSprint =
       ((shiftHeld && fwdInput > 0) || (this.isTouchMode && this.touchSprint && fwdInput > 0.45)) &&
       !effectiveAds &&
@@ -1921,8 +2093,8 @@ export class ArenaEngine {
     }
 
     this.coyoteTimer = p.grounded ? 0.11 : Math.max(0, this.coyoteTimer - dt);
-    this.jumpBufferTimer = Math.max(0, this.jumpBufferTimer - dt);
-    if (this.jumpBufferTimer > 0 && this.coyoteTimer > 0 && !crippled) {
+    this.jumpBufferTimer = blockInput ? 0 : Math.max(0, this.jumpBufferTimer - dt);
+    if (!blockInput && this.jumpBufferTimer > 0 && this.coyoteTimer > 0 && !crippled) {
       p.vel.y = 7.75;
       p.grounded = false;
       this.coyoteTimer = 0;
@@ -1930,8 +2102,9 @@ export class ArenaEngine {
     }
 
     const accel = p.grounded ? 15.0 : 5.5;
-    p.vel.x = THREE.MathUtils.lerp(p.vel.x, wishDir.x * maxSpeed, Math.min(1, dt * accel));
-    p.vel.z = THREE.MathUtils.lerp(p.vel.z, wishDir.z * maxSpeed, Math.min(1, dt * accel));
+    const velAlpha = 1 - Math.exp(-accel * dt);
+    p.vel.x = THREE.MathUtils.lerp(p.vel.x, wishDir.x * maxSpeed, velAlpha);
+    p.vel.z = THREE.MathUtils.lerp(p.vel.z, wishDir.z * maxSpeed, velAlpha);
     p.vel.y -= 20.5 * dt;
 
     const preFallVy = p.vel.y;
@@ -1948,6 +2121,7 @@ export class ArenaEngine {
     this.landDip = THREE.MathUtils.lerp(this.landDip, 0, dampFast);
 
     const horizSpeed = Math.hypot(p.vel.x, p.vel.z);
+    this._playerHorizSpeed = horizSpeed;
     if (p.grounded && horizSpeed > 1.2) {
       this.footstepTimer -= dt * (wantSprint ? 1.35 : wantCrouch ? 0.72 : 1.0);
       if (this.footstepTimer <= 0) {
@@ -1956,7 +2130,7 @@ export class ArenaEngine {
       }
     }
 
-    if (this.isTouchMode && (this.mouseDown || this.adsDown)) {
+    if (!blockInput && this.isTouchMode && (this.mouseDown || this.adsDown)) {
       this._applyTouchAimMagnetism(dt);
     }
 
@@ -1967,18 +2141,12 @@ export class ArenaEngine {
     this.camRecoilPitch = THREE.MathUtils.lerp(this.camRecoilPitch, 0, dampRec);
     this.camRecoilYaw = THREE.MathUtils.lerp(this.camRecoilYaw, 0, dampRec);
     this.camShake = Math.max(0, this.camShake - dt * 0.28);
-    this.tpsRecoilZ = THREE.MathUtils.lerp(this.tpsRecoilZ, 0, Math.min(1, dt * 15));
+    this.tpsRecoilZ = THREE.MathUtils.lerp(this.tpsRecoilZ, 0, 1 - Math.exp(-15 * dt));
 
     const shakeX = (Math.random() - 0.5) * this.camShake;
     const shakeY = (Math.random() - 0.5) * this.camShake;
     const bob = p.grounded && horizSpeed > 0.5 ? Math.sin(this.weaponSystem.bobPhase * 2) * (wantCrouch ? 0.012 : 0.022) : 0;
     const eyeHeight = Math.max(0.45, 1.60 - p.crouchAlpha * 0.58 - p.getStanceDrop());
-    const targetEyeY = p.pos.y + eyeHeight;
-    if (this._smoothEyeY === null || Math.abs(targetEyeY - this._smoothEyeY) > 1.2) {
-      this._smoothEyeY = targetEyeY;
-    } else {
-      this._smoothEyeY = THREE.MathUtils.lerp(this._smoothEyeY, targetEyeY, 1 - Math.exp(-16 * dt));
-    }
 
     const camPitch = THREE.MathUtils.clamp(p.pitch + this.camRecoilPitch + shakeY, -1.52, 1.52);
     const camYaw = p.yaw + this.camRecoilYaw + shakeX;
@@ -1986,7 +2154,7 @@ export class ArenaEngine {
     if (this.thirdPerson) {
       const targetTpsAds =
         effectiveAds && p.activeWeapon !== 'knife' && p.activeWeapon !== 'grenade' && !p.isReloading && !wantSprint ? 1 : 0;
-      this.tpsAdsAlpha = THREE.MathUtils.lerp(this.tpsAdsAlpha, targetTpsAds, Math.min(1, dt * 14));
+      this.tpsAdsAlpha = THREE.MathUtils.lerp(this.tpsAdsAlpha, targetTpsAds, 1 - Math.exp(-14 * dt));
 
       const tpsPitch = THREE.MathUtils.clamp(camPitch, -1.28, 1.28);
       _tpsQCam.setFromEuler(_tpsEuler.set(tpsPitch, camYaw, 0, 'YXZ'));
@@ -1994,43 +2162,57 @@ export class ArenaEngine {
       const camRight = _tpsCamRight.set(1, 0, 0).applyQuaternion(_tpsQCam);
       const camUp = _tpsCamUp.set(0, 1, 0).applyQuaternion(_tpsQCam);
 
-      const pivot = _tpsPivot.set(p.pos.x, this._smoothEyeY - this.landDip, p.pos.z);
+      const pivot = _tpsPivot.set(p.pos.x, p.pos.y + eyeHeight + bob * 0.4 - this.landDip, p.pos.z);
       let targetRight = THREE.MathUtils.lerp(0.46, 0.38, this.tpsAdsAlpha);
       let targetUp = THREE.MathUtils.lerp(0.18, 0.10, this.tpsAdsAlpha);
       const desiredBack = THREE.MathUtils.lerp(2.15, 1.32, this.tpsAdsAlpha);
 
-      const upWall = this.arena.raycast(pivot, camUp, targetUp + 0.20, _rayHitScratch);
-      if (upWall && upWall.distance < targetUp + 0.20) {
-        targetUp = Math.max(0.02, upWall.distance - 0.20);
+      const upWall = this.arena.raycast(pivot, camUp, targetUp + 0.24, _rayHitScratch);
+      if (upWall && upWall.distance < targetUp + 0.24) {
+        targetUp = Math.max(0.02, upWall.distance - 0.24);
       }
 
-      const shoulderWallA = this.arena.raycast(pivot, camRight, targetRight + 0.24, _rayHitScratch);
-      if (shoulderWallA && shoulderWallA.distance < targetRight + 0.24) {
-        targetRight = Math.max(0.02, shoulderWallA.distance - 0.24);
+      const shoulderWallA = this.arena.raycast(pivot, camRight, targetRight + 0.26, _rayHitScratch);
+      if (shoulderWallA && shoulderWallA.distance < targetRight + 0.26) {
+        targetRight = Math.max(0.02, shoulderWallA.distance - 0.26);
       }
       _tpsUpProbeOrigin.copy(pivot).addScaledVector(camUp, targetUp);
-      const shoulderWallB = this.arena.raycast(_tpsUpProbeOrigin, camRight, targetRight + 0.24, _rayHitScratch);
-      if (shoulderWallB && shoulderWallB.distance < targetRight + 0.24) {
-        targetRight = Math.max(0.02, shoulderWallB.distance - 0.24);
+      const shoulderWallB = this.arena.raycast(_tpsUpProbeOrigin, camRight, targetRight + 0.26, _rayHitScratch);
+      if (shoulderWallB && shoulderWallB.distance < targetRight + 0.26) {
+        targetRight = Math.max(0.02, shoulderWallB.distance - 0.26);
       }
 
-      const offInAlpha = 1 - Math.exp(-24 * dt);
-      const offOutAlpha = 1 - Math.exp(-10 * dt);
-      this._tpsRightOff = THREE.MathUtils.lerp(
-        this._tpsRightOff,
-        targetRight,
-        targetRight < this._tpsRightOff ? offInAlpha : offOutAlpha
-      );
-      this._tpsUpOff = THREE.MathUtils.lerp(
-        this._tpsUpOff,
-        targetUp,
-        targetUp < this._tpsUpOff ? offInAlpha : offOutAlpha
-      );
+      // Direct diagonal probe from head pivot to shoulder pivot so thin posts never trap shoulderPivot inside a mesh
+      _tpsDiagDir.set(0, 0, 0).addScaledVector(camRight, targetRight).addScaledVector(camUp, targetUp);
+      const diagLen = _tpsDiagDir.length();
+      if (diagLen > 1e-4) {
+        _tpsDiagDir.multiplyScalar(1 / diagLen);
+        const diagWall = this.arena.raycast(pivot, _tpsDiagDir, diagLen + 0.24, _rayHitScratch);
+        if (diagWall && diagWall.distance < diagLen + 0.24) {
+          const scale = Math.max(0, (diagWall.distance - 0.24) / diagLen);
+          targetRight = Math.max(0.02, targetRight * scale);
+          targetUp = Math.max(0.02, targetUp * scale);
+        }
+      }
+
+      // Hard-clamp inward immediately (zero wall poke), smooth gently outward
+      const offOutAlpha = 1 - Math.exp(-9 * dt);
+      this._tpsRightOff = targetRight < this._tpsRightOff
+        ? targetRight
+        : THREE.MathUtils.lerp(this._tpsRightOff, targetRight, offOutAlpha);
+      this._tpsUpOff = targetUp < this._tpsUpOff
+        ? targetUp
+        : THREE.MathUtils.lerp(this._tpsUpOff, targetUp, offOutAlpha);
 
       const shoulderPivot = _tpsShoulderPivot
         .copy(pivot)
         .addScaledVector(camRight, this._tpsRightOff)
         .addScaledVector(camUp, this._tpsUpOff);
+
+      const nearHalfH = Math.tan(THREE.MathUtils.degToRad(this.camera.fov * 0.5)) * this.camera.near;
+      const nearHalfW = nearHalfH * Math.max(1.0, this.camera.aspect);
+      const probeHalfW = THREE.MathUtils.clamp(nearHalfW + 0.10, 0.18, 0.28);
+      const probeHalfH = THREE.MathUtils.clamp(nearHalfH + 0.08, 0.14, 0.22);
 
       const backDir = _tpsBackDir.copy(camFwd).negate();
       const camRes = this.arena.resolveCameraPosition(
@@ -2039,43 +2221,52 @@ export class ArenaEngine {
         camRight,
         camUp,
         desiredBack,
-        0.22
+        probeHalfW,
+        probeHalfH
       );
 
-      const distAlpha = camRes.whiskerDist < this.tpsCamDist ? 1 - Math.exp(-26 * dt) : 1 - Math.exp(-9 * dt);
-      this.tpsCamDist = THREE.MathUtils.lerp(this.tpsCamDist, camRes.whiskerDist, distAlpha);
-      const finalDist = Math.min(this.tpsCamDist + this.tpsRecoilZ, camRes.centerDist);
+      const distAlpha = camRes.smoothDist < this.tpsCamDist ? 1 - Math.exp(-24 * dt) : 1 - Math.exp(-7.5 * dt);
+      this.tpsCamDist = THREE.MathUtils.lerp(this.tpsCamDist, camRes.smoothDist, distAlpha);
+      this.tpsCamDist = Math.min(this.tpsCamDist, camRes.hardDist);
+      const finalDist = Math.min(this.tpsCamDist + this.tpsRecoilZ, camRes.hardDist);
       this.tpsActualDist = finalDist;
 
       this.camera.position.copy(shoulderPivot).addScaledVector(backDir, finalDist);
-      this.arena.resolveSphere(this.camera.position, null, 0.16, 0, 1);
-      this.camera.position.y = Math.max(p.pos.y + 0.22, this.camera.position.y);
+      this.camera.position.y = Math.max(0.24, p.pos.y + 0.22, this.camera.position.y);
+      this.camera.position.x = THREE.MathUtils.clamp(this.camera.position.x, ARENA_BOUNDS.minX + 0.24, ARENA_BOUNDS.maxX - 0.24);
+      this.camera.position.z = THREE.MathUtils.clamp(this.camera.position.z, ARENA_BOUNDS.minZ + 0.24, ARENA_BOUNDS.maxZ - 0.24);
       this.camera.rotation.set(tpsPitch, camYaw, 0);
       this.camera.updateMatrixWorld();
 
-      if (this.mouseDown && (this.pointerLocked || this.isTouchMode) && p.canAttack()) {
+      if (p.charInst) {
+        p.charInst.root.visible = finalDist > 0.34;
+        p.updateAnimation(dt);
+      }
+
+      if (!blockInput && this.mouseDown && (this.pointerLocked || this.isTouchMode) && p.canAttack()) {
         if (!p.isReloading && p.ammo[p.activeWeapon]?.mag > 0) {
           this.weaponSystem.fireHoldTimer = Math.max(this.weaponSystem.fireHoldTimer, 0.22);
         }
         this._tryPlayerFire(false);
       }
 
-      if (p.charInst) {
-        p.charInst.root.visible = true;
-        // Align visual root Y smoothly with smoothed eye height on steps/ramps BEFORE animator IK
-        const candidateY = this._smoothEyeY - eyeHeight;
-        const visualY = Math.abs(candidateY - p.pos.y) < 0.22 ? candidateY : null;
-        p.updateAnimation(dt, visualY);
-      }
       this.weaponSystem.setActiveViewmodel(p.activeWeapon, false);
     } else {
-      this.camera.position.set(p.pos.x, this._smoothEyeY + bob - this.landDip, p.pos.z);
-      this.arena.resolveSphere(this.camera.position, null, 0.14, 0, 1);
+      this.camera.position.set(p.pos.x, p.pos.y + eyeHeight + bob - this.landDip, p.pos.z);
+      if (this.arena.resolveSphere(this.camera.position, null, 0.18, 0, 1)) {
+        this.arena.resolveSphere(this.camera.position, null, 0.18, 0, 1);
+      }
+      this.camera.position.y = Math.max(0.24, p.pos.y + 0.24, this.camera.position.y);
+      this.camera.position.x = THREE.MathUtils.clamp(this.camera.position.x, ARENA_BOUNDS.minX + 0.22, ARENA_BOUNDS.maxX - 0.22);
+      this.camera.position.z = THREE.MathUtils.clamp(this.camera.position.z, ARENA_BOUNDS.minZ + 0.22, ARENA_BOUNDS.maxZ - 0.22);
       this.camera.rotation.set(camPitch, camYaw, 0);
       this.camera.updateMatrixWorld();
-      if (p.charInst) p.charInst.root.visible = false;
+      if (p.charInst) {
+        p.charInst.root.visible = false;
+        p.updateAnimation(dt);
+      }
 
-      if (this.mouseDown && (this.pointerLocked || this.isTouchMode) && p.canAttack()) {
+      if (!blockInput && this.mouseDown && (this.pointerLocked || this.isTouchMode) && p.canAttack()) {
         if (!p.isReloading && p.ammo[p.activeWeapon]?.mag > 0) {
           this.weaponSystem.fireHoldTimer = Math.max(this.weaponSystem.fireHoldTimer, 0.22);
         }
@@ -2101,11 +2292,11 @@ export class ArenaEngine {
       }
     }
 
-    this.fovKick = THREE.MathUtils.lerp(this.fovKick, 0, Math.min(1, dt * 11));
+    this.fovKick = THREE.MathUtils.lerp(this.fovKick, 0, 1 - Math.exp(-11 * dt));
     const baseFov = this.thirdPerson ? (effectiveAds ? 60 : 72) : effectiveAds ? 54 : 76;
     const targetFov = baseFov + this.fovKick + (wantSprint && !this.thirdPerson ? 4 : 0);
     if (Math.abs(this.camera.fov - targetFov) > 0.05) {
-      this.camera.fov = THREE.MathUtils.lerp(this.camera.fov, targetFov, Math.min(1, dt * 12));
+      this.camera.fov = THREE.MathUtils.lerp(this.camera.fov, targetFov, 1 - Math.exp(-12 * dt));
       this.camera.updateProjectionMatrix();
     }
 
@@ -2141,7 +2332,7 @@ export class ArenaEngine {
           b.spawnAt(sp.position, sp.yaw);
           bc.onSpawn();
           if (this.isMultiplayer && this.isHost) {
-            this.callbacks.sendPacket?.(
+            this._sendNet(
               { type: 'ev_respawn', id: b.id, pos: [sp.position.x, sp.position.y, sp.position.z], yaw: sp.yaw },
               'control'
             );
@@ -2164,6 +2355,9 @@ export class ArenaEngine {
           b.alive = false;
           b.deaths += 1;
           b.respawnTimer = 3.0;
+          b.isReloading = false;
+          b.reloadTimer = 0;
+          b.lifeSeq += 1;
           if (b.nameSprite) {
             b.nameSprite.visible = false;
             b.nameSprite.parent?.remove(b.nameSprite);
@@ -2199,8 +2393,11 @@ export class ArenaEngine {
       this._updateNameplateLOS(b, dt);
 
       if (action?.action === 'reload') {
-        const dist = this.player ? b.pos.distanceTo(this.player.pos) : 30;
-        if (dist < 18) this.sound.playReload();
+        const d2 = this.player ? b.pos.distanceToSquared(this.player.pos) : 900;
+        if (d2 < 324) {
+          const distGain = Math.max(0, 1 - Math.sqrt(d2) / 18) * 0.65;
+          this.sound.playReload(distGain, false);
+        }
       } else if (action?.action === 'grenade') {
         this._throwGrenade(b, action.origin, action.dir);
       } else if (action?.action === 'fire') {
@@ -2211,6 +2408,11 @@ export class ArenaEngine {
 
   _updateNameplateLOS(c, dt) {
     if (!c.nameSprite || !this.player) return;
+    this._cullSphere.center.set(c.pos.x, c.pos.y + 1.0, c.pos.z);
+    if (!this._frustum.intersectsSphere(this._cullSphere)) {
+      c.nameSprite.visible = false;
+      return;
+    }
     c._nameplateLosTimer -= dt;
     if (c._nameplateLosTimer <= 0) {
       c._nameplateLosTimer = 0.18;
@@ -2237,20 +2439,7 @@ export class ArenaEngine {
       if (!c.alive) continue;
       if (!this.isHost || c.isHuman) {
         const animDt = this._getCombatantAnimDt(c, i, dt);
-        if (animDt > 0) {
-          c.updateRemoteInterpolation(animDt);
-        } else if (c.netTargetPos) {
-          const posAlpha = 1 - Math.exp(-18 * dt);
-          const rotAlpha = 1 - Math.exp(-20 * dt);
-          c.pos.lerp(c.netTargetPos, posAlpha);
-          let yawDiff = c.netTargetYaw - c.yaw;
-          while (yawDiff > Math.PI) yawDiff -= Math.PI * 2;
-          while (yawDiff < -Math.PI) yawDiff += Math.PI * 2;
-          c.yaw += yawDiff * rotAlpha;
-          c.pitch = THREE.MathUtils.lerp(c.pitch, c.netTargetPitch, rotAlpha);
-          c.crouchAlpha = THREE.MathUtils.lerp(c.crouchAlpha, c.netTargetCrouch, posAlpha);
-          c.syncTransform();
-        }
+        c.updateRemoteInterpolation(dt, animDt);
       }
       this._updateNameplateLOS(c, dt);
     }
@@ -2267,7 +2456,7 @@ export class ArenaEngine {
         if (c.respawnTimer <= 0) {
           const sp = this._pickBestSpawn();
           c.spawnAt(sp.position, sp.yaw);
-          this.callbacks.sendPacket?.(
+          this._sendNet(
             { type: 'ev_respawn', id: c.id, pos: [sp.position.x, sp.position.y, sp.position.z], yaw: sp.yaw },
             'control'
           );
@@ -2283,14 +2472,17 @@ export class ArenaEngine {
         if (c.bleedDripTimer > 0.28) {
           c.bleedDripTimer = 0;
           c._redrawNameplate();
-          const spurtPos = new THREE.Vector3(c.pos.x, c.pos.y + 1.05 - c.getStanceDrop(), c.pos.z);
-          this.ragdolls.spawnBloodBurst(spurtPos, c.vel.clone().multiplyScalar(0.3), 2, false);
+          _bleedSpurtPos.set(c.pos.x, c.pos.y + 1.05 - c.getStanceDrop(), c.pos.z);
+          this.ragdolls.spawnBloodBurst(_bleedSpurtPos, _bleedVel.copy(c.vel).multiplyScalar(0.3), 2, false);
           if (c.grounded && Math.random() < 0.34) this.ragdolls.spawnBloodDecal(c.pos, 0.36);
         }
         if (c.hp <= 0) {
           c.alive = false;
           c.deaths += 1;
           c.respawnTimer = 3.0;
+          c.isReloading = false;
+          c.reloadTimer = 0;
+          c.lifeSeq += 1;
           if (c.nameSprite) {
             c.nameSprite.visible = false;
             c.nameSprite.parent?.remove(c.nameSprite);
@@ -2314,19 +2506,30 @@ export class ArenaEngine {
     if (!p) return;
     const st = WEAPON_STATS[p.activeWeapon];
     const reloadProg = p.isReloading && st.reloadTime > 0 ? 1 - p.reloadTimer / st.reloadTime : 0;
-    this.callbacks.sendPacket?.(
+    this._sendNet(
       {
         type: 'c_state',
-        pos: [+p.pos.x.toFixed(3), +p.pos.y.toFixed(3), +p.pos.z.toFixed(3)],
-        vel: [+p.vel.x.toFixed(2), +p.vel.y.toFixed(2), +p.vel.z.toFixed(2)],
-        yaw: +p.yaw.toFixed(3),
-        pitch: +p.pitch.toFixed(3),
-        crouch: +p.crouchAlpha.toFixed(2),
+        seq: ++this._netSeq,
+        ls: p.lifeSeq,
+        pos: [
+          Math.round(p.pos.x * 1000) * 0.001,
+          Math.round(p.pos.y * 1000) * 0.001,
+          Math.round(p.pos.z * 1000) * 0.001,
+        ],
+        vel: [
+          Math.round(p.vel.x * 100) * 0.01,
+          Math.round(p.vel.y * 100) * 0.01,
+          Math.round(p.vel.z * 100) * 0.01,
+        ],
+        yaw: Math.round(p.yaw * 1000) * 0.001,
+        pitch: Math.round(p.pitch * 1000) * 0.001,
+        crouch: Math.round(p.crouchAlpha * 100) * 0.01,
         grounded: Boolean(p.grounded),
         sprinting: Boolean(p.isSprinting),
         weapon: p.activeWeapon,
         reloading: Boolean(p.isReloading),
-        reloadProg: +reloadProg.toFixed(2),
+        reloadProg: Math.round(reloadProg * 100) * 0.01,
+        rifleRes: p.ammo.rifle.reserve,
       },
       'state',
       this.options.hostId
@@ -2340,29 +2543,41 @@ export class ArenaEngine {
       return {
         id: c.id,
         alive: c.alive,
-        pos: [+c.pos.x.toFixed(3), +c.pos.y.toFixed(3), +c.pos.z.toFixed(3)],
-        vel: [+c.vel.x.toFixed(2), +c.vel.y.toFixed(2), +c.vel.z.toFixed(2)],
-        yaw: +c.yaw.toFixed(3),
-        pitch: +c.pitch.toFixed(3),
-        crouch: +c.crouchAlpha.toFixed(2),
+        ls: c.lifeSeq,
+        sm: this.bloodEnabled ? c.getSeverMask() : 0,
+        nades: c.ammo.grenade.mag,
+        pos: [
+          Math.round(c.pos.x * 1000) * 0.001,
+          Math.round(c.pos.y * 1000) * 0.001,
+          Math.round(c.pos.z * 1000) * 0.001,
+        ],
+        vel: [
+          Math.round(c.vel.x * 100) * 0.01,
+          Math.round(c.vel.y * 100) * 0.01,
+          Math.round(c.vel.z * 100) * 0.01,
+        ],
+        yaw: Math.round(c.yaw * 1000) * 0.001,
+        pitch: Math.round(c.pitch * 1000) * 0.001,
+        crouch: Math.round(c.crouchAlpha * 100) * 0.01,
         grounded: Boolean(c.grounded),
         sprinting: Boolean(c.isSprinting),
         weapon: c.activeWeapon,
         reloading: Boolean(c.isReloading),
-        reloadProg: +reloadProg.toFixed(2),
-        hp: +c.hp.toFixed(1),
-        bleedRate: +c.bleedRate.toFixed(1),
+        reloadProg: Math.round(reloadProg * 100) * 0.01,
+        hp: Math.round(c.hp * 10) * 0.1,
+        bleedRate: Math.round(c.bleedRate * 10) * 0.1,
         kills: c.kills,
         deaths: c.deaths,
         gibs: c.gibs,
-        sp: +c.spawnProtectTimer.toFixed(2),
+        sp: Math.round(c.spawnProtectTimer * 100) * 0.01,
       };
     });
     const pickupMask = this.arena.pickups.map((pk) => (pk.active ? 1 : 0));
-    this.callbacks.sendPacket?.(
+    this._sendNet(
       {
         type: 'h_state',
-        matchTime: +this.matchTime.toFixed(2),
+        seq: ++this._netSeq,
+        matchTime: Math.round(this.matchTime * 100) * 0.01,
         pickupMask,
         combatants: list,
       },
@@ -2372,6 +2587,7 @@ export class ArenaEngine {
 
   handleNetworkPacket(fromPeerId, msg) {
     if (!this.isMultiplayer || !msg || this.state !== 'playing') return;
+    if (this.matchId && msg.m && msg.m !== this.matchId) return;
 
     if (this.isHost) {
       const sender = this.combatantById.get(fromPeerId);
@@ -2379,7 +2595,15 @@ export class ArenaEngine {
 
       if (msg.type === 'c_state') {
         if (!sender.alive) return;
+        if (typeof msg.seq === 'number') {
+          if (msg.seq <= sender.lastRemoteSeq) return;
+          sender.lastRemoteSeq = msg.seq;
+        }
+        if (typeof msg.ls === 'number' && msg.ls !== sender.lifeSeq) return;
         sender.applyRemoteSnapshot(msg);
+        if (typeof msg.rifleRes === 'number') {
+          sender.ammo.rifle.reserve = Math.max(0, Math.min(WEAPON_STATS.rifle.reserveMax, msg.rifleRes));
+        }
         return;
       }
 
@@ -2392,7 +2616,7 @@ export class ArenaEngine {
         this._applyRemoteFireFX(sender, st, msg.muzzle, msg.dir, msg.tracers);
         for (const c of this.combatants) {
           if (c.isHuman && c.id !== fromPeerId && !c.isPlayer) {
-            this.callbacks.sendPacket?.(
+            this._sendNet(
               {
                 type: 'ev_fire',
                 shooterId: sender.id,
@@ -2453,7 +2677,7 @@ export class ArenaEngine {
         const gid = this._nextGrenadeId++;
         this.weaponSystem.spawnGrenade(spawnPos, dir, sender, throwVel, gid);
 
-        this.callbacks.sendPacket?.(
+        this._sendNet(
           {
             type: 'ev_grenade',
             gid,
@@ -2470,6 +2694,10 @@ export class ArenaEngine {
 
     // Client message handling
     if (msg.type === 'h_state') {
+      if (typeof msg.seq === 'number') {
+        if (msg.seq <= this._lastHostStateSeq) return;
+        this._lastHostStateSeq = msg.seq;
+      }
       if (typeof msg.matchTime === 'number') this.matchTime = msg.matchTime;
       if (Array.isArray(msg.pickupMask)) {
         msg.pickupMask.forEach((act, idx) => {
@@ -2482,9 +2710,13 @@ export class ArenaEngine {
         });
       }
       if (Array.isArray(msg.combatants)) {
+        let statsChanged = false;
         for (const snap of msg.combatants) {
           const c = this.combatantById.get(snap.id);
           if (!c) continue;
+          const prevK = c.kills;
+          const prevD = c.deaths;
+          const prevG = c.gibs;
           if (c.isPlayer) {
             if (typeof snap.hp === 'number') c.hp = snap.hp;
             if (typeof snap.bleedRate === 'number') c.bleedRate = snap.bleedRate;
@@ -2492,10 +2724,17 @@ export class ArenaEngine {
             if (typeof snap.deaths === 'number') c.deaths = snap.deaths;
             if (typeof snap.gibs === 'number') c.gibs = snap.gibs;
             if (typeof snap.sp === 'number') c.spawnProtectTimer = snap.sp;
+            if (typeof snap.nades === 'number') c.ammo.grenade.mag = snap.nades;
+            if (typeof snap.sm === 'number') this._reconcileSeverMask(c, snap.sm);
           } else {
             c.applyRemoteSnapshot(snap);
+            if (typeof snap.sm === 'number') this._reconcileSeverMask(c, snap.sm);
+          }
+          if (c.kills !== prevK || c.deaths !== prevD || c.gibs !== prevG) {
+            statsChanged = true;
           }
         }
+        if (statsChanged) this._standingsVersion += 1;
       }
       return;
     }
@@ -2504,6 +2743,7 @@ export class ArenaEngine {
       const shooter = this.combatantById.get(msg.shooterId);
       const st = WEAPON_STATS[msg.weapon];
       if (!shooter || !st || shooter.isPlayer) return;
+      if (shooter.spawnProtectTimer > 0) shooter.spawnProtectTimer = 0;
       if (shooter.activeWeapon !== st.id && shooter.alive && shooter.canUseWeapon(st.id)) {
         shooter.switchWeapon(st.id);
       }
@@ -2549,16 +2789,19 @@ export class ArenaEngine {
 
       const point = new THREE.Vector3(msg.point[0], msg.point[1], msg.point[2]);
       const dir = new THREE.Vector3(msg.dir[0], msg.dir[1], msg.dir[2]);
+      const skipShooterFx = Boolean(shooter?.isPlayer && !msg.isBlast);
       if (this.bloodEnabled) {
-        this.ragdolls.spawnBloodBurst(point, dir.clone().multiplyScalar(3.4), 6, false);
+        if (!skipShooterFx) {
+          this.ragdolls.spawnBloodBurst(point, _bleedVel.copy(dir).multiplyScalar(3.4), 6, false);
+        }
         if (!msg.isBlast) {
-          const wallBehind = this.arena.raycast(point, dir, 2.4);
+          const wallBehind = this.arena.raycast(point, dir, 2.4, _rayHitScratch);
           if (wallBehind && wallBehind.distance < 2.4) {
             this.ragdolls.spawnWallBloodSplatter(wallBehind.point, wallBehind.normal, 0.68);
           }
         }
-      } else {
-        this.weaponSystem.spawnImpactSparks(point, dir.clone().negate(), 5);
+      } else if (!skipShooterFx) {
+        this.weaponSystem.spawnImpactSparks(point, _bleedVel.copy(dir).negate(), 5);
       }
 
       if (victim.isPlayer) {
@@ -2609,9 +2852,13 @@ export class ArenaEngine {
       const st = WEAPON_STATS[msg.weaponId] || WEAPON_STATS.rifle;
       const isSelfKill = !killer || killer === victim;
 
+      this._standingsVersion += 1;
       victim.alive = false;
       victim.hp = 0;
       victim.respawnTimer = 3.0;
+      victim.isReloading = false;
+      victim.reloadTimer = 0;
+      victim.lifeSeq += 1;
       victim.deaths = msg.victimDeaths ?? victim.deaths + 1;
       if (victim.nameSprite) {
         victim.nameSprite.visible = false;
@@ -2675,8 +2922,10 @@ export class ArenaEngine {
         type: 'killfeed',
         killerName: killer ? killer.name : victim.name,
         killerColor: killer ? killer.palette.hex : victim.palette.hex,
+        killerIsBot: Boolean(killer && !killer.isHuman),
         victimName: victim.name,
         victimColor: victim.palette.hex,
+        victimIsBot: Boolean(!victim.isHuman),
         weaponLabel: st.label,
         isHeadshot: Boolean(msg.headshot),
         dismemberedZone: this.bloodEnabled ? msg.dismemberedZone : null,
@@ -2689,9 +2938,13 @@ export class ArenaEngine {
         else if (this.multiKillCount >= 4) tags.push('RAMPAGE');
         if (msg.headshot) tags.push('HEADSHOT');
         if (this.bloodEnabled && msg.dismemberedZone) tags.push('DISMEMBERED');
+        const tagsText = tags.length ? tags.join(' · ') : '';
         this.callbacks.onHudEvent?.({
           type: 'banner',
-          text: `ELIMINATED ${victim.name}${tags.length ? ' · ' + tags.join(' · ') : ''}`,
+          victimName: victim.name,
+          victimIsBot: Boolean(!victim.isHuman),
+          tagsText,
+          text: `ELIMINATED ${victim.name}${tagsText ? ' · ' + tagsText : ''}`,
         });
       }
 
@@ -2708,6 +2961,7 @@ export class ArenaEngine {
         this.callbacks.onHudEvent?.({
           type: 'death',
           killerName: isSelfKill ? 'YOURSELF' : killer?.name || 'ENEMY',
+          killerIsBot: Boolean(!isSelfKill && killer && !killer.isHuman),
         });
       }
       return;
@@ -2724,7 +2978,6 @@ export class ArenaEngine {
         this.jumpBufferTimer = 0;
         this.wasPlayerGrounded = true;
         this.landDip = 0;
-        this._smoothEyeY = null;
         this.tpsCamDist = 2.15;
         this.tpsAdsAlpha = 0;
         this.tpsRecoilZ = 0;
@@ -2757,6 +3010,7 @@ export class ArenaEngine {
           }
           this.sound.playPickup();
           this.callbacks.onHudEvent?.({ type: 'pickup' });
+          this._emitHudState(true);
         }
       }
       return;
@@ -2772,6 +3026,7 @@ export class ArenaEngine {
             c.gibs = row.gibs;
           }
         }
+        this._standingsVersion += 1;
       }
       this._endMatch();
     }
@@ -2820,7 +3075,7 @@ export class ArenaEngine {
     if (p.activeWeapon === 'knife') spreadPx = 6;
     else if (p.activeWeapon === 'grenade') spreadPx = 10;
     else {
-      const speedFactor = Math.min(1, Math.hypot(p.vel.x, p.vel.z) / 7.5);
+      const speedFactor = Math.min(1, this._playerHorizSpeed / 7.5);
       spreadPx += speedFactor * (effectiveAds ? 4 : 11) + this.camRecoilPitch * 110;
     }
 
@@ -2834,14 +3089,14 @@ export class ArenaEngine {
 
     const reloadProg = p.isReloading && st.reloadTime > 0 ? Math.max(0, Math.min(1, 1 - p.reloadTimer / st.reloadTime)) : 0;
 
-    this.callbacks.onHudFrame?.({
-      spreadPx,
-      hideCrosshair: effectiveAds && !this.thirdPerson,
-      isReloading: p.isReloading,
-      reloadProg,
-      lowHp: p.alive && p.hp > 0 && p.hp <= 30,
-      nadeWarning,
-    });
+    const hf = this._hudFrameScratch;
+    hf.spreadPx = spreadPx;
+    hf.hideCrosshair = effectiveAds && !this.thirdPerson;
+    hf.isReloading = p.isReloading;
+    hf.reloadProg = reloadProg;
+    hf.lowHp = p.alive && p.hp > 0 && p.hp <= 30;
+    hf.nadeWarning = nadeWarning;
+    this.callbacks.onHudFrame?.(hf);
 
     if (!force && this._hudThrottleTimer > 0) return;
     this._hudThrottleTimer = 0.08;
@@ -2866,7 +3121,7 @@ export class ArenaEngine {
       standingsKey += `${row.id}:${row.kills}:${row.deaths}:${row.gibs}|`;
     }
 
-    const hudKey = `${timerSec}|${hp}|${bleeding ? 1 : 0}|${p.alive ? 1 : 0}|${spawnShieldSec || ''}|${p.activeWeapon}|${p.ammo.rifle.mag}|${p.ammo.rifle.reserve}|${p.ammo.grenade.mag}|${canAttack ? 1 : 0}|${hasRightArm ? 1 : 0}|${hasLeftArm ? 1 : 0}|${p.isCrouching ? 1 : 0}|${isLegCrippled ? 1 : 0}|${effectiveAds ? 1 : 0}|${this.thirdPerson ? 1 : 0}|${leftArmLost ? 1 : 0}${rightArmLost ? 1 : 0}${leftLegLost ? 1 : 0}${rightLegLost ? 1 : 0}|${standingsKey}`;
+    const hudKey = `${timerSec}|${hp}|${bleeding ? 1 : 0}|${p.alive ? 1 : 0}|${spawnShieldSec || ''}|${p.activeWeapon}|${p.isReloading ? 1 : 0}|${p.ammo.rifle.mag}|${p.ammo.rifle.reserve}|${p.ammo.grenade.mag}|${canAttack ? 1 : 0}|${hasRightArm ? 1 : 0}|${hasLeftArm ? 1 : 0}|${p.isCrouching ? 1 : 0}|${isLegCrippled ? 1 : 0}|${effectiveAds ? 1 : 0}|${this.thirdPerson ? 1 : 0}|${leftArmLost ? 1 : 0}${rightArmLost ? 1 : 0}${leftLegLost ? 1 : 0}${rightLegLost ? 1 : 0}|${standingsKey}`;
 
     if (!force && hudKey === this._lastHudKey) return;
     this._lastHudKey = hudKey;
@@ -2879,6 +3134,7 @@ export class ArenaEngine {
       alive: p.alive,
       spawnShieldSec,
       activeWeapon: p.activeWeapon,
+      isReloading: Boolean(p.isReloading),
       rifleMag: p.ammo.rifle.mag,
       rifleReserve: p.ammo.rifle.reserve,
       fragCount: p.ammo.grenade.mag,
@@ -2908,7 +3164,7 @@ export class ArenaEngine {
     const dt = Math.min(0.05, Math.max(0.001, (now - this.lastTime) * 0.001));
     this.lastTime = now;
 
-    if (this.state === 'playing' && !this.paused) {
+    if (this.state === 'playing') {
       if (!this.isMultiplayer || this.isHost) {
         this.matchTime = Math.max(0, this.matchTime - dt);
       }
@@ -2917,7 +3173,9 @@ export class ArenaEngine {
       this._updatePlayer(dt);
 
       // Update frustum once per frame after player/camera update for animation LOD
-      this.camera.updateMatrixWorld();
+      if (!this.player?.alive) {
+        this.camera.updateMatrixWorld();
+      }
       this._projScreenMatrix.multiplyMatrices(this.camera.projectionMatrix, this.camera.matrixWorldInverse);
       this._frustum.setFromProjectionMatrix(this._projScreenMatrix);
 
@@ -2948,11 +3206,8 @@ export class ArenaEngine {
       this.weaponSystem.updateFX(
         dt,
         this.arena,
-        (g) => this._detonateGrenade(g),
-        (pos) => {
-          const d = this.player ? pos.distanceTo(this.player.pos) : 25;
-          this.sound.playImpact(Math.max(0, 1 - d / 24) * 0.5);
-        }
+        this._onGrenadeDetonate,
+        this._onGrenadeBounce
       );
 
       this._hudThrottleTimer -= dt;
@@ -2986,6 +3241,14 @@ export class ArenaEngine {
       }
     }
 
+    if (this.state === 'gameover') {
+      if (!this._gameoverRendered) {
+        this.renderer.render(this.scene, this.camera);
+        this._gameoverRendered = true;
+      }
+      return;
+    }
+
     if (this.renderer.shadowMap.enabled && !this.renderer.shadowMap.autoUpdate && (this._frameId & 1) === 0) {
       this.renderer.shadowMap.needsUpdate = true;
     }
@@ -2995,6 +3258,10 @@ export class ArenaEngine {
 
   dispose() {
     this.disposed = true;
+    if (this._grenadeSwitchTimer) {
+      clearTimeout(this._grenadeSwitchTimer);
+      this._grenadeSwitchTimer = null;
+    }
     if (this.rafId !== null) {
       cancelAnimationFrame(this.rafId);
       this.rafId = null;

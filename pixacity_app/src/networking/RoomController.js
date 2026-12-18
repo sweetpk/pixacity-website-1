@@ -34,23 +34,35 @@ function createIdlePartySession() {
   };
 }
 
-function normalizePartySession(incoming) {
+function normalizePartySession(incoming, useRemainingMs = false) {
   const base = createIdlePartySession();
   if (!incoming || typeof incoming !== 'object') return base;
   const vote = incoming.vote && typeof incoming.vote === 'object' ? incoming.vote : {};
   const settings = incoming.settings && typeof incoming.settings === 'object' ? incoming.settings : {};
+  const active = Boolean(vote.active);
+  const rawEndsAt = Number(vote.endsAt) || 0;
+  const remainingMs = active
+    ? Math.max(
+        0,
+        typeof vote.remainingMs === 'number' ? vote.remainingMs : rawEndsAt - Date.now()
+      )
+    : 0;
+  const resolvedEndsAt = useRemainingMs && active && typeof vote.remainingMs === 'number'
+    ? Date.now() + remainingMs
+    : rawEndsAt;
   return {
     phase: ['idle', 'choosing', 'voting', 'lobby', 'playing', 'post_match'].includes(incoming.phase)
       ? incoming.phase
       : 'idle',
     selectedGame: incoming.selectedGame || null,
     vote: {
-      active: Boolean(vote.active),
+      active,
       options: Array.isArray(vote.options) && vote.options.length > 0
         ? [...vote.options]
         : ['arena_shooter', 'obstacle_rush'],
       votes: { ...(vote.votes || {}) },
-      endsAt: Number(vote.endsAt) || 0,
+      endsAt: resolvedEndsAt,
+      remainingMs,
       tieBreak: Boolean(vote.tieBreak),
       winner: vote.winner || null,
     },
@@ -287,7 +299,15 @@ export class RoomController {
         }
         const newHost = this.participants.get(hostId);
         if (this.isHost) {
-          this.callbacks.onToast?.('Previous host disconnected. You are now the room host.', 'warning');
+          if (this.partySession.phase === 'playing' || this.partySession.phase === 'post_match') {
+            this.callbacks.onToast?.(
+              'Previous host disconnected — returned to Match Lobby so you can relaunch.',
+              'warning'
+            );
+            this.returnPartyToLobbyAsHost();
+          } else {
+            this.callbacks.onToast?.('Previous host disconnected. You are now the room host.', 'warning');
+          }
           this._broadcastStateSnapshot();
           if (this.partySession.phase === 'voting' && this.partySession.vote.active) {
             this._armPartyVoteTimer();
@@ -564,7 +584,7 @@ export class RoomController {
           };
         }
         if (packet.partySession) {
-          this.partySession = normalizePartySession(packet.partySession);
+          this.partySession = normalizePartySession(packet.partySession, true);
           this.callbacks.onPartySessionUpdated?.(this._clonePartySession());
         }
         this.presenterId = packet.presenterId || null;
@@ -645,10 +665,14 @@ export class RoomController {
 
       case 'HOST_MUTE_PEER': {
         if (fromPeerId !== this.hostId) break;
+        const targetMuted = Boolean(packet.muted);
+        const target = this.participants.get(packet.targetPeerId);
+        if (target) {
+          target.mutedByHost = targetMuted;
+          this.callbacks.onParticipantUpdated?.(target);
+        }
         if (packet.targetPeerId === this.localPeerId) {
-          this.localMutedByHost = Boolean(packet.muted);
-          const local = this.participants.get(this.localPeerId);
-          if (local) local.mutedByHost = this.localMutedByHost;
+          this.localMutedByHost = targetMuted;
           this.callbacks.onHostMuteCommand?.(this.localMutedByHost);
           this.callbacks.onToast?.(
             this.localMutedByHost
@@ -656,8 +680,8 @@ export class RoomController {
               : 'The room host unmuted your microphone.',
             'warning'
           );
-          this._emitSnapshot();
         }
+        this._emitSnapshot();
         break;
       }
 
@@ -798,7 +822,7 @@ export class RoomController {
 
       case 'PARTY_SESSION_SYNC': {
         if (fromPeerId !== this.hostId || !packet.partySession) break;
-        this.partySession = normalizePartySession(packet.partySession);
+        this.partySession = normalizePartySession(packet.partySession, true);
         this.callbacks.onPartySessionUpdated?.(this._clonePartySession());
         this._emitSnapshot();
         break;
@@ -1052,35 +1076,6 @@ export class RoomController {
       this.peerManager?.broadcast(evt, 'control');
       this.callbacks.onGameEvent?.(evt);
     }
-    this.callbacks.onGameTablesUpdated?.(tablesCopy);
-    this._emitSnapshot();
-  }
-
-  _processGameStartAsHost(requesterId, stationId) {
-    const station = GAME_STATION_MAP[stationId];
-    const table = this.gameTables[stationId];
-    if (!station || station.mode !== 'multiplayer' || !table) return;
-    if (table.status !== 'lobby') return;
-    if (table.players[0] !== requesterId) return;
-    if (table.players.length < (station.minPlayers || 2)) return;
-
-    table.status = 'playing';
-    const tablesCopy = this._cloneGameTables();
-    this.peerManager?.broadcast({ type: 'GAME_TABLES_SYNC', gameTables: tablesCopy }, 'control');
-    this.callbacks.onGameTablesUpdated?.(tablesCopy);
-    this._emitSnapshot();
-  }
-
-  _processGameResetAsHost(requesterId, stationId) {
-    const station = GAME_STATION_MAP[stationId];
-    const table = this.gameTables[stationId];
-    if (!station || station.mode !== 'multiplayer' || !table) return;
-    if (table.players[0] !== requesterId) return;
-    if (table.status === 'lobby') return;
-
-    table.status = 'lobby';
-    const tablesCopy = this._cloneGameTables();
-    this.peerManager?.broadcast({ type: 'GAME_TABLES_SYNC', gameTables: tablesCopy }, 'control');
     this.callbacks.onGameTablesUpdated?.(tablesCopy);
     this._emitSnapshot();
   }
@@ -1382,18 +1377,14 @@ export class RoomController {
 
   mutePeerAsHost(targetPeerId, muted) {
     if (!this.isHost || targetPeerId === this.localPeerId) return;
+    const nextMuted = Boolean(muted);
     const target = this.participants.get(targetPeerId);
     if (target) {
-      target.mutedByHost = muted;
+      target.mutedByHost = nextMuted;
       this.callbacks.onParticipantUpdated?.(target);
     }
-    this.peerManager?.sendToPeer(
-      targetPeerId,
-      { type: 'HOST_MUTE_PEER', targetPeerId, muted },
-      'control'
-    );
     this.peerManager?.broadcast(
-      { type: 'VOICE_STATE', mutedByHost: muted },
+      { type: 'HOST_MUTE_PEER', targetPeerId, muted: nextMuted },
       'control'
     );
     this._emitSnapshot();

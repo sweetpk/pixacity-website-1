@@ -6,6 +6,7 @@ const JUMP_SPEED = 6.6;
 const WALK_SPEED = 3.2;
 const RUN_SPEED = 5.4;
 const COYOTE_TIME = 0.1;
+const WHISKER_OFFSETS = [0, -0.18, 0.18];
 
 function normalizeAngle(angle) {
   let a = angle;
@@ -227,11 +228,6 @@ export class PlayerController {
       const tag = document.activeElement?.tagName;
       if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
 
-      if (e.code === 'KeyM' && !e.repeat) {
-        this.onToggleMicRequested?.();
-        return;
-      }
-
       if (e.code === 'KeyF' && !e.repeat && this.seatedSeat?.isPresentationSeat) {
         this.onToggleFreeLookRequested?.();
         return;
@@ -343,10 +339,9 @@ export class PlayerController {
         this._raySide.set(1, 0, 0);
       }
 
-      const whiskerOffsets = [0, -0.18, 0.18];
       const maxTestDist = desiredDist + 0.25;
-      for (let i = 0; i < whiskerOffsets.length; i += 1) {
-        this._rayOrigin.copy(origin).addScaledVector(this._raySide, whiskerOffsets[i]);
+      for (let i = 0; i < WHISKER_OFFSETS.length; i += 1) {
+        this._rayOrigin.copy(origin).addScaledVector(this._raySide, WHISKER_OFFSETS[i]);
         const hitDist = this.collision.raycastCamera(
           this._rayOrigin.x,
           this._rayOrigin.y,
@@ -404,8 +399,9 @@ export class PlayerController {
     const isMoving = clampedMag > 0.06;
 
     const keyboardSprint = this.keys.has('ShiftLeft') || this.keys.has('ShiftRight');
-    const joystickMag = Math.hypot(this.joystick.x, this.joystick.y);
-    const joystickSprint = Boolean(this.joystick.sprint) && joystickMag > 0.15;
+    const joystickSprint =
+      Boolean(this.joystick.sprint) &&
+      this.joystick.x * this.joystick.x + this.joystick.y * this.joystick.y > 0.0225;
     const isSprinting = isMoving && (keyboardSprint || joystickSprint);
 
     this.isMoving = isMoving;

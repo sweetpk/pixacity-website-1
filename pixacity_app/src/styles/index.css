@@ -29,6 +29,8 @@ body,
   background-color: #0d7ef0;
   color: #111111;
   -webkit-tap-highlight-color: transparent;
+  -webkit-touch-callout: none;
+  overscroll-behavior: none;
 }
 
 .font-display {

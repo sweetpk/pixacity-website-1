@@ -1,5 +1,8 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
+  ChevronDown,
+  ChevronUp,
+  Crosshair,
   Crown,
   Headphones,
   Maximize2,
@@ -8,6 +11,7 @@ import {
   Pause,
   Play,
   RotateCcw,
+  RotateCw,
   Trophy,
   Volume2,
   VolumeX,
@@ -25,7 +29,7 @@ const ZONE_LABELS = {
   rightLeg: 'R.LEG',
 };
 
-export function ArenaShooterOverlay({
+export const ArenaShooterOverlay = React.memo(function ArenaShooterOverlay({
   partySession,
   roomState,
   device,
@@ -56,8 +60,17 @@ export function ArenaShooterOverlay({
   const isHost = Boolean(roomState?.isHost);
   const localPeerId = roomState?.localPeerId;
   const participants = roomState?.participants || [];
-  const bloodEnabled = partySession?.settings?.bloodEnabled !== false;
+  const bloodEnabled =
+    partySession?.matchPayload?.bloodEnabled ?? partySession?.settings?.bloodEnabled ?? true;
   const isPostMatch = partySession?.phase === 'post_match';
+  const matchCombatants = partySession?.matchPayload?.combatants;
+  const isSpectatingLateJoin = Boolean(
+    partySession?.matchPayload &&
+      !isPostMatch &&
+      Array.isArray(matchCombatants) &&
+      localPeerId &&
+      !matchCombatants.some((c) => c.id === localPeerId)
+  );
 
   const mountRef = useRef(null);
   const engineRef = useRef(null);
@@ -92,8 +105,22 @@ export function ArenaShooterOverlay({
   const [paused, setPaused] = useState(false);
   const [scoreboardOpen, setScoreboardOpen] = useState(false);
   const [deathInfo, setDeathInfo] = useState(null);
-  const [bannerText, setBannerText] = useState('');
+  const [bannerInfo, setBannerInfo] = useState(null);
   const bannerTimerRef = useRef(null);
+  const pendingTimeoutsRef = useRef(new Set());
+  const dmgPoolRef = useRef([]);
+  const dmgCursorRef = useRef(0);
+  const frameCacheRef = useRef({
+    spread: '',
+    hideCrosshair: null,
+    isReloading: null,
+    reloadScale: '',
+    lowHp: null,
+    nadeWarning: null,
+  });
+  const clearActiveTouchesRef = useRef(null);
+  const lastWeaponTapAtRef = useRef(0);
+  const lastHudTapAtRef = useRef(0);
   const [killFeed, setKillFeed] = useState([]);
   const [hud, setHud] = useState({
     timerSec: partySession?.settings?.matchDurationSec || 300,
@@ -122,6 +149,15 @@ export function ArenaShooterOverlay({
   const pausedRef = useRef(paused);
   pausedRef.current = paused;
 
+  const scheduleManagedTimeout = useCallback((fn, ms) => {
+    const tid = window.setTimeout(() => {
+      pendingTimeoutsRef.current.delete(tid);
+      fn();
+    }, ms);
+    pendingTimeoutsRef.current.add(tid);
+    return tid;
+  }, []);
+
   const showHitmarker = useCallback((isKill) => {
     const el = hitmarkerRef.current;
     if (!el) return;
@@ -136,22 +172,35 @@ export function ArenaShooterOverlay({
   const showDamageDirection = useCallback((attackerPos, playerPos, playerYaw) => {
     if (vignetteRef.current) {
       vignetteRef.current.style.opacity = '1';
-      window.setTimeout(() => {
+      scheduleManagedTimeout(() => {
         if (vignetteRef.current) vignetteRef.current.style.opacity = '0';
       }, 170);
     }
-    if (!dmgIndicatorsRef.current || !attackerPos || !playerPos) return;
+    const container = dmgIndicatorsRef.current;
+    if (!container || !attackerPos || !playerPos) return;
     const dx = attackerPos.x - playerPos.x;
     const dz = attackerPos.z - playerPos.z;
     const angleToAttacker = Math.atan2(-dx, -dz);
     const relAngle = playerYaw - angleToAttacker;
 
-    const arc = document.createElement('div');
-    arc.className = 'arena-dmg-arc';
-    arc.style.transform = `rotate(${relAngle}rad)`;
-    dmgIndicatorsRef.current.appendChild(arc);
-    window.setTimeout(() => arc.remove(), 480);
-  }, []);
+    const pool = dmgPoolRef.current;
+    if (pool.length === 0) {
+      for (let i = 0; i < 6; i += 1) {
+        const el = document.createElement('div');
+        el.className = 'arena-dmg-arc';
+        container.appendChild(el);
+        pool.push(el);
+      }
+    }
+    const idx = dmgCursorRef.current % pool.length;
+    dmgCursorRef.current += 1;
+    const arc = pool[idx];
+    arc.style.setProperty('--dmg-rot', `${relAngle.toFixed(3)}rad`);
+    arc.classList.remove('active');
+    window.requestAnimationFrame(() => {
+      if (arc.isConnected) arc.classList.add('active');
+    });
+  }, [scheduleManagedTimeout]);
 
   const handleTogglePause = useCallback((nextPaused) => {
     const eng = engineRef.current;
@@ -173,14 +222,27 @@ export function ArenaShooterOverlay({
   useEffect(() => {
     const container = mountRef.current;
     const matchPayload = matchPayloadRef.current;
-    if (!container || !matchKey || !matchPayload) return undefined;
+    if (!container || !matchKey || !matchPayload || isSpectatingLateJoin) {
+      if (isSpectatingLateJoin) setLoading(false);
+      return undefined;
+    }
 
     let disposed = false;
     setLoading(true);
     setPaused(false);
     setDeathInfo(null);
     setKillFeed([]);
-    setBannerText('');
+    setBannerInfo(null);
+    dmgPoolRef.current = [];
+    dmgCursorRef.current = 0;
+    frameCacheRef.current = {
+      spread: '',
+      hideCrosshair: null,
+      isReloading: null,
+      reloadScale: '',
+      lowHp: null,
+      nadeWarning: null,
+    };
 
     const engine = new ArenaEngine(container, {
       isTouchMode,
@@ -233,21 +295,44 @@ export function ArenaShooterOverlay({
           }
         },
         onHudFrame: (frame) => {
+          const fc = frameCacheRef.current;
+          const spreadStr = `${frame.spreadPx.toFixed(1)}px`;
           if (crosshairRef.current) {
-            crosshairRef.current.style.setProperty('--spread', `${frame.spreadPx.toFixed(1)}px`);
-            crosshairRef.current.style.opacity = frame.hideCrosshair ? '0' : '1';
+            if (fc.spread !== spreadStr) {
+              fc.spread = spreadStr;
+              crosshairRef.current.style.setProperty('--spread', spreadStr);
+            }
+            if (fc.hideCrosshair !== frame.hideCrosshair) {
+              fc.hideCrosshair = frame.hideCrosshair;
+              crosshairRef.current.style.opacity = frame.hideCrosshair ? '0' : '1';
+            }
           }
-          if (reloadPromptRef.current) {
+          if (reloadPromptRef.current && fc.isReloading !== frame.isReloading) {
+            fc.isReloading = frame.isReloading;
             reloadPromptRef.current.classList.toggle('hidden', !frame.isReloading);
           }
           if (reloadFillRef.current && frame.isReloading) {
-            reloadFillRef.current.style.width = `${Math.round(frame.reloadProg * 100)}%`;
+            const scaleStr = frame.reloadProg.toFixed(3);
+            if (fc.reloadScale !== scaleStr) {
+              fc.reloadScale = scaleStr;
+              reloadFillRef.current.style.transform = `scaleX(${scaleStr})`;
+            }
+          } else {
+            fc.reloadScale = '';
           }
           if (vignetteRef.current) {
-            vignetteRef.current.classList.toggle('low-hp', Boolean(frame.lowHp));
+            const low = Boolean(frame.lowHp);
+            if (fc.lowHp !== low) {
+              fc.lowHp = low;
+              vignetteRef.current.classList.toggle('low-hp', low);
+            }
           }
           if (nadeWarnRef.current) {
-            nadeWarnRef.current.classList.toggle('hidden', !frame.nadeWarning);
+            const nw = Boolean(frame.nadeWarning);
+            if (fc.nadeWarning !== nw) {
+              fc.nadeWarning = nw;
+              nadeWarnRef.current.classList.toggle('hidden', !nw);
+            }
           }
         },
         onHudState: (next) => {
@@ -259,17 +344,32 @@ export function ArenaShooterOverlay({
             showHitmarker(ev.isKill);
           } else if (ev.type === 'pickup' && pickupFlashRef.current) {
             pickupFlashRef.current.style.opacity = '1';
-            window.setTimeout(() => {
+            scheduleManagedTimeout(() => {
               if (pickupFlashRef.current) pickupFlashRef.current.style.opacity = '0';
             }, 160);
           } else if (ev.type === 'damage') {
             showDamageDirection(ev.attackerPos, ev.playerPos, ev.playerYaw);
           } else if (ev.type === 'banner') {
-            setBannerText(ev.text || '');
+            setBannerInfo(
+              ev.victimName
+                ? {
+                    victimName: ev.victimName,
+                    victimIsBot: Boolean(ev.victimIsBot),
+                    tagsText: ev.tagsText || '',
+                    text: ev.text || '',
+                  }
+                : ev.text
+                  ? { text: ev.text }
+                  : null
+            );
             window.clearTimeout(bannerTimerRef.current);
-            bannerTimerRef.current = window.setTimeout(() => setBannerText(''), 1900);
+            bannerTimerRef.current = window.setTimeout(() => setBannerInfo(null), 1900);
           } else if (ev.type === 'death') {
-            setDeathInfo({ killerName: ev.killerName, sec: 3 });
+            setDeathInfo({
+              killerName: ev.killerName,
+              killerIsBot: Boolean(ev.killerIsBot),
+              sec: 3,
+            });
           } else if (ev.type === 'respawn_countdown') {
             setDeathInfo((prev) => (prev ? { ...prev, sec: ev.sec } : prev));
           } else if (ev.type === 'respawn') {
@@ -278,8 +378,10 @@ export function ArenaShooterOverlay({
             const id = `${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
             const entry = { ...ev, id };
             setKillFeed((prev) => [entry, ...prev].slice(0, isTouchMode ? 2 : 3));
-            window.setTimeout(() => {
-              setKillFeed((prev) => prev.filter((item) => item.id !== id));
+            scheduleManagedTimeout(() => {
+              if (!disposed) {
+                setKillFeed((prev) => prev.filter((item) => item.id !== id));
+              }
             }, 4400);
           }
         },
@@ -305,12 +407,16 @@ export function ArenaShooterOverlay({
       disposed = true;
       window.clearTimeout(hitmarkerTimerRef.current);
       window.clearTimeout(bannerTimerRef.current);
+      for (const tid of pendingTimeoutsRef.current) {
+        window.clearTimeout(tid);
+      }
+      pendingTimeoutsRef.current.clear();
       unsubPackets?.();
       unsubPeerLeft?.();
       engine.dispose();
       engineRef.current = null;
     };
-  }, [matchKey]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [matchKey, isSpectatingLateJoin]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Sync runtime quality, sensitivity & audio into ArenaEngine
   useEffect(() => {
@@ -339,7 +445,7 @@ export function ArenaShooterOverlay({
       setPaused(false);
       setScoreboardOpen(false);
       setDeathInfo(null);
-      setBannerText('');
+      setBannerInfo(null);
       engineRef.current?.forceGameOver();
       if (document.pointerLockElement) {
         try {
@@ -351,9 +457,10 @@ export function ArenaShooterOverlay({
     }
   }, [isPostMatch]);
 
-  // Reset mobile touch visual states & stuck buttons on pause, post-match, blur or visibility loss
+  // Reset mobile touch visual states & stuck buttons on pause, scoreboard, post-match, blur, orient, or visibility loss
   useEffect(() => {
     const clearTouchVisuals = () => {
+      clearActiveTouchesRef.current?.();
       if (joyKnobRef.current) joyKnobRef.current.style.transform = 'translate3d(0px, 0px, 0px)';
       joyBaseRef.current?.removeAttribute('data-active');
       joyBaseRef.current?.removeAttribute('data-sprinting');
@@ -362,19 +469,21 @@ export function ArenaShooterOverlay({
       btnFireLeftRef.current?.removeAttribute('data-active');
       engineRef.current?.resetTouchInputs();
     };
-    if (paused || isPostMatch) {
+    if (paused || scoreboardOpen || isPostMatch) {
       clearTouchVisuals();
     }
     const onVisChange = () => {
       if (document.hidden) clearTouchVisuals();
     };
     window.addEventListener('blur', clearTouchVisuals);
+    window.addEventListener('orientationchange', clearTouchVisuals);
     document.addEventListener('visibilitychange', onVisChange);
     return () => {
       window.removeEventListener('blur', clearTouchVisuals);
+      window.removeEventListener('orientationchange', clearTouchVisuals);
       document.removeEventListener('visibilitychange', onVisChange);
     };
-  }, [paused, isPostMatch]);
+  }, [paused, scoreboardOpen, isPostMatch]);
 
   // Bind window-tracked multi-touch listeners (passive: false, independent touch IDs immune to React re-renders)
   useEffect(() => {
@@ -398,6 +507,7 @@ export function ArenaShooterOverlay({
     let joyOriginX = 0;
     let joyOriginY = 0;
     let joyMaxRadius = 52;
+    let joySprinting = false;
     let lookTouchId = null;
     let lookLastX = 0;
     let lookLastY = 0;
@@ -416,6 +526,7 @@ export function ArenaShooterOverlay({
 
     const resetJoystick = () => {
       joyTouchId = null;
+      joySprinting = false;
       if (joyKnob) joyKnob.style.transform = 'translate3d(0px, 0px, 0px)';
       joyBase?.removeAttribute('data-active');
       joyBase?.removeAttribute('data-sprinting');
@@ -433,6 +544,7 @@ export function ArenaShooterOverlay({
       let sprinting = false;
 
       if (dist <= deadzone) {
+        joySprinting = false;
         if (joyKnob) joyKnob.style.transform = 'translate3d(0px, 0px, 0px)';
       } else {
         const clamped = Math.min(joyMaxRadius, dist);
@@ -443,7 +555,10 @@ export function ArenaShooterOverlay({
         const norm = Math.min(1, (dist - deadzone) / (joyMaxRadius - deadzone));
         moveX = Math.cos(angle) * norm;
         moveY = -Math.sin(angle) * norm;
-        sprinting = dist >= joyMaxRadius * 0.80 && moveY > 0.45;
+        sprinting = joySprinting
+          ? dist >= joyMaxRadius * 0.72 && moveY > 0.38
+          : dist >= joyMaxRadius * 0.82 && moveY > 0.45;
+        joySprinting = sprinting;
       }
 
       engineRef.current?.setTouchJoystick(moveX, moveY, sprinting);
@@ -492,9 +607,13 @@ export function ArenaShooterOverlay({
       engineRef.current?.setTouchLooking(true);
     };
 
+    let lastFireTouchAt = 0;
+    let mouseFireActive = false;
+
     const onFireStart = (e) => {
       e.preventDefault();
       e.stopPropagation();
+      lastFireTouchAt = performance.now();
       if (pausedRef.current || isPostMatchRef.current) return;
       if (fireTouchId !== null && !hasActiveTouch(e.touches, fireTouchId)) {
         fireTouchId = null;
@@ -513,6 +632,7 @@ export function ArenaShooterOverlay({
     const onFireLeftStart = (e) => {
       e.preventDefault();
       e.stopPropagation();
+      lastFireTouchAt = performance.now();
       if (pausedRef.current || isPostMatchRef.current) return;
       if (fireLeftTouchId !== null && !hasActiveTouch(e.touches, fireLeftTouchId)) {
         fireLeftTouchId = null;
@@ -523,6 +643,26 @@ export function ArenaShooterOverlay({
       }
       btnFireLeft?.setAttribute('data-active', '1');
       engineRef.current?.setTouchFire(true, true);
+    };
+
+    const onFireMouseDown = (e) => {
+      if (e.button !== 0 || performance.now() - lastFireTouchAt < 400) return;
+      if (pausedRef.current || isPostMatchRef.current) return;
+      e.stopPropagation();
+      mouseFireActive = true;
+      e.currentTarget?.setAttribute('data-active', '1');
+      engineRef.current?.sound.init();
+      engineRef.current?.setTouchFire(true, true);
+    };
+
+    const onWindowFireMouseUp = () => {
+      if (!mouseFireActive) return;
+      mouseFireActive = false;
+      btnFire?.removeAttribute('data-active');
+      btnFireLeft?.removeAttribute('data-active');
+      if (fireTouchId === null && fireLeftTouchId === null) {
+        engineRef.current?.setTouchFire(false, false);
+      }
     };
 
     const onWindowTouchMove = (e) => {
@@ -603,10 +743,29 @@ export function ArenaShooterOverlay({
     lookZone?.addEventListener('touchstart', onLookStart, { passive: false });
     btnFire?.addEventListener('touchstart', onFireStart, { passive: false });
     btnFireLeft?.addEventListener('touchstart', onFireLeftStart, { passive: false });
+    btnFire?.addEventListener('mousedown', onFireMouseDown);
+    btnFireLeft?.addEventListener('mousedown', onFireMouseDown);
 
+    window.addEventListener('mouseup', onWindowFireMouseUp);
     window.addEventListener('touchmove', onWindowTouchMove, { passive: false });
     window.addEventListener('touchend', onWindowTouchEnd, { passive: false });
     window.addEventListener('touchcancel', onWindowTouchEnd, { passive: false });
+
+    const resetAllTouches = () => {
+      resetJoystick();
+      lookTouchId = null;
+      fireTouchId = null;
+      fireLeftTouchId = null;
+      mouseFireActive = false;
+      btnFire?.removeAttribute('data-active');
+      btnFireLeft?.removeAttribute('data-active');
+      engineRef.current?.resetTouchInputs();
+    };
+    clearActiveTouchesRef.current = resetAllTouches;
+
+    const unlockAudioOnEnd = () => {
+      engineRef.current?.sound.init();
+    };
 
     const unbindTaps = [
       bindTap(btnAds, () => engineRef.current?.toggleTouchAds()),
@@ -617,11 +776,18 @@ export function ArenaShooterOverlay({
       bindTap(btnCam, () => engineRef.current?.toggleCameraView()),
     ];
 
+    window.addEventListener('touchend', unlockAudioOnEnd, { passive: true });
+
     return () => {
+      clearActiveTouchesRef.current = null;
+      window.removeEventListener('touchend', unlockAudioOnEnd);
       joyZone?.removeEventListener('touchstart', onJoyStart);
       lookZone?.removeEventListener('touchstart', onLookStart);
       btnFire?.removeEventListener('touchstart', onFireStart);
       btnFireLeft?.removeEventListener('touchstart', onFireLeftStart);
+      btnFire?.removeEventListener('mousedown', onFireMouseDown);
+      btnFireLeft?.removeEventListener('mousedown', onFireMouseDown);
+      window.removeEventListener('mouseup', onWindowFireMouseUp);
       window.removeEventListener('touchmove', onWindowTouchMove);
       window.removeEventListener('touchend', onWindowTouchEnd);
       window.removeEventListener('touchcancel', onWindowTouchEnd);
@@ -657,7 +823,7 @@ export function ArenaShooterOverlay({
       <div ref={dmgIndicatorsRef} className="arena-damage-indicators" />
 
       {/* Loading Screen */}
-      {loading && (
+      {loading && !isSpectatingLateJoin && (
         <div className="fixed inset-0 z-50 flex flex-col items-center justify-center gap-3 bg-[#ffe7a3]/95">
           <div className="w-10 h-10 rounded-full border-4 border-[#111111]/20 border-t-[#ff6b1a] animate-spin" />
           <div className="text-sm font-extrabold text-[#111111]">
@@ -666,14 +832,58 @@ export function ArenaShooterOverlay({
         </div>
       )}
 
+      {/* Late Joiner Spectator Guard */}
+      {isSpectatingLateJoin && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 pix-sky-bg">
+          <div className="pix-card rounded-3xl w-full max-w-md p-6 text-center flex flex-col items-center gap-3">
+            <div className="w-11 h-11 rounded-2xl bg-[#ffd500] border-2 border-[#111111] shadow-[2px_2px_0_#111111] flex items-center justify-center">
+              <Trophy className="w-5 h-5 text-[#111111]" />
+            </div>
+            <h3 className="font-display text-lg font-extrabold text-[#111111]">
+              Arena Match in Progress
+            </h3>
+            <p className="text-xs font-bold text-[#475569] leading-relaxed">
+              The party is currently battling in Chowk Arena. You&apos;ll join automatically when the next round starts.
+            </p>
+            <button
+              type="button"
+              onClick={onToggleMic}
+              className={`pix-btn px-4 py-2 rounded-full text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer ${
+                micEnabled ? 'bg-[#bae6fd] text-[#111111]' : 'bg-[#fee2e2] text-[#b91c1c]'
+              }`}
+            >
+              {micEnabled ? <Mic className="w-3.5 h-3.5" /> : <MicOff className="w-3.5 h-3.5" />}
+              <span>{micEnabled ? 'Mic On (Global Voice)' : 'Mic Muted'}</span>
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* Live Match HUD */}
-      {!loading && !isPostMatch && (
+      {!loading && !isPostMatch && !isSpectatingLateJoin && (
         <div className={`arena-hud ${isTouchMode ? 'touch-mode' : ''}`}>
           {/* Top Center Match Info */}
           <div className="arena-top-bar">
             <div
               className="arena-match-card"
-              onClick={isTouchMode ? () => setScoreboardOpen((s) => !s) : undefined}
+              onTouchStart={
+                isTouchMode
+                  ? (e) => {
+                      e.stopPropagation();
+                      lastHudTapAtRef.current = performance.now();
+                      setScoreboardOpen((s) => !s);
+                    }
+                  : undefined
+              }
+              onClick={
+                isTouchMode
+                  ? (e) => {
+                      if (performance.now() - lastHudTapAtRef.current < 380) return;
+                      e.stopPropagation();
+                      setScoreboardOpen((s) => !s);
+                    }
+                  : undefined
+              }
             >
               <span className="arena-mode-tag">FFA</span>
               <span className="arena-timer">{mins}:{secs}</span>
@@ -684,6 +894,7 @@ export function ArenaShooterOverlay({
                 <div key={s.id} className={`arena-mini-pill ${s.isPlayer ? 'is-player' : ''}`}>
                   <span className="arena-mini-dot" style={{ background: s.hex }} />
                   <span className="arena-mini-name">{s.name}</span>
+                  {s.isHuman === false && <span className="arena-bot-tag mini">BOT</span>}
                   <span>{s.kills}</span>
                 </div>
               ))}
@@ -719,6 +930,7 @@ export function ArenaShooterOverlay({
               <div key={kf.id} className="arena-kf-item" style={{ borderRightColor: kf.killerColor }}>
                 <span className="arena-kf-dot" style={{ background: kf.killerColor }} />
                 <span className="arena-kf-name">{kf.killerName}</span>
+                {kf.killerIsBot && <span className="arena-bot-tag kf">BOT</span>}
                 <span className="arena-kf-weapon">{kf.weaponLabel}</span>
                 {kf.isHeadshot && <span className="arena-kf-tag">HS</span>}
                 {kf.dismemberedZone && (
@@ -730,6 +942,7 @@ export function ArenaShooterOverlay({
                 )}
                 <span className="arena-kf-dot" style={{ background: kf.victimColor }} />
                 <span className="arena-kf-name">{kf.victimName}</span>
+                {kf.victimIsBot && <span className="arena-bot-tag kf">BOT</span>}
               </div>
             ))}
           </div>
@@ -761,7 +974,19 @@ export function ArenaShooterOverlay({
             </div>
           </div>
 
-          {bannerText && <div className="arena-kill-banner">{bannerText}</div>}
+          {bannerInfo && (
+            <div className="arena-kill-banner">
+              {bannerInfo.victimName ? (
+                <>
+                  <span>ELIMINATED {bannerInfo.victimName}</span>
+                  {bannerInfo.victimIsBot && <span className="arena-bot-tag banner">BOT</span>}
+                  {bannerInfo.tagsText ? <span> · {bannerInfo.tagsText}</span> : null}
+                </>
+              ) : (
+                bannerInfo.text
+              )}
+            </div>
+          )}
 
           {/* Bottom-Left Health & Stance (No Armor) */}
           <div className="arena-vitals-wrap">
@@ -776,7 +1001,26 @@ export function ArenaShooterOverlay({
             )}
             <div className="arena-stance-row">
               <div
-                onClick={isTouchMode ? () => engineRef.current?.toggleTouchCrouch() : undefined}
+                onTouchStart={
+                  isTouchMode
+                    ? (e) => {
+                        e.stopPropagation();
+                        lastHudTapAtRef.current = performance.now();
+                        engineRef.current?.sound.init();
+                        engineRef.current?.toggleTouchCrouch();
+                      }
+                    : undefined
+                }
+                onClick={
+                  isTouchMode
+                    ? (e) => {
+                        if (performance.now() - lastHudTapAtRef.current < 380) return;
+                        e.stopPropagation();
+                        engineRef.current?.sound.init();
+                        engineRef.current?.toggleTouchCrouch();
+                      }
+                    : undefined
+                }
                 className={`arena-stance-pill ${
                   hud.isLegCrippled ? 'crippled' : hud.isCrouching ? 'crouched' : ''
                 }`}
@@ -813,7 +1057,27 @@ export function ArenaShooterOverlay({
                     key={w.id}
                     type="button"
                     disabled={disabled}
-                    onClick={() => engineRef.current?.switchWeapon(w.id)}
+                    onTouchStart={(e) => {
+                      e.stopPropagation();
+                      if (disabled) return;
+                      lastWeaponTapAtRef.current = performance.now();
+                      engineRef.current?.sound.init();
+                      engineRef.current?.switchWeapon(w.id);
+                    }}
+                    onMouseDown={(e) => {
+                      e.stopPropagation();
+                      if (disabled || performance.now() - lastWeaponTapAtRef.current < 350) return;
+                      lastWeaponTapAtRef.current = performance.now();
+                      engineRef.current?.sound.init();
+                      engineRef.current?.switchWeapon(w.id);
+                    }}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      if (disabled || performance.now() - lastWeaponTapAtRef.current < 350) return;
+                      lastWeaponTapAtRef.current = performance.now();
+                      engineRef.current?.sound.init();
+                      engineRef.current?.switchWeapon(w.id);
+                    }}
                     className={`arena-w-slot ${hud.activeWeapon === w.id ? 'active' : ''} ${
                       disabled ? 'disabled' : ''
                     }`}
@@ -831,7 +1095,26 @@ export function ArenaShooterOverlay({
             </div>
 
             <div
-              onClick={isTouchMode ? () => engineRef.current?.triggerTouchReload() : undefined}
+              onTouchStart={
+                isTouchMode
+                  ? (e) => {
+                      e.stopPropagation();
+                      lastHudTapAtRef.current = performance.now();
+                      engineRef.current?.sound.init();
+                      engineRef.current?.triggerTouchReload();
+                    }
+                  : undefined
+              }
+              onClick={
+                isTouchMode
+                  ? (e) => {
+                      if (performance.now() - lastHudTapAtRef.current < 380) return;
+                      e.stopPropagation();
+                      engineRef.current?.sound.init();
+                      engineRef.current?.triggerTouchReload();
+                    }
+                  : undefined
+              }
               className={`arena-ammo-readout ${
                 hud.activeWeapon === 'rifle' && hud.rifleMag <= 6 ? 'low' : ''
               }`}
@@ -853,28 +1136,57 @@ export function ArenaShooterOverlay({
             </div>
           </div>
 
-          {/* EXACT THAYE-THAYE MOBILE TOUCH LAYER */}
+          {/* MOBILE TOUCH LAYER */}
           {isTouchMode && (
             <div className="arena-mobile-layer" aria-label="Mobile Combat Controls">
               <div className="mob-util-bar">
                 <button
                   type="button"
-                  onClick={() => handleTogglePause(true)}
-                  className="mob-util-btn"
+                  aria-label="Match Menu"
+                  onTouchStart={(e) => {
+                    e.stopPropagation();
+                    lastHudTapAtRef.current = performance.now();
+                    handleTogglePause(true);
+                  }}
+                  onClick={(e) => {
+                    if (performance.now() - lastHudTapAtRef.current < 380) return;
+                    e.stopPropagation();
+                    handleTogglePause(true);
+                  }}
+                  className="mob-util-btn mob-util-icon"
                 >
-                  ❚❚
+                  <Pause className="w-3.5 h-3.5" />
                 </button>
                 <button
                   type="button"
-                  onClick={() => setScoreboardOpen((s) => !s)}
+                  onTouchStart={(e) => {
+                    e.stopPropagation();
+                    lastHudTapAtRef.current = performance.now();
+                    setScoreboardOpen((s) => !s);
+                  }}
+                  onClick={(e) => {
+                    if (performance.now() - lastHudTapAtRef.current < 380) return;
+                    e.stopPropagation();
+                    setScoreboardOpen((s) => !s);
+                  }}
                   className={`mob-util-btn ${scoreboardOpen ? 'active' : ''}`}
                 >
                   SCORE
                 </button>
                 <button
                   type="button"
-                  onClick={onToggleMic}
-                  className={`mob-util-btn ${micEnabled ? 'mic-on' : 'muted'}`}
+                  aria-label={micEnabled ? 'Mute Microphone' : 'Unmute Microphone'}
+                  onTouchStart={(e) => {
+                    e.stopPropagation();
+                    lastHudTapAtRef.current = performance.now();
+                    onToggleMic?.();
+                  }}
+                  onClick={(e) => {
+                    if (performance.now() - lastHudTapAtRef.current < 380) return;
+                    e.stopPropagation();
+                    onToggleMic?.();
+                  }}
+                  className={`mob-util-btn mob-util-icon ${micEnabled ? 'mic-on' : 'muted'}`}
                 >
                   {micEnabled ? <Mic className="w-3.5 h-3.5 text-[#111111]" /> : <MicOff className="w-3.5 h-3.5" />}
                 </button>
@@ -895,7 +1207,7 @@ export function ArenaShooterOverlay({
               <div ref={joyZoneRef} className="mob-joy-zone">
                 <div ref={joyBaseRef} className="mob-joy-base">
                   <div ref={sprintBadgeRef} className="mob-sprint-badge">
-                    ⚡ SPRINT
+                    SPRINT
                   </div>
                   <div className="mob-joy-ring" />
                   <div ref={joyKnobRef} className="mob-joy-knob" />
@@ -920,7 +1232,7 @@ export function ArenaShooterOverlay({
                     hud.activeWeapon !== 'rifle' || !hud.hasLeftArm || !hud.hasRightArm ? 'disabled' : ''
                   }`}
                 >
-                  <span className="mob-btn-icon">◎</span>
+                  <Crosshair className="mob-btn-svg" strokeWidth={2.5} />
                   <span className="mob-btn-lbl">ADS</span>
                 </button>
                 <button
@@ -928,7 +1240,7 @@ export function ArenaShooterOverlay({
                   type="button"
                   className={`mob-btn mob-btn-jump ${hud.isLegCrippled ? 'disabled' : ''}`}
                 >
-                  <span className="mob-btn-icon">▲</span>
+                  <ChevronUp className="mob-btn-svg" strokeWidth={3} />
                   <span className="mob-btn-lbl">JUMP</span>
                 </button>
                 <button
@@ -938,17 +1250,17 @@ export function ArenaShooterOverlay({
                     hud.isLegCrippled ? 'disabled' : ''
                   }`}
                 >
-                  <span className="mob-btn-icon">▼</span>
+                  <ChevronDown className="mob-btn-svg" strokeWidth={3} />
                   <span className="mob-btn-lbl">CROUCH</span>
                 </button>
                 <button
                   ref={btnReloadRef}
                   type="button"
-                  className={`mob-btn mob-btn-reload ${
+                  className={`mob-btn mob-btn-reload ${hud.isReloading ? 'reloading' : ''} ${
                     hud.activeWeapon !== 'rifle' || !hud.hasRightArm ? 'disabled' : ''
                   }`}
                 >
-                  <span className="mob-btn-icon">↻</span>
+                  <RotateCw className="mob-btn-svg" strokeWidth={2.5} />
                   <span className="mob-btn-lbl">RELOAD</span>
                 </button>
                 <button
@@ -958,7 +1270,13 @@ export function ArenaShooterOverlay({
                     !hud.hasRightArm ? 'disabled' : ''
                   }`}
                 >
-                  <span className="mob-btn-icon">●</span>
+                  <svg viewBox="0 0 24 24" className="mob-btn-svg" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                    <path d="M9 5h5l1 2H8z" />
+                    <path d="M14 5c1.5 0 3 .8 3 2.5" />
+                    <rect x="6.5" y="7.5" width="11" height="12.5" rx="5.5" />
+                    <path d="M7.5 13h9" />
+                    <path d="M12 8v11.5" />
+                  </svg>
                   <span className="mob-btn-lbl">FRAG</span>
                   <b className="mob-frag-badge">{hud.fragCount}</b>
                 </button>
@@ -969,14 +1287,15 @@ export function ArenaShooterOverlay({
       )}
 
       {/* Death / Respawn Overlay (Pixacity Card) */}
-      {!loading && !isPostMatch && deathInfo && (
+      {!loading && !isPostMatch && !isSpectatingLateJoin && deathInfo && (
         <div className="fixed inset-0 z-45 pointer-events-none flex items-center justify-center bg-red-950/20">
           <div className="pix-card px-6 py-4 sm:px-7 sm:py-5 rounded-3xl text-center flex flex-col items-center gap-2 max-w-[90vw]">
             <span className="px-3.5 py-1 rounded-full bg-[#fee2e2] border-2 border-[#111111] font-display text-lg sm:text-xl font-black tracking-wide text-[#b91c1c]">
               ELIMINATED
             </span>
-            <div className="text-xs font-extrabold text-[#111111]">
-              BY {deathInfo.killerName}
+            <div className="text-xs font-extrabold text-[#111111] inline-flex items-center justify-center gap-1.5">
+              <span>BY {deathInfo.killerName}</span>
+              {deathInfo.killerIsBot && <span className="arena-bot-tag">BOT</span>}
             </div>
             <span className="px-3.5 py-1 rounded-full bg-[#ffd500] border-2 border-[#111111] shadow-[2px_2px_0_#111111] text-xs font-extrabold text-[#111111]">
               RESPAWNING IN {deathInfo.sec}s
@@ -986,7 +1305,7 @@ export function ArenaShooterOverlay({
       )}
 
       {/* Scoreboard Overlay (TAB / SCORE — Pixacity Card) */}
-      {!loading && !isPostMatch && scoreboardOpen && !paused && (
+      {!loading && !isPostMatch && !isSpectatingLateJoin && scoreboardOpen && !paused && (
         <div
           className="fixed inset-0 z-46 flex items-center justify-center p-2.5 sm:p-4 bg-black/45 backdrop-blur-sm"
           onClick={() => isTouchMode && setScoreboardOpen(false)}
@@ -1051,6 +1370,7 @@ export function ArenaShooterOverlay({
                               style={{ background: row.hex }}
                             />
                             <span className="truncate max-w-[120px] sm:max-w-[160px]">{row.name}</span>
+                            {row.isHuman === false && <span className="arena-bot-tag">BOT</span>}
                           </span>
                         </td>
                         <td className="py-1.5 px-1">{row.kills}</td>
@@ -1083,7 +1403,7 @@ export function ArenaShooterOverlay({
       )}
 
       {/* In-Match Pause, Voice & Individual Mute Modal */}
-      {!loading && !isPostMatch && paused && (
+      {!loading && !isPostMatch && !isSpectatingLateJoin && paused && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 bg-black/55 backdrop-blur-sm">
           <div className="pix-card rounded-3xl w-full max-w-2xl max-h-[92dvh] overflow-hidden flex flex-col">
             <div className="shrink-0 flex items-center justify-between gap-2 px-4 pt-3 pb-2 border-b-2 border-[#111111]/12">
@@ -1311,10 +1631,16 @@ export function ArenaShooterOverlay({
                 >
                   {didWin ? 'VICTORY!' : 'MATCH COMPLETE'}
                 </h2>
-                <p className="text-[11px] font-bold text-[#475569] truncate">
-                  {winner
-                    ? `${winner.name} topped the Chowk with ${winner.kills} kills`
-                    : 'Final Standings'}
+                <p className="text-[11px] font-bold text-[#475569] truncate inline-flex items-center gap-1.5">
+                  {winner ? (
+                    <>
+                      <span>{winner.name}</span>
+                      {winner.isHuman === false && <span className="arena-bot-tag">BOT</span>}
+                      <span>topped the Chowk with {winner.kills} kills</span>
+                    </>
+                  ) : (
+                    'Final Standings'
+                  )}
                 </p>
               </div>
             </div>
@@ -1336,6 +1662,7 @@ export function ArenaShooterOverlay({
                     <span className="text-xs font-extrabold text-[#111111] truncate">
                       {row.name}
                     </span>
+                    {row.isHuman === false && <span className="arena-bot-tag">BOT</span>}
                   </div>
                   <div className="text-xs font-extrabold text-[#334155] shrink-0">
                     {row.kills}K / {row.deaths}D
@@ -1382,4 +1709,4 @@ export function ArenaShooterOverlay({
       )}
     </div>
   );
-}
+});

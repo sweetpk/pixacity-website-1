@@ -30,6 +30,8 @@ export class GameStationManager {
     this.nearestStation = null;
     this.nearestSpotIdx = null;
     this.tableState = new Map();
+    this._occupiedCache = new Map();
+    this._activeSpotScratch = { spot: null, spotIdx: null, color: 0x22c55e };
 
     // Shared floor interaction ring shown beneath the closest valid station spot
     const ringGeo = new THREE.RingGeometry(0.45, 0.56, 24);
@@ -73,6 +75,8 @@ export class GameStationManager {
       } else {
         sprite.scale.set(1.12, 0.34, 1);
       }
+      sprite.matrixAutoUpdate = false;
+      sprite.updateMatrix();
       this.scene.add(sprite);
 
       const entry = { sprite, canvas, ctx, texture, lastSig: '' };
@@ -205,23 +209,29 @@ export class GameStationManager {
   }
 
   _getOccupiedSpotSet(station) {
+    let cached = this._occupiedCache.get(station.id);
+    if (!cached) {
+      cached = new Set();
+      this._occupiedCache.set(station.id, cached);
+    }
+    cached.clear();
     const st = this.tableState.get(station.id);
     const players = st?.players || [];
     const spotMap = st?.playerSpots || {};
-    const occupied = new Set();
 
-    for (const pid of players) {
-      const idx = spotMap[pid];
-      if (Number.isInteger(idx)) occupied.add(idx);
+    for (let i = 0; i < players.length; i += 1) {
+      const idx = spotMap[players[i]];
+      if (Number.isInteger(idx)) cached.add(idx);
     }
 
     // Fallback if table came from an older snapshot without explicit spot indices
-    if (occupied.size === 0 && players.length > 0) {
-      for (let i = 0; i < Math.min(players.length, station.playerSpots.length); i += 1) {
-        occupied.add(i);
+    if (cached.size === 0 && players.length > 0) {
+      const count = Math.min(players.length, station.playerSpots.length);
+      for (let i = 0; i < count; i += 1) {
+        cached.add(i);
       }
     }
-    return occupied;
+    return cached;
   }
 
   getActiveSpotFor(station, playerPos) {
@@ -229,15 +239,22 @@ export class GameStationManager {
     const st = this.tableState.get(station.id);
     const players = st?.players || [];
     const status = st?.status || 'lobby';
+    const res = this._activeSpotScratch;
 
     if (station.mode === 'singleplayer') {
       if (players.length >= 1) return null;
-      return { spot: station.playerSpots[0], spotIdx: 0, color: 0x22c55e };
+      res.spot = station.playerSpots[0];
+      res.spotIdx = 0;
+      res.color = 0x22c55e;
+      return res;
     }
 
     if (status === 'playing' || players.length >= station.maxPlayers) {
       if (station.spectateSpot) {
-        return { spot: station.spectateSpot, spotIdx: null, color: 0x0ea5e9 };
+        res.spot = station.spectateSpot;
+        res.spotIdx = null;
+        res.color = 0x0ea5e9;
+        return res;
       }
       return null;
     }
@@ -256,7 +273,9 @@ export class GameStationManager {
         bestIdx = i;
         break;
       }
-      const dSq = (playerPos.x - spot.x) ** 2 + (playerPos.z - spot.z) ** 2;
+      const dx = playerPos.x - spot.x;
+      const dz = playerPos.z - spot.z;
+      const dSq = dx * dx + dz * dz;
       if (dSq < bestDistSq) {
         bestDistSq = dSq;
         bestSpot = spot;
@@ -264,7 +283,11 @@ export class GameStationManager {
       }
     }
 
-    return bestSpot ? { spot: bestSpot, spotIdx: bestIdx, color: 0x22c55e } : null;
+    if (!bestSpot) return null;
+    res.spot = bestSpot;
+    res.spotIdx = bestIdx;
+    res.color = 0x22c55e;
+    return res;
   }
 
   setRingVisible(visible) {

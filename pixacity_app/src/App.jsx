@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useCallback } from 'react';
 import { useDeviceProfile } from './hooks/useDeviceProfile.js';
 import { useRoomSession } from './hooks/useRoomSession.js';
 import { LandingView } from './components/lobby/LandingView.jsx';
@@ -20,6 +20,42 @@ import { MobileOrientationGate } from './components/common/MobileOrientationGate
 export default function App() {
   const device = useDeviceProfile();
   const session = useRoomSession(device);
+
+  const handleJoystickChange = useCallback(
+    (x, y, sprint) => session.engineRef.current?.setJoystick(x, y, sprint),
+    [session.engineRef]
+  );
+  const handleCameraDrag = useCallback(
+    (dx, dy) => session.engineRef.current?.rotateCamera(dx, dy),
+    [session.engineRef]
+  );
+  const handleJump = useCallback(
+    () => session.engineRef.current?.triggerJump(),
+    [session.engineRef]
+  );
+  const handleShareAtPodium = useCallback(
+    () => session.toggleScreenShare(true),
+    [session.toggleScreenShare]
+  );
+  const handleHostMutePeer = useCallback(
+    (pid, muted) => session.controllerRef.current?.mutePeerAsHost(pid, muted),
+    [session.controllerRef]
+  );
+  const handleStopPresenter = useCallback(() => {
+    if (session.roomState.presenterId === session.roomState.localPeerId) {
+      session.toggleScreenShare(false);
+    } else {
+      session.controllerRef.current?.stopPresenterAsHost();
+    }
+  }, [session.roomState.presenterId, session.roomState.localPeerId, session.toggleScreenShare, session.controllerRef]);
+  const handleToggleLock = useCallback(
+    (locked) => session.controllerRef.current?.setRoomSettings({ locked }),
+    [session.controllerRef]
+  );
+  const handleToggleAllowScreenShare = useCallback(
+    (allowScreenShare) => session.controllerRef.current?.setRoomSettings({ allowScreenShare }),
+    [session.controllerRef]
+  );
 
   const renderMainContent = () => {
     if (session.errorState) {
@@ -178,7 +214,7 @@ export default function App() {
                   onStand={session.standUp}
                   onOpenGame={session.openGameStation}
                   onOpenPortal={session.openPartyPortal}
-                  onShareAtPodium={() => session.toggleScreenShare(true)}
+                  onShareAtPodium={handleShareAtPodium}
                   onToggleFreeLook={session.togglePresentationFreeLook}
                 />
               )}
@@ -198,9 +234,9 @@ export default function App() {
                   isHost={roomState.isHost}
                   seatedSeat={session.seatedSeat}
                   presentationFreeLook={session.presentationFreeLook}
-                  onJoystickChange={(x, y, sprint) => session.engineRef.current?.setJoystick(x, y, sprint)}
-                  onCameraDrag={(dx, dy) => session.engineRef.current?.rotateCamera(dx, dy)}
-                  onJump={() => session.engineRef.current?.triggerJump()}
+                  onJoystickChange={handleJoystickChange}
+                  onCameraDrag={handleCameraDrag}
+                  onJump={handleJump}
                   onSit={session.sitNearest}
                   onStand={session.standUp}
                   onOpenGame={session.openGameStation}
@@ -259,9 +295,7 @@ export default function App() {
                 onQualityChange={session.setQuality}
                 onSensitivityChange={session.setSensitivity}
                 onToggleLocalMutePeer={session.toggleLocalMutePeer}
-                onHostMutePeer={(pid, muted) =>
-                  session.controllerRef.current?.mutePeerAsHost(pid, muted)
-                }
+                onHostMutePeer={handleHostMutePeer}
                 onFinishMatchAsHost={session.finishPartyMatch}
                 onReturnToLobbyAsHost={session.returnPartyToLobby}
                 onReturnToHangoutAsHost={session.closePartySession}
@@ -287,28 +321,16 @@ export default function App() {
                 onToggleMic={session.toggleMic}
                 onToggleSpeaker={session.toggleSpeaker}
                 onToggleVoiceMode={session.toggleVoiceMode}
-                onStopPresenter={() => {
-                  if (isLocalPresenter) {
-                    session.toggleScreenShare(false);
-                  } else {
-                    session.controllerRef.current?.stopPresenterAsHost();
-                  }
-                }}
+                onStopPresenter={handleStopPresenter}
                 onMasterVolumeChange={session.changeMasterVolume}
                 onMicDeviceChange={session.switchMicDevice}
                 onSpeakerDeviceChange={session.switchSpeakerDevice}
                 onRefreshAudio={session.refreshAudio}
                 onQualityChange={session.setQuality}
                 onSensitivityChange={session.setSensitivity}
-                onToggleLock={(locked) =>
-                  session.controllerRef.current?.setRoomSettings({ locked })
-                }
-                onToggleAllowScreenShare={(allowScreenShare) =>
-                  session.controllerRef.current?.setRoomSettings({ allowScreenShare })
-                }
-                onMutePeer={(pid, muted) =>
-                  session.controllerRef.current?.mutePeerAsHost(pid, muted)
-                }
+                onToggleLock={handleToggleLock}
+                onToggleAllowScreenShare={handleToggleAllowScreenShare}
+                onMutePeer={handleHostMutePeer}
                 onToggleLocalMutePeer={session.toggleLocalMutePeer}
                 onKickPeer={(pid) => session.controllerRef.current?.kickPeerAsHost(pid)}
                 onLeaveRoom={session.leaveRoom}

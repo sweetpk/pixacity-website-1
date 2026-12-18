@@ -8,6 +8,31 @@ import { RoomController } from '../networking/RoomController.js';
 import { ArenaEngine } from '../engine/arena/ArenaEngine.js';
 import { ARENA_SPAWN_POINTS } from '../engine/arena/arenaConfig.js';
 
+const INITIAL_ROOM_STATE = {
+  roomId: '',
+  localPeerId: '',
+  hostId: '',
+  isHost: false,
+  roomSettings: { locked: false, voiceMode: 'proximity', allowScreenShare: true },
+  participants: [],
+  seats: {},
+  localSeatId: null,
+  gameTables: {},
+  highScores: { arcade_invaders: [], arcade_breaker: [] },
+  partySession: {
+    phase: 'idle',
+    selectedGame: null,
+    vote: { active: false, options: ['arena_shooter', 'obstacle_rush'], votes: {}, endsAt: 0, tieBreak: false, winner: null },
+    settings: { bloodEnabled: true, fillBots: true, botDifficulty: 'hard', scoreLimit: 20, matchDurationSec: 300 },
+    matchPayload: null,
+    standings: null,
+  },
+  presenterId: null,
+  presenterName: null,
+  localVoiceMode: 'proximity',
+  localMutedByHost: false,
+};
+
 export function useRoomSession(deviceProfile) {
   const [phase, setPhase] = useState(() => {
     const params = new URLSearchParams(window.location.search);
@@ -23,7 +48,6 @@ export function useRoomSession(deviceProfile) {
   const [errorState, setErrorState] = useState(null);
   const [lobbyError, setLobbyError] = useState('');
 
-  const [zone, setZone] = useState('Viewing Lounge');
   const [nearestSeat, setNearestSeat] = useState(null);
   const [nearestGame, setNearestGame] = useState(null);
   const [activeGame, setActiveGame] = useState(null);
@@ -34,30 +58,7 @@ export function useRoomSession(deviceProfile) {
   const [menuOpen, setMenuOpen] = useState(false);
   const [localMutedPeers, setLocalMutedPeers] = useState([]);
 
-  const [roomState, setRoomState] = useState({
-    roomId: '',
-    localPeerId: '',
-    hostId: '',
-    isHost: false,
-    roomSettings: { locked: false, voiceMode: 'proximity', allowScreenShare: true },
-    participants: [],
-    seats: {},
-    localSeatId: null,
-    gameTables: {},
-    highScores: { arcade_invaders: [], arcade_breaker: [] },
-    partySession: {
-      phase: 'idle',
-      selectedGame: null,
-      vote: { active: false, options: ['arena_shooter', 'obstacle_rush'], votes: {}, endsAt: 0, tieBreak: false, winner: null },
-      settings: { bloodEnabled: true, fillBots: true, botDifficulty: 'hard', scoreLimit: 20, matchDurationSec: 300 },
-      matchPayload: null,
-      standings: null,
-    },
-    presenterId: null,
-    presenterName: null,
-    localVoiceMode: 'proximity',
-    localMutedByHost: false,
-  });
+  const [roomState, setRoomState] = useState(INITIAL_ROOM_STATE);
 
   const [micEnabled, setMicEnabled] = useState(true);
   const [speakerMuted, setSpeakerMuted] = useState(false);
@@ -135,6 +136,7 @@ export function useRoomSession(deviceProfile) {
     setNearPodium(false);
     setNearPortal(false);
     setLocalMutedPeers([]);
+    setRoomState(INITIAL_ROOM_STATE);
     setPresentationFreeLook(false);
     setIsPointerLocked(false);
     setMenuOpen(false);
@@ -432,7 +434,6 @@ export function useRoomSession(deviceProfile) {
       ctrl.partySession.settings,
       spawnList
     );
-    payload.matchId = Date.now();
     ctrl.launchPartyMatchAsHost(payload);
   }, []);
 
@@ -475,7 +476,6 @@ export function useRoomSession(deviceProfile) {
       isMobile: deviceProfile.isMobileLayout,
       isMobileDevice: deviceProfile.isMobileDevice || deviceProfile.isTouchDevice,
       quality,
-      onZoneChanged: (z) => setZone(z),
       onNearestSeatChanged: (seat) => setNearestSeat(seat),
       onNearestGameChanged: (station) => setNearestGame(station),
       onNearPodiumChanged: (near) => setNearPodium(near),
@@ -548,6 +548,7 @@ export function useRoomSession(deviceProfile) {
       onParticipantLeft: (peerId) => {
         engine.removeRemoteParticipant(peerId);
         voiceEngine.detachRemotePeer(peerId);
+        setLocalMutedPeers(voiceEngine.getLocalMutedPeers());
       },
       onRemoteTransform: (peerId, t) => engine.updateRemoteTransform(peerId, t),
       onSeatsUpdated: (seats) => engine.setSeatOccupancy(seats),
@@ -767,6 +768,20 @@ export function useRoomSession(deviceProfile) {
     return () => window.removeEventListener('keydown', handleEsc);
   }, [closeActiveGame, phase, loading]);
 
+  // Centralized KeyM mic mute across Hangout, ESC menus, Games Portal, and Arena Shooter
+  useEffect(() => {
+    if (phase !== 'in_room') return undefined;
+    const onGlobalKeyDown = (e) => {
+      if (e.code !== 'KeyM' || e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
+      const el = document.activeElement;
+      const tag = el?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || el?.isContentEditable) return;
+      toggleMicRef.current?.();
+    };
+    window.addEventListener('keydown', onGlobalKeyDown);
+    return () => window.removeEventListener('keydown', onGlobalKeyDown);
+  }, [phase]);
+
   // Disable Hangout movement/rendering appropriately during party portal or Arena match
   const partyPhase = roomState.partySession?.phase || 'idle';
   useEffect(() => {
@@ -781,7 +796,8 @@ export function useRoomSession(deviceProfile) {
   // Keep 3D game station signs updated & snap local avatar cleanly to station spot when playing
   useEffect(() => {
     const eng = engineRef.current;
-    if (eng) {
+    const isArena = partyPhase === 'playing' || partyPhase === 'post_match';
+    if (eng && !isArena) {
       eng.setGameStationsState(roomState.gameTables, roomState.highScores, roomState.participants);
     }
 
@@ -809,6 +825,7 @@ export function useRoomSession(deviceProfile) {
     }
   }, [
     activeGame,
+    partyPhase,
     roomState.gameTables,
     roomState.highScores,
     roomState.localPeerId,
@@ -934,7 +951,6 @@ export function useRoomSession(deviceProfile) {
     engineRef,
     controllerRef,
     roomState,
-    zone,
     nearestSeat,
     nearestGame,
     activeGame,

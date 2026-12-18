@@ -89,6 +89,20 @@ export class ArenaCombatant {
 
     this.charInst = null;
     this.animator = null;
+    this._ownedPaletteState = null;
+    this.lifeSeq = 0;
+    this.lastRemoteSeq = -1;
+    this._bonesWorldSynced = false;
+    this._animState = {
+      vel: this.vel,
+      yaw: 0,
+      grounded: false,
+      aimPitch: 0,
+      weaponType: 'rifle',
+      isReloading: false,
+      reloadProg: 0,
+      crouchAlpha: 0,
+    };
     this.nameCanvas = null;
     this.nameCtx = null;
     this.nameTex = null;
@@ -144,10 +158,38 @@ export class ArenaCombatant {
     ctx.lineWidth = 2;
     ctx.strokeRect(10, 2, 160, 40);
 
-    ctx.fillStyle = this.palette?.hex || '#ffffff';
-    ctx.font = '900 14px "Plus Jakarta Sans", Inter, sans-serif';
-    ctx.textAlign = 'center';
-    ctx.fillText(String(this.name || 'Player').slice(0, 14), 90, 19);
+    if (!this.isHuman) {
+      const label = String(this.name || 'Bot').slice(0, 11);
+      ctx.font = '900 13px "Plus Jakarta Sans", Inter, sans-serif';
+      const nameW = ctx.measureText(label).width;
+      const pillW = 24;
+      const pillH = 12;
+      const gap = 5;
+      const totalW = nameW + gap + pillW;
+      const startX = Math.max(15, 90 - totalW * 0.5);
+
+      ctx.fillStyle = this.palette?.hex || '#ffffff';
+      ctx.textAlign = 'left';
+      ctx.fillText(label, startX, 19);
+
+      const px = startX + nameW + gap;
+      const py = 9;
+      ctx.fillStyle = 'rgba(148, 163, 184, 0.22)';
+      ctx.fillRect(px, py, pillW, pillH);
+      ctx.strokeStyle = 'rgba(203, 213, 225, 0.45)';
+      ctx.lineWidth = 1;
+      ctx.strokeRect(px + 0.5, py + 0.5, pillW - 1, pillH - 1);
+
+      ctx.fillStyle = 'rgba(226, 232, 240, 0.78)';
+      ctx.font = '800 8.5px "Plus Jakarta Sans", Inter, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText('BOT', px + pillW * 0.5, 18);
+    } else {
+      ctx.fillStyle = this.palette?.hex || '#ffffff';
+      ctx.font = '900 14px "Plus Jakarta Sans", Inter, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText(String(this.name || 'Player').slice(0, 14), 90, 19);
+    }
 
     const ratio = Math.max(0, Math.min(1, this.hp / 100));
     ctx.fillStyle = 'rgba(255,255,255,0.16)';
@@ -163,9 +205,12 @@ export class ArenaCombatant {
       if (this.charInst.root.parent) {
         this.scene.remove(this.charInst.root);
       }
-      this.charFactory.disposeCharacter(this.charInst);
+      this.charFactory.disposeCharacter(this.charInst, true);
     }
-    this.charInst = this.charFactory.createCharacter(this.avatarConfig);
+    this.charInst = this.charFactory.createCharacter(this.avatarConfig, this._ownedPaletteState);
+    if (!this._ownedPaletteState && this.charInst.paletteState) {
+      this._ownedPaletteState = this.charInst.paletteState;
+    }
     this.animator = new ArenaProceduralAnimator(this.charInst);
     this.weaponSystem.attachToCharacterHand(this.charInst, this.activeWeapon);
     if (this.nameSprite) {
@@ -261,11 +306,12 @@ export class ArenaCombatant {
     this.reloadTimer = 0;
   }
 
-  syncTransform(visualY = null) {
+  syncTransform() {
     if (!this.charInst) return;
-    this.charInst.root.position.set(this.pos.x, visualY ?? this.pos.y, this.pos.z);
+    this.charInst.root.position.copy(this.pos);
     this.charInst.root.rotation.y = this.yaw;
     this._hitSpheresDirty = true;
+    this._bonesWorldSynced = false;
   }
 
   updateTimers(dt) {
@@ -279,33 +325,54 @@ export class ArenaCombatant {
     }
   }
 
-  updateAnimation(dt, visualY = null) {
+  updateAnimation(dt, skipTransform = false) {
     if (!this.charInst || !this.animator || !this.alive) return;
     // Sync root transform BEFORE animator.update so arm/weapon IK solves against current frame matrixWorld
-    this.syncTransform(visualY);
+    if (!skipTransform) this.syncTransform();
     const st = WEAPON_STATS[this.activeWeapon];
     const reloadProg = this.isReloading && st.reloadTime > 0 ? 1 - this.reloadTimer / st.reloadTime : 0;
-    this.animator.update(dt, {
-      vel: this.vel,
-      yaw: this.yaw,
-      grounded: this.grounded,
-      aimPitch: this.pitch,
-      weaponType: this.activeWeapon,
-      isReloading: this.isReloading,
-      reloadProg,
-      crouchAlpha: this.crouchAlpha,
-    });
+    const as = this._animState;
+    as.vel = this.vel;
+    as.yaw = this.yaw;
+    as.grounded = this.grounded;
+    as.aimPitch = this.pitch;
+    as.weaponType = this.activeWeapon;
+    as.isReloading = this.isReloading;
+    as.reloadProg = reloadProg;
+    as.crouchAlpha = this.crouchAlpha;
+    this.animator.update(dt, as);
+    this._bonesWorldSynced = true;
     if (this.nameSprite) {
       this.nameSprite.position.y = 2.02 - this.crouchAlpha * 0.45 - this.getStanceDrop();
     }
     this._hitSpheresDirty = true;
   }
 
+  getSeverMask() {
+    if (!this.charInst) return 0;
+    const s = this.charInst.severedZones;
+    return (
+      (s.has('leftArm') ? 1 : 0) |
+      (s.has('rightArm') ? 2 : 0) |
+      (s.has('leftLeg') ? 4 : 0) |
+      (s.has('rightLeg') ? 8 : 0)
+    );
+  }
+
   applyRemoteSnapshot(snap) {
     if (!snap) return;
+    if (typeof snap.ls === 'number') {
+      if (snap.ls < this.lifeSeq) {
+        // Older life snapshot (pre-kill) must never overwrite post-kill state
+        return;
+      }
+      this.lifeSeq = snap.ls;
+    }
 
     if (snap.alive === false && this.alive) {
       this.alive = false;
+      this.isReloading = false;
+      this.reloadTimer = 0;
       if (this.charInst?.root) this.charInst.root.visible = false;
       if (this.nameSprite) this.nameSprite.visible = false;
     } else if (snap.alive === true && !this.alive) {
@@ -313,6 +380,10 @@ export class ArenaCombatant {
         ? new THREE.Vector3(snap.pos[0], snap.pos[1], snap.pos[2])
         : this.pos.clone();
       this.spawnAt(spPos, typeof snap.yaw === 'number' ? snap.yaw : this.yaw);
+    }
+
+    if (typeof snap.nades === 'number' && this.ammo.grenade) {
+      this.ammo.grenade.mag = snap.nades;
     }
 
     let snappedPos = false;
@@ -360,10 +431,11 @@ export class ArenaCombatant {
     }
   }
 
-  updateRemoteInterpolation(dt) {
+  updateRemoteInterpolation(dt, animDt = dt) {
     if (!this.alive || !this.netTargetPos) return;
     const posAlpha = 1 - Math.exp(-14 * dt);
     const rotAlpha = 1 - Math.exp(-18 * dt);
+    const velAlpha = 1 - Math.exp(-12 * dt);
 
     this.pos.lerp(this.netTargetPos, posAlpha);
 
@@ -376,23 +448,26 @@ export class ArenaCombatant {
     this.isCrouching = this.crouchAlpha > 0.35;
     this.height = Math.max(0.75, THREE.MathUtils.lerp(1.76, 1.14, this.crouchAlpha) - this.getStanceDrop());
 
-    this.vel.copy(this.netTargetVel);
+    this.vel.lerp(this.netTargetVel, velAlpha);
     this.grounded = this.netTargetGrounded;
     this.isSprinting = this.netTargetSprinting;
     this.isReloading = this.netTargetReloading;
 
-    if (this.charInst && this.animator) {
+    if (this.charInst) {
       this.syncTransform();
-      this.animator.update(dt, {
-        vel: this.vel,
-        yaw: this.yaw,
-        grounded: this.grounded,
-        aimPitch: this.pitch,
-        weaponType: this.activeWeapon,
-        isReloading: this.isReloading,
-        reloadProg: this.netTargetReloadProg,
-        crouchAlpha: this.crouchAlpha,
-      });
+      if (this.animator && animDt > 0) {
+        const as = this._animState;
+        as.vel = this.vel;
+        as.yaw = this.yaw;
+        as.grounded = this.grounded;
+        as.aimPitch = this.pitch;
+        as.weaponType = this.activeWeapon;
+        as.isReloading = this.isReloading;
+        as.reloadProg = this.netTargetReloadProg;
+        as.crouchAlpha = this.crouchAlpha;
+        this.animator.update(animDt, as);
+        this._bonesWorldSynced = true;
+      }
       if (this.nameSprite) {
         this.nameSprite.position.y = 2.02 - this.crouchAlpha * 0.45 - this.getStanceDrop();
       }
@@ -422,7 +497,10 @@ export class ArenaCombatant {
       return out;
     }
 
-    this.charInst.root.updateMatrixWorld(true);
+    if (!this._bonesWorldSynced) {
+      this.charInst.root.updateMatrixWorld(true);
+      this._bonesWorldSynced = true;
+    }
     const sev = this.charInst.severedZones;
     const bones = this.charInst.bones;
     const slots = this._hitSphereSlots;
@@ -546,6 +624,8 @@ export class ArenaCombatant {
     }
     if (this.hp <= 0) {
       this.alive = false;
+      this.isReloading = false;
+      this.reloadTimer = 0;
       this.deaths += 1;
       this.respawnTimer = 3.0;
       if (this.nameSprite) {
@@ -558,12 +638,18 @@ export class ArenaCombatant {
   }
 
   dispose() {
+    this.alive = false;
     if (this.charInst) {
       if (this.charInst.root) {
         this.scene.remove(this.charInst.root);
       }
-      this.charFactory.disposeCharacter(this.charInst);
+      this.charFactory.disposeCharacter(this.charInst, true);
       this.charInst = null;
+    }
+    if (this._ownedPaletteState) {
+      this._ownedPaletteState.paletteTexture?.dispose?.();
+      this._ownedPaletteState.paletteMat?.dispose?.();
+      this._ownedPaletteState = null;
     }
     if (this.nameSprite) {
       this.nameSprite.parent?.remove(this.nameSprite);

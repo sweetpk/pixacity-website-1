@@ -73,6 +73,8 @@ export class VoiceEngine {
     };
     window.addEventListener('pointerdown', this._unlockHandler, { passive: true });
     window.addEventListener('touchstart', this._unlockHandler, { passive: true });
+    window.addEventListener('touchend', this._unlockHandler, { passive: true });
+    window.addEventListener('click', this._unlockHandler, { passive: true });
     window.addEventListener('keydown', this._unlockHandler, { passive: true });
   }
 
@@ -80,6 +82,8 @@ export class VoiceEngine {
     if (typeof window === 'undefined' || !this._unlockHandler) return;
     window.removeEventListener('pointerdown', this._unlockHandler);
     window.removeEventListener('touchstart', this._unlockHandler);
+    window.removeEventListener('touchend', this._unlockHandler);
+    window.removeEventListener('click', this._unlockHandler);
     window.removeEventListener('keydown', this._unlockHandler);
     this._unlockHandler = null;
   }
@@ -315,7 +319,8 @@ export class VoiceEngine {
   }
 
   setMasterVolume(vol) {
-    this.masterVolume = Math.max(0, Math.min(1.5, Number(vol) || 1));
+    const n = Number(vol);
+    this.masterVolume = Number.isFinite(n) ? Math.max(0, Math.min(1.5, n)) : 1;
     if (this.masterGain && this.audioContext && !this.speakerMuted) {
       this.masterGain.gain.setTargetAtTime(
         this.masterVolume,
@@ -377,7 +382,7 @@ export class VoiceEngine {
       this.detachRemotePeer(peerId);
       return;
     }
-    this.detachRemotePeer(peerId);
+    this.detachRemotePeer(peerId, { clearLocalMute: false });
 
     const ctx = await this.ensureAudioContext();
 
@@ -394,7 +399,7 @@ export class VoiceEngine {
     const dataArray = new Uint8Array(analyser.frequencyBinCount);
 
     const gainNode = ctx.createGain();
-    gainNode.gain.value = 1.0;
+    gainNode.gain.value = this.localMutedPeers.has(peerId) ? 0 : 1.0;
 
     const pannerNode = ctx.createStereoPanner();
     pannerNode.pan.value = 0.0;
@@ -415,8 +420,10 @@ export class VoiceEngine {
     });
   }
 
-  detachRemotePeer(peerId) {
-    this.localMutedPeers.delete(peerId);
+  detachRemotePeer(peerId, { clearLocalMute = true } = {}) {
+    if (clearLocalMute) {
+      this.localMutedPeers.delete(peerId);
+    }
     const entry = this.remotePeers.get(peerId);
     if (!entry) return;
     try {

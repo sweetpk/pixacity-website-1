@@ -12,22 +12,36 @@ function segmentIntersectsBox2D(ax, az, bx, bz, box) {
   const dx = bx - ax;
   const dz = bz - az;
 
-  const axes = [
-    [ax, dx, box.minX, box.maxX],
-    [az, dz, box.minZ, box.maxZ],
-  ];
-
-  for (const [p, d, minB, maxB] of axes) {
-    if (Math.abs(d) < 1e-8) {
-      if (p < minB || p > maxB) return false;
-    } else {
-      let t1 = (minB - p) / d;
-      let t2 = (maxB - p) / d;
-      if (t1 > t2) [t1, t2] = [t2, t1];
-      tMin = Math.max(tMin, t1);
-      tMax = Math.min(tMax, t2);
-      if (tMin > tMax) return false;
+  if (Math.abs(dx) < 1e-8) {
+    if (ax < box.minX || ax > box.maxX) return false;
+  } else {
+    const invDx = 1 / dx;
+    let t1 = (box.minX - ax) * invDx;
+    let t2 = (box.maxX - ax) * invDx;
+    if (t1 > t2) {
+      const tmp = t1;
+      t1 = t2;
+      t2 = tmp;
     }
+    if (t1 > tMin) tMin = t1;
+    if (t2 < tMax) tMax = t2;
+    if (tMin > tMax) return false;
+  }
+
+  if (Math.abs(dz) < 1e-8) {
+    if (az < box.minZ || az > box.maxZ) return false;
+  } else {
+    const invDz = 1 / dz;
+    let t1 = (box.minZ - az) * invDz;
+    let t2 = (box.maxZ - az) * invDz;
+    if (t1 > t2) {
+      const tmp = t1;
+      t1 = t2;
+      t2 = tmp;
+    }
+    if (t1 > tMin) tMin = t1;
+    if (t2 < tMax) tMax = t2;
+    if (tMin > tMax) return false;
   }
   return true;
 }
@@ -68,6 +82,64 @@ export class CollisionSystem {
     this.extraCameraBoxes = Array.isArray(boxes) ? boxes : [];
   }
 
+  _raycastBoxes(boxes, ox, oy, oz, hasX, invX, hasY, invY, hasZ, invZ, bestT) {
+    for (let i = 0; i < boxes.length; i += 1) {
+      const b = boxes[i];
+      let tMin = 0.05;
+      let tMax = bestT;
+
+      if (!hasX) {
+        if (ox < b.minX || ox > b.maxX) continue;
+      } else {
+        let t1 = (b.minX - ox) * invX;
+        let t2 = (b.maxX - ox) * invX;
+        if (t1 > t2) {
+          const tmp = t1;
+          t1 = t2;
+          t2 = tmp;
+        }
+        if (t1 > tMin) tMin = t1;
+        if (t2 < tMax) tMax = t2;
+        if (tMin > tMax) continue;
+      }
+
+      if (!hasY) {
+        if (oy < b.minY || oy > b.maxY) continue;
+      } else {
+        let t1 = (b.minY - oy) * invY;
+        let t2 = (b.maxY - oy) * invY;
+        if (t1 > t2) {
+          const tmp = t1;
+          t1 = t2;
+          t2 = tmp;
+        }
+        if (t1 > tMin) tMin = t1;
+        if (t2 < tMax) tMax = t2;
+        if (tMin > tMax) continue;
+      }
+
+      if (!hasZ) {
+        if (oz < b.minZ || oz > b.maxZ) continue;
+      } else {
+        let t1 = (b.minZ - oz) * invZ;
+        let t2 = (b.maxZ - oz) * invZ;
+        if (t1 > t2) {
+          const tmp = t1;
+          t1 = t2;
+          t2 = tmp;
+        }
+        if (t1 > tMin) tMin = t1;
+        if (t2 < tMax) tMax = t2;
+        if (tMin > tMax) continue;
+      }
+
+      if (tMin >= 0.05 && tMin < bestT) {
+        bestT = tMin;
+      }
+    }
+    return bestT;
+  }
+
   raycastCamera(ox, oy, oz, dx, dy, dz, maxDist) {
     let bestT = maxDist;
 
@@ -83,69 +155,16 @@ export class CollisionSystem {
 
     if (bestT < 0.05) bestT = 0.05;
 
-    const testBoxes = (boxes) => {
-      for (let i = 0; i < boxes.length; i += 1) {
-        const b = boxes[i];
-        let tMin = 0.05;
-        let tMax = bestT;
+    const hasX = Math.abs(dx) >= 1e-8;
+    const invX = hasX ? 1 / dx : 0;
+    const hasY = Math.abs(dy) >= 1e-8;
+    const invY = hasY ? 1 / dy : 0;
+    const hasZ = Math.abs(dz) >= 1e-8;
+    const invZ = hasZ ? 1 / dz : 0;
 
-        if (Math.abs(dx) < 1e-8) {
-          if (ox < b.minX || ox > b.maxX) continue;
-        } else {
-          const invX = 1 / dx;
-          let t1 = (b.minX - ox) * invX;
-          let t2 = (b.maxX - ox) * invX;
-          if (t1 > t2) {
-            const tmp = t1;
-            t1 = t2;
-            t2 = tmp;
-          }
-          if (t1 > tMin) tMin = t1;
-          if (t2 < tMax) tMax = t2;
-          if (tMin > tMax) continue;
-        }
-
-        if (Math.abs(dy) < 1e-8) {
-          if (oy < b.minY || oy > b.maxY) continue;
-        } else {
-          const invY = 1 / dy;
-          let t1 = (b.minY - oy) * invY;
-          let t2 = (b.maxY - oy) * invY;
-          if (t1 > t2) {
-            const tmp = t1;
-            t1 = t2;
-            t2 = tmp;
-          }
-          if (t1 > tMin) tMin = t1;
-          if (t2 < tMax) tMax = t2;
-          if (tMin > tMax) continue;
-        }
-
-        if (Math.abs(dz) < 1e-8) {
-          if (oz < b.minZ || oz > b.maxZ) continue;
-        } else {
-          const invZ = 1 / dz;
-          let t1 = (b.minZ - oz) * invZ;
-          let t2 = (b.maxZ - oz) * invZ;
-          if (t1 > t2) {
-            const tmp = t1;
-            t1 = t2;
-            t2 = tmp;
-          }
-          if (t1 > tMin) tMin = t1;
-          if (t2 < tMax) tMax = t2;
-          if (tMin > tMax) continue;
-        }
-
-        if (tMin >= 0.05 && tMin < bestT) {
-          bestT = tMin;
-        }
-      }
-    };
-
-    testBoxes(this.cameraBoxes);
+    bestT = this._raycastBoxes(this.cameraBoxes, ox, oy, oz, hasX, invX, hasY, invY, hasZ, invZ, bestT);
     if (this.extraCameraBoxes.length > 0) {
-      testBoxes(this.extraCameraBoxes);
+      bestT = this._raycastBoxes(this.extraCameraBoxes, ox, oy, oz, hasX, invX, hasY, invY, hasZ, invZ, bestT);
     }
 
     return bestT;
@@ -161,10 +180,11 @@ export class CollisionSystem {
     return floorY;
   }
 
-  hasLineOfSight(ax, az, bx, bz, ignoreIds = []) {
-    const ignore = new Set(ignoreIds || []);
-    for (const box of this.colliders) {
-      if (ignore.has(box.id)) continue;
+  hasLineOfSight(ax, az, bx, bz, ignoreIds = null) {
+    const hasIgnore = ignoreIds && ignoreIds.length > 0;
+    for (let i = 0; i < this.colliders.length; i += 1) {
+      const box = this.colliders[i];
+      if (hasIgnore && ignoreIds.includes(box.id)) continue;
       if (segmentIntersectsBox2D(ax, az, bx, bz, box)) {
         return false;
       }

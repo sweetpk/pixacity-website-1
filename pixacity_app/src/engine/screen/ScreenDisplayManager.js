@@ -49,6 +49,26 @@ export class ScreenDisplayManager {
       toneMapped: false,
     });
 
+    const grad = this.ctx.createLinearGradient(0, 0, this.width, this.height);
+    grad.addColorStop(0, '#191430');
+    grad.addColorStop(0.55, '#35224c');
+    grad.addColorStop(1, '#c86446');
+    this._idleGrad = grad;
+
+    const sunGrad = this.ctx.createRadialGradient(
+      this.width * 0.5,
+      this.height * 0.44,
+      15,
+      this.width * 0.5,
+      this.height * 0.44,
+      this.width * 0.34
+    );
+    sunGrad.addColorStop(0, 'rgba(255, 209, 102, 0.34)');
+    sunGrad.addColorStop(0.5, 'rgba(242, 140, 82, 0.14)');
+    sunGrad.addColorStop(1, 'rgba(242, 140, 82, 0)');
+    this._idleSunGrad = sunGrad;
+    this._screenSphere = null;
+
     this.activeStream = null;
     this.presenterName = '';
     this.lastIdleDraw = 0;
@@ -122,7 +142,17 @@ export class ScreenDisplayManager {
         }
       }
       this.screenMesh = found;
+      if (Array.isArray(found.material)) {
+        for (const m of found.material) m?.dispose?.();
+      } else {
+        found.material?.dispose?.();
+      }
       found.material = this.material;
+      found.geometry?.computeBoundingSphere?.();
+      if (found.geometry?.boundingSphere) {
+        this._screenSphere = found.geometry.boundingSphere.clone();
+        this._screenSphere.applyMatrix4(found.matrixWorld);
+      }
     }
   }
 
@@ -231,19 +261,11 @@ export class ScreenDisplayManager {
     const w = this.width;
     const h = this.height;
 
-    const grad = ctx.createLinearGradient(0, 0, w, h);
-    grad.addColorStop(0, '#191430');
-    grad.addColorStop(0.55, '#35224c');
-    grad.addColorStop(1, '#c86446');
-    ctx.fillStyle = grad;
+    ctx.fillStyle = this._idleGrad;
     ctx.fillRect(0, 0, w, h);
 
     // Subtle glowing sun halo
-    const sunGrad = ctx.createRadialGradient(w * 0.5, h * 0.44, 15, w * 0.5, h * 0.44, w * 0.34);
-    sunGrad.addColorStop(0, 'rgba(255, 209, 102, 0.34)');
-    sunGrad.addColorStop(0.5, 'rgba(242, 140, 82, 0.14)');
-    sunGrad.addColorStop(1, 'rgba(242, 140, 82, 0)');
-    ctx.fillStyle = sunGrad;
+    ctx.fillStyle = this._idleSunGrad;
     ctx.fillRect(0, 0, w, h);
 
     // Subtle animated wave horizon
@@ -272,7 +294,7 @@ export class ScreenDisplayManager {
     this.idleTexture.needsUpdate = true;
   }
 
-  update(nowMs) {
+  update(nowMs, frustum = null) {
     if (this.activeStream) {
       if (this.videoEl.readyState >= 2 && this.videoEl.videoWidth > 0) {
         if (this.material.map !== this.videoTexture) {
@@ -289,6 +311,9 @@ export class ScreenDisplayManager {
       return;
     }
 
+    if (frustum && this._screenSphere && !frustum.intersectsSphere(this._screenSphere)) {
+      return;
+    }
     if (nowMs - this.lastIdleDraw > 250) {
       this.lastIdleDraw = nowMs;
       this._drawIdleScreen(nowMs * 0.001);

@@ -285,7 +285,7 @@ export class ArenaCharacterFactory {
   /**
    * Creates an independent 1-draw-call PBR rigged avatar for Arena combat.
    */
-  createCharacter(avatarConfig) {
+  createCharacter(avatarConfig, reusedPaletteState = null) {
     const modelId = avatarConfig?.modelId === 'girl' ? 'girl' : 'boy';
     const tpl = this.templates[modelId] || this.templates.boy;
     const baseTpl = tpl.baseTpl;
@@ -335,43 +335,47 @@ export class ArenaCharacterFactory {
         m.removeFromParent();
       }
 
-      const paletteData = new Uint8Array(slotOrder.length * 4);
-      for (let i = 0; i < slotOrder.length; i += 1) {
-        writeColorToSlot(paletteData, i, defaultSlotColors.get(slotOrder[i]));
+      if (reusedPaletteState && reusedPaletteState.paletteMat && reusedPaletteState.paletteTexture) {
+        paletteState = reusedPaletteState;
+      } else {
+        const paletteData = new Uint8Array(slotOrder.length * 4);
+        for (let i = 0; i < slotOrder.length; i += 1) {
+          writeColorToSlot(paletteData, i, defaultSlotColors.get(slotOrder[i]));
+        }
+
+        const paletteTexture = new THREE.DataTexture(
+          paletteData,
+          slotOrder.length,
+          1,
+          THREE.RGBAFormat
+        );
+        paletteTexture.colorSpace = THREE.SRGBColorSpace;
+        paletteTexture.minFilter = THREE.NearestFilter;
+        paletteTexture.magFilter = THREE.NearestFilter;
+        paletteTexture.generateMipmaps = false;
+        paletteTexture.needsUpdate = true;
+
+        const paletteMat = new THREE.MeshStandardMaterial({
+          map: paletteTexture,
+          roughness: 0.78,
+          metalness: 0.04,
+        });
+
+        paletteState = {
+          slotOrder,
+          paletteData,
+          paletteTexture,
+          paletteMat,
+        };
       }
 
-      const paletteTexture = new THREE.DataTexture(
-        paletteData,
-        slotOrder.length,
-        1,
-        THREE.RGBAFormat
-      );
-      paletteTexture.colorSpace = THREE.SRGBColorSpace;
-      paletteTexture.minFilter = THREE.NearestFilter;
-      paletteTexture.magFilter = THREE.NearestFilter;
-      paletteTexture.generateMipmaps = false;
-      paletteTexture.needsUpdate = true;
-
-      const paletteMat = new THREE.MeshStandardMaterial({
-        map: paletteTexture,
-        roughness: 0.78,
-        metalness: 0.04,
-      });
-
-      skinnedMesh = new THREE.SkinnedMesh(mergedGeometry, paletteMat);
+      skinnedMesh = new THREE.SkinnedMesh(mergedGeometry, paletteState.paletteMat);
       skinnedMesh.name = `ArenaAvatar_${modelId}_Merged`;
       skinnedMesh.castShadow = this.quality !== 'low';
       skinnedMesh.receiveShadow = this.quality !== 'low';
-      skinnedMesh.frustumCulled = true;
+      skinnedMesh.frustumCulled = false;
       skinnedMesh.bind(clonedSkeleton, clonedBindMatrix);
       modelClone.add(skinnedMesh);
-
-      paletteState = {
-        slotOrder,
-        paletteData,
-        paletteTexture,
-        paletteMat,
-      };
     }
 
     root.updateMatrixWorld(true);
@@ -411,7 +415,7 @@ export class ArenaCharacterFactory {
       stumpNodes: [],
     };
 
-    if (avatarConfig?.colors) {
+    if (!reusedPaletteState && avatarConfig?.colors) {
       applyAvatarColors(inst, avatarConfig.colors);
     }
 
@@ -480,10 +484,10 @@ export class ArenaCharacterFactory {
     return true;
   }
 
-  disposeCharacter(charInst) {
+  disposeCharacter(charInst, keepPalette = false) {
     if (!charInst) return;
     charInst.skeleton?.dispose?.();
-    if (charInst.paletteState) {
+    if (!keepPalette && charInst.paletteState) {
       charInst.paletteState.paletteTexture?.dispose?.();
       charInst.paletteState.paletteMat?.dispose?.();
     }

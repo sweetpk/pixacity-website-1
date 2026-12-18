@@ -26,12 +26,13 @@ function readProfile() {
   const width = window.innerWidth;
   const height = window.innerHeight;
   const coarse = window.matchMedia?.('(pointer: coarse)')?.matches ?? false;
-  const hasTouch = coarse || (navigator.maxTouchPoints ?? 0) > 0;
+  const hoverFine = window.matchMedia?.('(hover: hover) and (pointer: fine)')?.matches ?? false;
 
   const isIPhone = /iPhone|iPod/i.test(ua);
   const isIPad = /iPad/i.test(ua) || (/Macintosh/i.test(ua) && (navigator.maxTouchPoints ?? 0) > 1);
   const isIOS = isIPhone || isIPad;
   const isAndroid = /Android/i.test(ua);
+  const hasTouch = isAndroid || isIPhone || isIPad || (coarse && !hoverFine);
   const compactLandscape = width > height && height <= 560;
 
   const isMobileDevice =
@@ -41,7 +42,7 @@ function readProfile() {
     (hasTouch && Math.min(width, height) < 900) ||
     width < 768;
 
-  const isMobileLayout = hasTouch || isMobileDevice || compactLandscape;
+  const isMobileLayout = hasTouch || isMobileDevice || (compactLandscape && !hoverFine);
 
   let deviceType = 'desktop';
   let deviceLabel = 'Desktop';
@@ -76,19 +77,31 @@ export function useDeviceProfile() {
   const [profile, setProfile] = useState(readProfile);
 
   useEffect(() => {
+    let orientTid = 0;
     const update = () => setProfile(readProfile());
+    const onOrient = () => {
+      update();
+      window.clearTimeout(orientTid);
+      orientTid = window.setTimeout(update, 140);
+    };
     const mql = window.matchMedia?.('(pointer: coarse)');
+    const hoverMql = window.matchMedia?.('(hover: hover) and (pointer: fine)');
     window.addEventListener('resize', update);
-    window.addEventListener('orientationchange', update);
+    window.addEventListener('orientationchange', onOrient);
+    window.visualViewport?.addEventListener?.('resize', update);
     document.addEventListener('fullscreenchange', update);
     document.addEventListener('webkitfullscreenchange', update);
     mql?.addEventListener?.('change', update);
+    hoverMql?.addEventListener?.('change', update);
     return () => {
+      window.clearTimeout(orientTid);
       window.removeEventListener('resize', update);
-      window.removeEventListener('orientationchange', update);
+      window.removeEventListener('orientationchange', onOrient);
+      window.visualViewport?.removeEventListener?.('resize', update);
       document.removeEventListener('fullscreenchange', update);
       document.removeEventListener('webkitfullscreenchange', update);
       mql?.removeEventListener?.('change', update);
+      hoverMql?.removeEventListener?.('change', update);
     };
   }, []);
 

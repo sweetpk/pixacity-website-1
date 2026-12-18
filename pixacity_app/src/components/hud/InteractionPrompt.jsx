@@ -1,7 +1,7 @@
 import React from 'react';
 import { Armchair, Eye, Gamepad2, Lock, LogOut, Monitor, MonitorOff, MonitorUp } from 'lucide-react';
 
-export function InteractionPrompt({
+export const InteractionPrompt = React.memo(function InteractionPrompt({
   nearestSeat,
   nearestGame,
   gameTables,
@@ -181,4 +181,4 @@ export function InteractionPrompt({
       </button>
     </div>
   );
-}
+});

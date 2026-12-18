@@ -20,6 +20,7 @@ export class ArenaSoundEngine {
     this.rawAudio = {};
     this.buffers = {};
     this.decoding = new Set();
+    this._allDecoded = false;
     this.activeReloadSource = null;
     this.disposed = false;
   }
@@ -46,9 +47,13 @@ export class ArenaSoundEngine {
   }
 
   _decodePending() {
-    if (!this.ctx || this.disposed) return;
-    for (const [key, ab] of Object.entries(this.rawAudio)) {
-      if (this.buffers[key] || this.decoding.has(key)) continue;
+    if (!this.ctx || this.disposed || this._allDecoded) return;
+    let remaining = 0;
+    for (const key in this.rawAudio) {
+      if (this.buffers[key]) continue;
+      remaining += 1;
+      if (this.decoding.has(key)) continue;
+      const ab = this.rawAudio[key];
       this.decoding.add(key);
       this.ctx
         .decodeAudioData(ab.slice(0))
@@ -58,6 +63,9 @@ export class ArenaSoundEngine {
         .catch(() => {})
         .finally(() => this.decoding.delete(key));
     }
+    if (remaining === 0 && Object.keys(this.rawAudio).length > 0) {
+      this._allDecoded = true;
+    }
   }
 
   init() {
@@ -66,7 +74,7 @@ export class ArenaSoundEngine {
       if (this.ctx.state === 'suspended' || this.ctx.state === 'interrupted') {
         this.ctx.resume().catch(() => {});
       }
-      this._decodePending();
+      if (!this._allDecoded) this._decodePending();
       return;
     }
     const AudioCtx = window.AudioContext || window.webkitAudioContext;
@@ -115,18 +123,18 @@ export class ArenaSoundEngine {
     return base * (1 + (Math.random() * 2 - 1) * amt);
   }
 
-  _playSample(key, gainVal = 0.72, rateJitter = 0.04, isReload = false) {
-    if (!this.ctx || !this.buffers[key] || this.muted) return false;
+  _playSample(key, gainVal = 0.72, rateJitter = 0.04, trackReload = false) {
+    if (!this.ctx || this.ctx.state !== 'running' || !this.buffers[key] || this.muted) return false;
     const src = this.ctx.createBufferSource();
     src.buffer = this.buffers[key];
-    src.playbackRate.value = isReload ? 1.0 : this._jitter(1.0, rateJitter);
+    src.playbackRate.value = trackReload ? 1.0 : this._jitter(1.0, rateJitter);
 
     const g = this.ctx.createGain();
     g.gain.setValueAtTime(Math.max(0.001, gainVal), this.ctx.currentTime);
     src.connect(g);
     g.connect(this.master);
 
-    if (isReload) {
+    if (trackReload) {
       this.stopReload();
       this.activeReloadSource = src;
       src.onended = () => {
@@ -150,7 +158,7 @@ export class ArenaSoundEngine {
   }
 
   _noise(duration, filterType, freq, q = 1, gainVal = 0.5, delay = 0) {
-    if (!this.ctx || !this.noiseBuffer || this.muted) return;
+    if (!this.ctx || this.ctx.state !== 'running' || !this.noiseBuffer || this.muted) return;
     const t = this.ctx.currentTime + delay;
     const src = this.ctx.createBufferSource();
     src.buffer = this.noiseBuffer;
@@ -172,7 +180,7 @@ export class ArenaSoundEngine {
   }
 
   _osc(type, fStart, fEnd, duration, gainVal = 0.4, delay = 0) {
-    if (!this.ctx || this.muted) return;
+    if (!this.ctx || this.ctx.state !== 'running' || this.muted) return;
     const t = this.ctx.currentTime + delay;
     const osc = this.ctx.createOscillator();
     osc.type = type;
@@ -202,13 +210,15 @@ export class ArenaSoundEngine {
     this._noise(0.16, 'lowpass', 750 * p, 0.7, g * 0.6);
   }
 
-  playReload() {
+  playReload(distGain = 1.0, trackActive = true) {
     this.init();
-    if (!this.ctx) return;
-    if (this._playSample('rifle_reload', 0.68, 0, true)) return;
-    this._noise(0.04, 'bandpass', 2400, 3.0, 0.28, 0.05);
-    this._noise(0.05, 'bandpass', 1900, 2.5, 0.34, 0.65);
-    this._noise(0.04, 'bandpass', 3100, 3.0, 0.30, 0.95);
+    if (!this.ctx || this.ctx.state !== 'running') return;
+    const g = 0.68 * Math.max(0, distGain);
+    if (g < 0.03) return;
+    if (this._playSample('rifle_reload', g, 0, trackActive)) return;
+    this._noise(0.04, 'bandpass', 2400, 3.0, 0.28 * distGain, 0.05);
+    this._noise(0.05, 'bandpass', 1900, 2.5, 0.34 * distGain, 0.65);
+    this._noise(0.04, 'bandpass', 3100, 3.0, 0.30 * distGain, 0.95);
   }
 
   playGrenadePin(distGain = 1.0) {
