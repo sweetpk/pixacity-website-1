@@ -127,12 +127,12 @@ export class PeerManager {
     const peerCount = Math.max(1, this.peers.size);
     const maxBitrate =
       peerCount <= 1
-        ? 4_000_000
+        ? 1_800_000
         : peerCount <= 2
-          ? 2_800_000
+          ? 1_200_000
           : peerCount <= 4
-            ? 1_800_000
-            : 1_100_000;
+            ? 850_000
+            : 600_000;
 
     for (const sender of entry.screenSenders) {
       if (sender.track?.kind !== 'video') continue;
@@ -148,9 +148,8 @@ export class PeerManager {
           params.encodings = [{}];
         }
         params.encodings[0].maxBitrate = maxBitrate;
-        params.encodings[0].maxFramerate = 30;
-        params.encodings[0].scaleResolutionDownBy = 1.0;
-        params.degradationPreference = 'maintain-resolution';
+        params.encodings[0].maxFramerate = 24;
+        params.degradationPreference = 'maintain-framerate';
         sender.setParameters(params).catch(() => {});
       } catch {
         // Ignore setParameters errors
