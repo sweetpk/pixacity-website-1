@@ -85,7 +85,7 @@ export const OBSTACLE_PODIUM_SLOTS = [
   { rank: 3, x: 2.35, y: 3.95, z: -160.2, yaw: 0 },
 ];
 
-// 17 Floating Stepping Stones (12 crumble-capable pads + 1 zigzagging solid route per row)
+// 17 Floating Stepping Stones (14 crumble-capable pads + 1 zigzagging solid anchor on rows 0, 2, 4)
 export const STEPPING_STONES = [
   // Row 1 (z = -9.4)
   { id: 0, name: 'StepStone_01', row: 0, x: -4.5, z: -9.4, baseY: 0.05, r: 2.05, crumbleCapable: false, bobAmp: 0.06, bobPhase: 0.0 },
@@ -93,7 +93,7 @@ export const STEPPING_STONES = [
   { id: 2, name: 'StepStone_03', row: 0, x: 4.5, z: -9.4, baseY: 0.05, r: 2.05, crumbleCapable: true, bobAmp: 0.075, bobPhase: 2.5 },
   // Row 2 (z = -13.9)
   { id: 3, name: 'StepStone_04', row: 1, x: -5.9, z: -13.9, baseY: 0.22, r: 1.78, crumbleCapable: true, bobAmp: 0.07, bobPhase: 0.7 },
-  { id: 4, name: 'StepStone_05', row: 1, x: -2.0, z: -13.9, baseY: 0.22, r: 1.78, crumbleCapable: false, bobAmp: 0.06, bobPhase: 1.9 },
+  { id: 4, name: 'StepStone_05', row: 1, x: -2.0, z: -13.9, baseY: 0.22, r: 1.78, crumbleCapable: true, bobAmp: 0.07, bobPhase: 1.9 },
   { id: 5, name: 'StepStone_06', row: 1, x: 2.0, z: -13.9, baseY: 0.22, r: 1.78, crumbleCapable: true, bobAmp: 0.085, bobPhase: 3.1 },
   { id: 6, name: 'StepStone_07', row: 1, x: 5.9, z: -13.9, baseY: 0.22, r: 1.78, crumbleCapable: true, bobAmp: 0.07, bobPhase: 4.2 },
   // Row 3 (z = -18.5)
@@ -103,7 +103,7 @@ export const STEPPING_STONES = [
   // Row 4 (z = -23.1)
   { id: 10, name: 'StepStone_11', row: 3, x: -5.4, z: -23.1, baseY: 0.58, r: 1.75, crumbleCapable: true, bobAmp: 0.075, bobPhase: 1.4 },
   { id: 11, name: 'StepStone_12', row: 3, x: -1.8, z: -23.1, baseY: 0.58, r: 1.75, crumbleCapable: true, bobAmp: 0.09, bobPhase: 2.8 },
-  { id: 12, name: 'StepStone_13', row: 3, x: 1.8, z: -23.1, baseY: 0.58, r: 1.75, crumbleCapable: false, bobAmp: 0.06, bobPhase: 4.0 },
+  { id: 12, name: 'StepStone_13', row: 3, x: 1.8, z: -23.1, baseY: 0.58, r: 1.75, crumbleCapable: true, bobAmp: 0.075, bobPhase: 4.0 },
   { id: 13, name: 'StepStone_14', row: 3, x: 5.4, z: -23.1, baseY: 0.58, r: 1.75, crumbleCapable: true, bobAmp: 0.075, bobPhase: 5.1 },
   // Row 5 (z = -27.5)
   { id: 14, name: 'StepStone_15', row: 4, x: -3.9, z: -27.5, baseY: 0.74, r: 1.95, crumbleCapable: true, bobAmp: 0.08, bobPhase: 0.5 },
@@ -111,8 +111,9 @@ export const STEPPING_STONES = [
   { id: 16, name: 'StepStone_17', row: 4, x: 3.9, z: -27.5, baseY: 0.74, r: 1.95, crumbleCapable: false, bobAmp: 0.06, bobPhase: 3.3 },
 ];
 
-export const STONE_SHAKE_SEC = 0.52;
-export const STONE_DROP_SEC = 2.45;
+export const STONE_SHAKE_SEC = 0.38;
+export const STONE_SHAKE_CHAOS_SEC = 0.29;
+export const STONE_DROP_SEC = 3.15;
 
 export const SWEEPERS = [
   {
@@ -126,10 +127,10 @@ export const SWEEPERS = [
     armLen: 6.85,
     barRadius: 0.24,
     dir: 1,
-    baseSpeed: 1.45,
-    chaosSpeed: 1.90,
-    surgeAmp: 0.28,
-    surgeFreq: 0.85,
+    baseSpeed: 1.88,
+    chaosSpeed: 2.42,
+    surgeAmp: 0.42,
+    surgeFreq: 0.95,
   },
   {
     id: 1,
@@ -142,14 +143,14 @@ export const SWEEPERS = [
     armLen: 6.85,
     barRadius: 0.24,
     dir: -1,
-    baseSpeed: 1.32,
-    chaosSpeed: 1.74,
-    surgeAmp: 0.28,
-    surgeFreq: 0.95,
+    baseSpeed: 1.72,
+    chaosSpeed: 2.22,
+    surgeAmp: 0.42,
+    surgeFreq: 1.05,
   },
 ];
 
-// 6 Procedural glossy candy-striped sliding pushers across Hurdles, SpinMid, and Final Stretch
+// 7 Procedural glossy candy-striped sliding pushers across Hurdles, SpinMid, and Final Stretch
 export const SLIDING_BUMPERS = [
   {
     id: 0,
@@ -158,8 +159,8 @@ export const SLIDING_BUMPERS = [
     size: [2.2, 1.04, 0.72],
     xCenter: 0.0,
     xAmp: 4.15,
-    freq: 1.75,
-    chaosFreq: 2.25,
+    freq: 2.25,
+    chaosFreq: 2.85,
     phase: 0.0,
   },
   {
@@ -169,8 +170,8 @@ export const SLIDING_BUMPERS = [
     size: [2.3, 1.04, 0.72],
     xCenter: 0.0,
     xAmp: 4.15,
-    freq: 1.95,
-    chaosFreq: 2.50,
+    freq: 2.50,
+    chaosFreq: 3.12,
     phase: Math.PI,
   },
   {
@@ -180,8 +181,8 @@ export const SLIDING_BUMPERS = [
     size: [2.2, 1.04, 0.72],
     xCenter: 0.0,
     xAmp: 4.15,
-    freq: 2.10,
-    chaosFreq: 2.65,
+    freq: 2.68,
+    chaosFreq: 3.32,
     phase: 1.2,
   },
   {
@@ -191,8 +192,8 @@ export const SLIDING_BUMPERS = [
     size: [1.7, 0.96, 0.64],
     xCenter: 0.0,
     xAmp: 1.30, // glides cleanly between SpinMid bumper posts at +-2.55
-    freq: 2.05,
-    chaosFreq: 2.55,
+    freq: 2.62,
+    chaosFreq: 3.22,
     phase: 0.5,
   },
   {
@@ -202,8 +203,8 @@ export const SLIDING_BUMPERS = [
     size: [1.85, 0.96, 0.66],
     xCenter: 0.0,
     xAmp: 3.35,
-    freq: 2.10,
-    chaosFreq: 2.65,
+    freq: 2.68,
+    chaosFreq: 3.30,
     phase: 0.8,
   },
   {
@@ -213,13 +214,24 @@ export const SLIDING_BUMPERS = [
     size: [2.0, 0.96, 0.66],
     xCenter: 0.0,
     xAmp: 3.45,
-    freq: 2.25,
-    chaosFreq: 2.80,
+    freq: 2.85,
+    chaosFreq: 3.48,
     phase: 2.4,
+  },
+  {
+    id: 6,
+    z: -60.05,
+    yBase: 0.80,
+    size: [2.3, 1.04, 0.68],
+    xCenter: 0.0,
+    xAmp: 4.15,
+    freq: 2.72,
+    chaosFreq: 3.30,
+    phase: 2.1,
   },
 ];
 
-// 8 Overhead swinging candy pendulums across Stepping Stones, Hurdles, Narrow Bridge & Victory Ramp
+// 12 Overhead swinging candy pendulums across Stepping Stones, Hurdles, Narrow Bridge, Final Stretch & Victory Ramp
 export const PENDULUMS = [
   {
     id: 0,
@@ -228,8 +240,8 @@ export const PENDULUMS = [
     length: 4.10,
     bobRadius: 0.58,
     maxAngle: 0.82,
-    freq: 1.72,
-    chaosFreq: 2.20,
+    freq: 2.22,
+    chaosFreq: 2.80,
     phase: 0.0,
     frameWidth: 15.8,
   },
@@ -240,8 +252,8 @@ export const PENDULUMS = [
     length: 4.10,
     bobRadius: 0.58,
     maxAngle: 0.82,
-    freq: 1.92,
-    chaosFreq: 2.40,
+    freq: 2.45,
+    chaosFreq: 3.05,
     phase: 1.9,
     frameWidth: 15.0,
   },
@@ -251,9 +263,9 @@ export const PENDULUMS = [
     deckY: 0.80,
     length: 4.15,
     bobRadius: 0.56,
-    maxAngle: 0.76,
-    freq: 1.85,
-    chaosFreq: 2.32,
+    maxAngle: 0.78,
+    freq: 2.38,
+    chaosFreq: 2.95,
     phase: 0.6,
     frameWidth: 11.4,
   },
@@ -263,9 +275,9 @@ export const PENDULUMS = [
     deckY: 0.98,
     length: 4.15,
     bobRadius: 0.54,
-    maxAngle: 0.68,
-    freq: 1.95,
-    chaosFreq: 2.45,
+    maxAngle: 0.70,
+    freq: 2.50,
+    chaosFreq: 3.10,
     phase: 0.0,
     frameWidth: 4.2,
   },
@@ -275,9 +287,9 @@ export const PENDULUMS = [
     deckY: 1.15,
     length: 4.15,
     bobRadius: 0.55,
-    maxAngle: 0.75,
-    freq: 2.05,
-    chaosFreq: 2.55,
+    maxAngle: 0.76,
+    freq: 2.62,
+    chaosFreq: 3.24,
     phase: 2.4,
     frameWidth: 4.4,
   },
@@ -287,9 +299,9 @@ export const PENDULUMS = [
     deckY: 1.38,
     length: 4.18,
     bobRadius: 0.54,
-    maxAngle: 0.72,
-    freq: 2.12,
-    chaosFreq: 2.62,
+    maxAngle: 0.74,
+    freq: 2.72,
+    chaosFreq: 3.34,
     phase: 1.1,
     frameWidth: 4.0,
   },
@@ -299,24 +311,98 @@ export const PENDULUMS = [
     deckY: 1.52,
     length: 4.18,
     bobRadius: 0.52,
-    maxAngle: 0.70,
-    freq: 2.20,
-    chaosFreq: 2.68,
+    maxAngle: 0.72,
+    freq: 2.82,
+    chaosFreq: 3.45,
     phase: 3.5,
     frameWidth: 4.2,
   },
   {
     id: 7,
-    pivot: [0.0, 8.20, -149.7],
-    deckY: 3.10,
-    length: 4.25,
-    bobRadius: 0.64,
+    pivot: [0.0, 8.40, -151.0],
+    deckY: 3.31,
+    length: 4.15,
+    bobRadius: 0.62,
     maxAngle: 0.86,
-    freq: 2.08,
-    chaosFreq: 2.58,
+    freq: 2.68,
+    chaosFreq: 3.32,
     phase: 1.4,
     frameWidth: 11.2,
   },
+  {
+    id: 8,
+    pivot: [0.0, 5.58, -18.5],
+    deckY: 0.40,
+    length: 4.10,
+    bobRadius: 0.58,
+    maxAngle: 0.84,
+    freq: 2.38,
+    chaosFreq: 2.95,
+    phase: 3.1,
+    frameWidth: 15.4,
+  },
+  {
+    id: 9,
+    pivot: [0.0, 5.95, -38.7],
+    deckY: 0.80,
+    length: 4.10,
+    bobRadius: 0.56,
+    maxAngle: 0.78,
+    freq: 2.35,
+    chaosFreq: 2.90,
+    phase: 2.6,
+    frameWidth: 11.4,
+  },
+  {
+    id: 10,
+    pivot: [0.88, 6.26, -119.1],
+    deckY: 1.22,
+    length: 4.12,
+    bobRadius: 0.54,
+    maxAngle: 0.72,
+    freq: 2.58,
+    chaosFreq: 3.18,
+    phase: 4.4,
+    frameWidth: 4.2,
+  },
+  {
+    id: 11,
+    pivot: [0.0, 7.65, -142.35],
+    deckY: 2.60,
+    length: 4.15,
+    bobRadius: 0.56,
+    maxAngle: 0.78,
+    freq: 2.60,
+    chaosFreq: 3.20,
+    phase: 2.0,
+    frameWidth: 10.6,
+  },
+];
+
+// 6 Spring-loaded side wall puncher pistons along Hurdles & Final Stretch
+export const WALL_PUSHERS = [
+  { id: 0, side: -1, wallX: -5.75, z: -43.85, yBase: 0.80, stroke: 3.6, headSize: [1.1, 1.05, 0.72], freq: 1.55, chaosFreq: 2.00, phase: 0.0 },
+  { id: 1, side: 1,  wallX: 5.75,  z: -50.55, yBase: 0.80, stroke: 3.3, headSize: [1.1, 1.05, 0.72], freq: 1.68, chaosFreq: 2.15, phase: 1.7 },
+  { id: 2, side: -1, wallX: -5.75, z: -55.15, yBase: 0.80, stroke: 3.7, headSize: [1.1, 1.05, 0.72], freq: 1.78, chaosFreq: 2.25, phase: 3.1 },
+  { id: 3, side: 1,  wallX: 5.75,  z: -57.35, yBase: 0.80, stroke: 3.7, headSize: [1.1, 1.05, 0.72], freq: 1.85, chaosFreq: 2.35, phase: 0.9 },
+  { id: 4, side: -1, wallX: -4.24, z: -138.90, yBase: 2.40, stroke: 2.6, headSize: [0.95, 0.98, 0.68], freq: 1.85, chaosFreq: 2.35, phase: 0.5 },
+  { id: 5, side: 1,  wallX: 4.24,  z: -141.15, yBase: 2.40, stroke: 2.6, headSize: [0.95, 0.98, 0.68], freq: 1.95, chaosFreq: 2.45, phase: 2.6 },
+];
+
+// 2 Staggered oncoming rolling candy logs down the Victory Ramp
+export const ROLLING_LOGS = [
+  { id: 0, zStart: -150.4, yStart: 3.21, zEnd: -147.75, yEnd: 2.80, halfW: 5.1, radius: 0.34, speed: 2.9, chaosSpeed: 3.7, phase: 0.0 },
+  { id: 1, zStart: -150.4, yStart: 3.21, zEnd: -147.75, yEnd: 2.80, halfW: 5.1, radius: 0.34, speed: 2.9, chaosSpeed: 3.7, phase: 0.5 },
+];
+
+// 6 Glossy bouncy pinball bumpers on Hurdle Track & Sweeper Bridges
+export const EXTRA_BUMPERS = [
+  { id: 0, x: -2.90, z: -53.0, y: 0.80, r: 0.44, height: 1.15, bounceSpeed: 7.4 },
+  { id: 1, x: 2.90,  z: -53.0, y: 0.80, r: 0.44, height: 1.15, bounceSpeed: 7.4 },
+  { id: 2, x: -2.55, z: -68.2, y: 0.79, r: 0.40, height: 1.15, bounceSpeed: 7.4 },
+  { id: 3, x: 2.55,  z: -68.2, y: 0.79, r: 0.40, height: 1.15, bounceSpeed: 7.4 },
+  { id: 4, x: -2.55, z: -100.7, y: 0.79, r: 0.40, height: 1.15, bounceSpeed: 7.4 },
+  { id: 5, x: 2.55,  z: -100.7, y: 0.79, r: 0.40, height: 1.15, bounceSpeed: 7.4 },
 ];
 
 // Walkable surface definitions (rectangles, circles, ramps)
@@ -371,7 +457,21 @@ export const STATIC_RAMP_SURFACES = [
   { ax: 1.75, az: -120.8, bx: 1.75, bz: -124.0, halfW: 0.86, yA: 1.30, yB: 1.45, thickness: 0.52 },
   { ax: 1.75, az: -124.0, bx: 0.0, bz: -127.4, halfW: 0.86, yA: 1.45, yB: 1.60, thickness: 0.52 },
   { ax: 0.0, az: -147.8, bx: 0.0, bz: -151.6, halfW: 5.74, yA: 2.80, yB: 3.40, thickness: 0.72 },
-];
+].map((r) => {
+  const dx = r.bx - r.ax;
+  const dz = r.bz - r.az;
+  const len = Math.hypot(dx, dz) || 1;
+  return {
+    ...r,
+    dx,
+    dz,
+    len,
+    ux: dx / len,
+    uz: dz / len,
+    zMin: Math.min(r.az, r.bz),
+    zMax: Math.max(r.az, r.bz),
+  };
+});
 
 export const STATIC_BOX_COLLIDERS = [
   { x0: -8.00, x1: 8.00, z0: 5.45, z1: 6.00, yMin: 0.0, yMax: 0.95 },

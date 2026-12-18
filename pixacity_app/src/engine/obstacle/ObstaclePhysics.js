@@ -17,65 +17,70 @@ const FOOT_OFFSETS = [
   [0, -FOOT_SAMPLE_R],
 ];
 
+const _singleSampleScratch = { y: null, stoneId: -1 };
+
 function sampleSinglePointHeight(x, z, maxY, liveStones) {
   let bestY = null;
   let stoneId = -1;
 
-  const consider = (h, sId = -1) => {
-    if (h !== null && h <= maxY && (bestY === null || h > bestY)) {
-      bestY = h;
-      stoneId = sId;
-    }
-  };
-
   for (let i = 0; i < STATIC_BOX_SURFACES.length; i += 1) {
     const b = STATIC_BOX_SURFACES[i];
-    if (x >= b.x0 && x <= b.x1 && z >= b.z0 && z <= b.z1) {
-      consider(b.y, -1);
+    if (z < b.z0 || z > b.z1 || x < b.x0 || x > b.x1) continue;
+    if (b.y <= maxY && (bestY === null || b.y > bestY)) {
+      bestY = b.y;
+      stoneId = -1;
     }
   }
 
   for (let i = 0; i < STATIC_CIRCLE_SURFACES.length; i += 1) {
     const c = STATIC_CIRCLE_SURFACES[i];
-    const dx = x - c.x;
     const dz = z - c.z;
-    if (dx * dx + dz * dz <= c.r * c.r) {
-      consider(c.y, -1);
+    if (dz > c.r || dz < -c.r) continue;
+    const dx = x - c.x;
+    if (dx * dx + dz * dz <= c.r * c.r && c.y <= maxY && (bestY === null || c.y > bestY)) {
+      bestY = c.y;
+      stoneId = -1;
     }
   }
 
-  for (let i = 0; i < STATIC_RAMP_SURFACES.length; i += 1) {
-    const r = STATIC_RAMP_SURFACES[i];
-    const dx = r.bx - r.ax;
-    const dz = r.bz - r.az;
-    const len = Math.hypot(dx, dz);
-    const ux = dx / len;
-    const uz = dz / len;
-    const px = x - r.ax;
-    const pz = z - r.az;
-    const along = px * ux + pz * uz;
-    if (along >= -0.22 && along <= len + 0.22) {
-      const perp = Math.abs(-px * uz + pz * ux);
-      if (perp <= r.halfW + 0.08) {
-        const t = Math.max(0, Math.min(1, along / len));
-        consider(r.yA + t * (r.yB - r.yA), -1);
+  if (z <= -106.0) {
+    for (let i = 0; i < STATIC_RAMP_SURFACES.length; i += 1) {
+      const r = STATIC_RAMP_SURFACES[i];
+      if (z < r.zMin - 0.30 || z > r.zMax + 0.30) continue;
+      const px = x - r.ax;
+      const pz = z - r.az;
+      const along = px * r.ux + pz * r.uz;
+      if (along >= -0.22 && along <= r.len + 0.22) {
+        const perp = Math.abs(-px * r.uz + pz * r.ux);
+        if (perp <= r.halfW + 0.08) {
+          const t = Math.max(0, Math.min(1, along / r.len));
+          const hy = r.yA + t * (r.yB - r.yA);
+          if (hy <= maxY && (bestY === null || hy > bestY)) {
+            bestY = hy;
+            stoneId = -1;
+          }
+        }
       }
     }
   }
 
-  if (liveStones) {
+  if (liveStones && z <= -6.0 && z >= -31.0) {
     for (let i = 0; i < liveStones.length; i += 1) {
       const s = liveStones[i];
       if (s.dropped) continue;
-      const dx = x - s.x;
       const dz = z - s.z;
-      if (dx * dx + dz * dz <= s.r * s.r) {
-        consider(s.y, s.id);
+      if (dz > s.r || dz < -s.r) continue;
+      const dx = x - s.x;
+      if (dx * dx + dz * dz <= s.r * s.r && s.y <= maxY && (bestY === null || s.y > bestY)) {
+        bestY = s.y;
+        stoneId = s.id;
       }
     }
   }
 
-  return { y: bestY, stoneId };
+  _singleSampleScratch.y = bestY;
+  _singleSampleScratch.stoneId = stoneId;
+  return _singleSampleScratch;
 }
 
 /**
@@ -116,6 +121,7 @@ function resolveDeckSideVolumes(racer, liveStones) {
   for (let i = 0; i < STATIC_BOX_SURFACES.length; i += 1) {
     const b = STATIC_BOX_SURFACES[i];
     if (!b.thickness || b.thickness <= 0) continue;
+    if (racer.z < b.z0 - r || racer.z > b.z1 + r) continue;
     // Allow clean landing/stepping onto top surface without side push
     if (racer.y >= b.y - P.STEP_UP_MAX) continue;
     if (pTop <= b.y - b.thickness) continue;
@@ -169,12 +175,13 @@ function resolveDeckSideVolumes(racer, liveStones) {
   for (let i = 0; i < STATIC_CIRCLE_SURFACES.length; i += 1) {
     const c = STATIC_CIRCLE_SURFACES[i];
     if (!c.thickness || c.thickness <= 0) continue;
+    const dz = racer.z - c.z;
+    const minD = c.r + r;
+    if (dz > minD || dz < -minD) continue;
     if (racer.y >= c.y - P.STEP_UP_MAX) continue;
     if (pTop <= c.y - c.thickness) continue;
 
     const dx = racer.x - c.x;
-    const dz = racer.z - c.z;
-    const minD = c.r + r;
     const d2 = dx * dx + dz * dz;
     if (d2 >= minD * minD) continue;
 
@@ -191,16 +198,17 @@ function resolveDeckSideVolumes(racer, liveStones) {
   }
 
   // 3. Active Stepping Stones side rims
-  if (liveStones) {
+  if (liveStones && racer.z <= -5.5 && racer.z >= -31.5) {
     for (let i = 0; i < liveStones.length; i += 1) {
       const s = liveStones[i];
       if (s.dropped) continue;
+      const dz = racer.z - s.z;
+      const minD = s.r + r;
+      if (dz > minD || dz < -minD) continue;
       if (racer.y >= s.y - P.STEP_UP_MAX) continue;
       if (pTop <= s.y - 0.72) continue;
 
       const dx = racer.x - s.x;
-      const dz = racer.z - s.z;
-      const minD = s.r + r;
       const d2 = dx * dx + dz * dz;
       if (d2 >= minD * minD) continue;
 
@@ -218,52 +226,53 @@ function resolveDeckSideVolumes(racer, liveStones) {
   }
 
   // 4. Ramps side walls
-  for (let i = 0; i < STATIC_RAMP_SURFACES.length; i += 1) {
-    const rm = STATIC_RAMP_SURFACES[i];
-    if (!rm.thickness) continue;
-    const dx = rm.bx - rm.ax;
-    const dz = rm.bz - rm.az;
-    const len = Math.hypot(dx, dz);
-    const ux = dx / len;
-    const uz = dz / len;
-    const px = racer.x - rm.ax;
-    const pz = racer.z - rm.az;
-    const along = px * ux + pz * uz;
-    if (along < -r || along > len + r) continue;
+  if (racer.z <= -106.0) {
+    for (let i = 0; i < STATIC_RAMP_SURFACES.length; i += 1) {
+      const rm = STATIC_RAMP_SURFACES[i];
+      if (!rm.thickness) continue;
+      if (racer.z < rm.zMin - r - 0.2 || racer.z > rm.zMax + r + 0.2) continue;
+      const px = racer.x - rm.ax;
+      const pz = racer.z - rm.az;
+      const along = px * rm.ux + pz * rm.uz;
+      if (along < -r || along > rm.len + r) continue;
 
-    const signedPerp = -px * uz + pz * ux;
-    const absPerp = Math.abs(signedPerp);
-    if (absPerp >= rm.halfW + r) continue;
+      const signedPerp = -px * rm.uz + pz * rm.ux;
+      const absPerp = Math.abs(signedPerp);
+      if (absPerp >= rm.halfW + r) continue;
 
-    const t = Math.max(0, Math.min(1, along / len));
-    const topY = rm.yA + t * (rm.yB - rm.yA);
-    if (racer.y >= topY - P.STEP_UP_MAX) continue;
-    if (pTop <= topY - rm.thickness) continue;
+      const t = Math.max(0, Math.min(1, along / rm.len));
+      const topY = rm.yA + t * (rm.yB - rm.yA);
+      if (racer.y >= topY - P.STEP_UP_MAX) continue;
+      if (pTop <= topY - rm.thickness) continue;
 
-    // Push out sideways or off near/far end
-    const sgn = signedPerp >= 0 ? 1 : -1;
-    const nx = -uz * sgn;
-    const nz = ux * sgn;
-    const push = rm.halfW + r - absPerp;
-    racer.x += nx * push;
-    racer.z += nz * push;
-    const vn = racer.vx * nx + racer.vz * nz;
-    if (vn < 0) {
-      racer.vx -= (1 + restitution) * vn * nx;
-      racer.vz -= (1 + restitution) * vn * nz;
+      // Push out sideways or off near/far end
+      const sgn = signedPerp >= 0 ? 1 : -1;
+      const nx = -rm.uz * sgn;
+      const nz = rm.ux * sgn;
+      const push = rm.halfW + r - absPerp;
+      racer.x += nx * push;
+      racer.z += nz * push;
+      const vn = racer.vx * nx + racer.vz * nz;
+      if (vn < 0) {
+        racer.vx -= (1 + restitution) * vn * nx;
+        racer.vz -= (1 + restitution) * vn * nz;
+      }
     }
   }
 }
 
-function resolveStaticColliders(racer, gateClosed, liveStones, callbacks) {
+function resolveStaticColliders(racer, gateClosed, worldOrStones, callbacks) {
   const r = P.PLAYER_RADIUS;
   const r2 = r * r;
   const pTop = racer.y + P.PLAYER_HEIGHT;
   const restitution = racer.state === 'tumble' ? 0.42 : 0.0;
+  const liveStones = Array.isArray(worldOrStones) ? worldOrStones : worldOrStones?.liveStones;
+  const world = Array.isArray(worldOrStones) ? null : worldOrStones;
 
   for (let i = 0; i < STATIC_BOX_COLLIDERS.length; i += 1) {
     const b = STATIC_BOX_COLLIDERS[i];
     if (b.isGate && !gateClosed) continue;
+    if (racer.z < b.z0 - r || racer.z > b.z1 + r) continue;
     if (pTop <= b.yMin + 0.04 || racer.y >= b.yMax - 0.04) continue;
 
     const cx = Math.max(b.x0, Math.min(b.x1, racer.x));
@@ -313,11 +322,12 @@ function resolveStaticColliders(racer, gateClosed, liveStones, callbacks) {
 
   for (let i = 0; i < STATIC_CIRCLE_COLLIDERS.length; i += 1) {
     const c = STATIC_CIRCLE_COLLIDERS[i];
+    const dz = racer.z - c.z;
+    const minD = c.r + r;
+    if (dz > minD || dz < -minD) continue;
     if (pTop <= c.yMin + 0.04 || racer.y >= c.yMax - 0.04) continue;
 
     const dx = racer.x - c.x;
-    const dz = racer.z - c.z;
-    const minD = c.r + r;
     const d2 = dx * dx + dz * dz;
     if (d2 >= minD * minD) continue;
 
@@ -343,6 +353,43 @@ function resolveStaticColliders(racer, gateClosed, liveStones, callbacks) {
     }
   }
 
+  // Extra glossy pinball bumpers
+  if (world?.liveExtraBumpers) {
+    const bumpers = world.liveExtraBumpers;
+    for (let i = 0; i < bumpers.length; i += 1) {
+      const eb = bumpers[i];
+      const dz = racer.z - eb.z;
+      const minD = eb.r + r;
+      if (dz > minD || dz < -minD) continue;
+      if (pTop <= eb.yMin + 0.04 || racer.y >= eb.yMax - 0.04) continue;
+
+      const dx = racer.x - eb.x;
+      const d2 = dx * dx + dz * dz;
+      if (d2 >= minD * minD) continue;
+
+      const d = d2 > 1e-8 ? Math.sqrt(d2) : 0.001;
+      const nx = d2 > 1e-8 ? dx / d : 0;
+      const nz = d2 > 1e-8 ? dz / d : 1;
+      racer.x += nx * (minD - d);
+      racer.z += nz * (minD - d);
+
+      const vn = racer.vx * nx + racer.vz * nz;
+      if (vn < -0.7 && racer.bounceSoundCooldown <= 0) {
+        const bounceSpd = Math.max(eb.bounceSpeed || 7.4, Math.abs(vn) * 1.2);
+        racer.vx = racer.vx - vn * nx + nx * bounceSpd;
+        racer.vz = racer.vz - vn * nz + nz * bounceSpd;
+        racer.vy = Math.max(racer.vy, 2.5);
+        racer.grounded = false;
+        racer.bounceSoundCooldown = 0.22;
+        world.triggerBumperPop?.(eb.id);
+        callbacks?.onBouncyHit?.(racer, eb);
+      } else if (vn < 0) {
+        racer.vx -= (1 + restitution) * vn * nx;
+        racer.vz -= (1 + restitution) * vn * nz;
+      }
+    }
+  }
+
   resolveDeckSideVolumes(racer, liveStones);
 }
 
@@ -360,6 +407,7 @@ function resolveDynamicHazards(racer, world, callbacks) {
   const sweepers = world.liveSweepers;
   for (let i = 0; i < sweepers.length; i += 1) {
     const sw = sweepers[i];
+    if (racer.z < sw.z - sw.armLen - r - 0.2 || racer.z > sw.z + sw.armLen + r + 0.2) continue;
     if (pMaxY < sw.y - sw.barRadius || pMinY > sw.y + sw.barRadius) continue;
 
     for (let k = 0; k < sw.arms; k += 1) {
@@ -388,9 +436,11 @@ function resolveDynamicHazards(racer, world, callbacks) {
       if (canTakeKnockback) {
         const tanVx = proj * sw.omega * uz;
         const tanVz = -proj * sw.omega * ux;
-        const hitVx = tanVx * 1.32 + nx * 4.4;
-        const hitVz = tanVz * 1.32 + nz * 4.4;
-        racer.applyKnockback(hitVx, 5.2, hitVz, 'sweeper');
+        const rawVx = tanVx * 0.96 + nx * 4.5;
+        const rawVz = tanVz * 0.96 + nz * 4.5;
+        const mag = Math.hypot(rawVx, rawVz) || 1;
+        const cap = Math.min(13.0, mag) / mag;
+        racer.applyKnockback(rawVx * cap, 5.4, rawVz * cap, 'sweeper');
         callbacks?.onHazardHit?.(racer, 'sweeper');
         return;
       }
@@ -401,6 +451,7 @@ function resolveDynamicHazards(racer, world, callbacks) {
   const sliders = world.liveSliders;
   for (let i = 0; i < sliders.length; i += 1) {
     const sl = sliders[i];
+    if (racer.z < sl.z - sl.halfD - r - 0.1 || racer.z > sl.z + sl.halfD + r + 0.1) continue;
     if (pMaxY < sl.y + 0.04 || racer.y >= sl.y + sl.height) continue;
 
     const x0 = sl.x - sl.halfW;
@@ -431,18 +482,64 @@ function resolveDynamicHazards(racer, world, callbacks) {
     racer.z += nz * (push + 0.04);
 
     if (canTakeKnockback) {
-      const hitVx = sl.vx * 1.35 + nx * 6.5;
-      const hitVz = nz * 6.5;
-      racer.applyKnockback(hitVx, 4.6, hitVz, 'slider');
+      const hitVx = Math.max(-12.5, Math.min(12.5, sl.vx * 0.72 + nx * 5.2));
+      const hitVz = nz * 5.8;
+      racer.applyKnockback(hitVx, 4.9, hitVz, 'slider');
       callbacks?.onHazardHit?.(racer, 'slider');
       return;
     }
   }
 
-  // 3. Overhead Swinging Pendulums
+  // 3. Spring-Loaded Side Wall Pushers
+  const pistons = world.livePistons;
+  if (pistons) {
+    for (let i = 0; i < pistons.length; i += 1) {
+      const wp = pistons[i];
+      if (racer.z < wp.z - wp.halfD - r - 0.1 || racer.z > wp.z + wp.halfD + r + 0.1) continue;
+      if (pMaxY < wp.yBase + 0.04 || racer.y >= wp.yBase + wp.height) continue;
+
+      const x0 = wp.x - wp.halfW;
+      const x1 = wp.x + wp.halfW;
+      const z0 = wp.z - wp.halfD;
+      const z1 = wp.z + wp.halfD;
+
+      const cx = Math.max(x0, Math.min(x1, racer.x));
+      const cz = Math.max(z0, Math.min(z1, racer.z));
+      const dx = racer.x - cx;
+      const dz = racer.z - cz;
+      const d2 = dx * dx + dz * dz;
+      if (d2 >= r * r) continue;
+
+      let nx = 0;
+      let nz = 0;
+      let push = 0;
+      if (d2 > 1e-8) {
+        const d = Math.sqrt(d2);
+        nx = dx / d;
+        nz = dz / d;
+        push = r - d;
+      } else {
+        nx = -wp.side;
+        push = r + 0.25;
+      }
+      racer.x += nx * (push + 0.05);
+      racer.z += nz * (push + 0.05);
+
+      if (canTakeKnockback) {
+        const hitVx = Math.max(-12.5, Math.min(12.5, wp.vx * 0.85 + nx * 5.8));
+        const hitVz = nz * 4.2;
+        racer.applyKnockback(hitVx, 4.7, hitVz, 'piston');
+        callbacks?.onHazardHit?.(racer, 'piston');
+        return;
+      }
+    }
+  }
+
+  // 4. Overhead Swinging Pendulums
   const pendulums = world.livePendulums;
   for (let i = 0; i < pendulums.length; i += 1) {
     const p = pendulums[i];
+    if (Math.abs(racer.z - p.bobZ) > p.bobRadius + r) continue;
     const segMinY = racer.y + 0.35;
     const segMaxY = racer.y + 1.35;
     const cy = Math.max(segMinY, Math.min(segMaxY, p.bobY));
@@ -460,12 +557,38 @@ function resolveDynamicHazards(racer, world, callbacks) {
     racer.z += nz * 0.28;
 
     if (canTakeKnockback) {
-      const hitVx = p.bobVx * 1.32 + nx * 5.2;
-      const hitVz = nz * 5.2;
-      const hitVy = Math.max(4.6, Math.abs(p.bobVy) + 3.4);
+      const hitVx = Math.max(-12.5, Math.min(12.5, p.bobVx * 0.75 + nx * 4.8));
+      const hitVz = nz * 5.0;
+      const hitVy = Math.max(4.8, Math.min(7.2, Math.abs(p.bobVy) * 0.55 + 3.8));
       racer.applyKnockback(hitVx, hitVy, hitVz, 'pendulum');
       callbacks?.onHazardHit?.(racer, 'pendulum');
       return;
+    }
+  }
+
+  // 5. Oncoming Rolling Candy Logs on Victory Ramp
+  const logs = world.liveLogs;
+  if (logs && racer.z <= -146.5 && racer.z >= -152.0) {
+    for (let i = 0; i < logs.length; i += 1) {
+      const rl = logs[i];
+      if (!rl.active) continue;
+      if (Math.abs(racer.x) > rl.halfW + r) continue;
+      const cy = Math.max(racer.y + 0.45, Math.min(racer.y + 1.25, rl.y));
+      const dy = cy - rl.y;
+      const dz = racer.z - rl.z;
+      const minD = rl.radius + r * 0.85;
+      if (dy * dy + dz * dz >= minD * minD) continue;
+
+      const sgnZ = dz >= 0 ? 1 : -1;
+      racer.z = rl.z + sgnZ * (minD + 0.12);
+
+      if (canTakeKnockback) {
+        const sideNudge = racer.x !== 0 ? Math.sign(racer.x) * 2.2 : 0;
+        const hitVz = Math.max(6.2, rl.vz * 1.45 + 4.8);
+        racer.applyKnockback(sideNudge, 4.9, hitVz, 'log');
+        callbacks?.onHazardHit?.(racer, 'log');
+        return;
+      }
     }
   }
 }
@@ -576,7 +699,7 @@ export function stepRacerPhysics(racer, input, dt, world, gateClosed, callbacks)
   // Integrate horizontal position & resolve solid walls + slab side volumes
   racer.x += racer.vx * dt;
   racer.z += racer.vz * dt;
-  resolveStaticColliders(racer, gateClosed, world.liveStones, callbacks);
+  resolveStaticColliders(racer, gateClosed, world, callbacks);
 
   // Gravity & swept vertical floor landing
   const prevY = racer.y;
@@ -698,7 +821,7 @@ export function resolveRacerBodyCollisions(racers, world = null) {
     for (let i = 0; i < racers.length; i += 1) {
       const r = racers[i];
       if (!r.finished) {
-        resolveStaticColliders(r, false, world.liveStones, null);
+        resolveStaticColliders(r, false, world, null);
       }
     }
   }

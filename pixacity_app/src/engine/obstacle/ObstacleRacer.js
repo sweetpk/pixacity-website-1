@@ -100,6 +100,7 @@ export class ObstacleRacer {
       velocityY: 0,
       celebrating: false,
     };
+    this._cpResult = { newCheckpoint: -1, justFinished: false };
   }
 
   async init(quality = 'high') {
@@ -229,9 +230,12 @@ export class ObstacleRacer {
   }
 
   updateCheckpointsAndProgress(raceTime) {
+    const res = this._cpResult;
+    res.newCheckpoint = -1;
+    res.justFinished = false;
     if (this.finished) {
       this.progress = 1;
-      return { newCheckpoint: -1, justFinished: false };
+      return res;
     }
 
     if (this.z < this.bestZ) {
@@ -239,28 +243,26 @@ export class ObstacleRacer {
     }
     this.progress = computeCourseProgress(this.z, false);
 
-    let newCheckpoint = -1;
     // Checkpoints 1..4
     for (let idx = this.checkpointIdx + 1; idx <= 4; idx += 1) {
       const cp = OBSTACLE_CHECKPOINTS[idx];
       if (this.z <= cp.triggerZ && Math.abs(this.y - cp.y) <= 1.8) {
         this.checkpointIdx = idx;
-        newCheckpoint = idx;
+        res.newCheckpoint = idx;
       }
     }
 
     // Finish line check (FinishPlaza y = 3.40, z <= -153.2)
-    let justFinished = false;
     if (this.z <= P.FINISH_Z && this.y >= 2.75) {
       this.finished = true;
       this.finishTime = raceTime;
       this.checkpointIdx = 5;
       this.progress = 1;
       this.celebrating = true;
-      justFinished = true;
+      res.justFinished = true;
     }
 
-    return { newCheckpoint, justFinished };
+    return res;
   }
 
   applyNetworkTarget(packet) {
@@ -336,11 +338,15 @@ export class ObstacleRacer {
     return 0;
   }
 
-  updateVisuals(dt, hideModel = false) {
+  updateVisuals(dt, hideModel = false, skipAnim = false, skipFootIK = false, hideNametag = false) {
     if (!this.avatarInst) return;
     this.avatarInst.root.visible = !hideModel;
     this.syncVisualPosition(dt);
-    if (hideModel) return;
+    if (this.avatarInst.nametag?.sprite) {
+      this.avatarInst.nametag.sprite.visible =
+        !hideModel && !hideNametag && (!this.isPlayer || this.podiumRank > 0);
+    }
+    if (hideModel || skipAnim) return;
 
     const horizSpeed = Math.hypot(this.vx, this.vz);
     this._motion.state = this.state;
@@ -352,11 +358,7 @@ export class ObstacleRacer {
     this._motion.velocityY = this.vy;
     this._motion.celebrating = this.celebrating || this.podiumRank > 0;
 
-    this.animator?.update(dt, this._motion);
-
-    if (this.avatarInst.nametag?.sprite) {
-      this.avatarInst.nametag.sprite.visible = !this.isPlayer || this.podiumRank > 0;
-    }
+    this.animator?.update(dt, this._motion, skipFootIK);
 
     // Subtle shimmer on merged palette material for respawn ghost or post-getup shove immunity
     const mat = this.avatarInst.paletteState?.paletteMat;

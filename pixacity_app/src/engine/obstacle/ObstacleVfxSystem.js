@@ -4,7 +4,7 @@ const CONFETTI_COLORS = [0xff5c7a, 0xffd23f, 0x2ed4bf, 0x38a8f5, 0x9b6dff, 0xff8
 
 /**
  * Pooled zero-allocation VFX system for Obstacle Rush:
- * dust puffs, comic push rings + stars, checkpoint bursts, and podium confetti.
+ * Instanced dust puffs (1 draw call), pooled push rings, and instanced podium confetti.
  */
 export class ObstacleVfxSystem {
   constructor(scene, isMobile = false) {
@@ -16,6 +16,11 @@ export class ObstacleVfxSystem {
     this.scene.add(this.group);
 
     this.puffs = [];
+    this.puffMesh = null;
+    this._puffDirty = false;
+    this._puffDummy = new THREE.Object3D();
+    this._puffCol = new THREE.Color();
+
     this.rings = [];
     this.confetti = [];
     this.confettiMesh = null;
@@ -27,15 +32,24 @@ export class ObstacleVfxSystem {
 
   _initPools() {
     this._puffGeo = new THREE.IcosahedronGeometry(0.18, 0);
-    this._puffMat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.78 });
+    this._puffMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
 
-    const puffCount = this.isMobile ? 14 : 22;
+    const puffCount = this.isMobile ? 16 : 24;
+    this.puffMesh = new THREE.InstancedMesh(this._puffGeo, this._puffMat, puffCount);
+    this.puffMesh.frustumCulled = false;
+    this.puffMesh.visible = false;
+
+    const zeroDummy = this._puffDummy;
+    zeroDummy.scale.setScalar(0);
+    zeroDummy.updateMatrix();
     for (let i = 0; i < puffCount; i += 1) {
-      const m = new THREE.Mesh(this._puffGeo, this._puffMat.clone());
-      m.visible = false;
-      this.group.add(m);
-      this.puffs.push({ mesh: m, life: 0, maxLife: 0.4, vx: 0, vy: 0, vz: 0, scale0: 1 });
+      this.puffMesh.setMatrixAt(i, zeroDummy.matrix);
+      this.puffMesh.setColorAt(i, this._puffCol.setHex(0xffffff));
+      this.puffs.push({ life: 0, maxLife: 0.4, x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, scale0: 1 });
     }
+    this.puffMesh.instanceMatrix.needsUpdate = true;
+    if (this.puffMesh.instanceColor) this.puffMesh.instanceColor.needsUpdate = true;
+    this.group.add(this.puffMesh);
 
     this._ringGeo = new THREE.RingGeometry(0.28, 0.44, 14);
     this._ringGeo.rotateX(-Math.PI * 0.5);
@@ -52,7 +66,7 @@ export class ObstacleVfxSystem {
       const m = new THREE.Mesh(this._ringGeo, this._ringMat.clone());
       m.visible = false;
       this.group.add(m);
-      this.rings.push({ mesh: m, life: 0, maxLife: 0.35, grow: 5.5, vertical: false });
+      this.rings.push({ mesh: m, life: 0, maxLife: 0.35, grow: 5.5 });
     }
 
     // Instanced confetti over Finish Plaza & Podium
@@ -85,21 +99,37 @@ export class ObstacleVfxSystem {
 
   spawnDust(x, y, z, count = 4, colorHex = 0xf8fafc, scale = 1.0) {
     let spawned = 0;
+    let colorDirty = false;
     for (let i = 0; i < this.puffs.length && spawned < count; i += 1) {
       const p = this.puffs[i];
       if (p.life > 0) continue;
       p.life = 0.36 + Math.random() * 0.14;
       p.maxLife = p.life;
       p.scale0 = scale * (0.7 + Math.random() * 0.45);
+      p.x = x + (Math.random() - 0.5) * 0.25;
+      p.y = y + 0.08;
+      p.z = z + (Math.random() - 0.5) * 0.25;
       p.vx = (Math.random() - 0.5) * 2.4;
       p.vy = 0.6 + Math.random() * 1.4;
       p.vz = (Math.random() - 0.5) * 2.4;
-      p.mesh.position.set(x + (Math.random() - 0.5) * 0.25, y + 0.08, z + (Math.random() - 0.5) * 0.25);
-      p.mesh.material.color.setHex(colorHex);
-      p.mesh.material.opacity = 0.85;
-      p.mesh.scale.setScalar(p.scale0);
-      p.mesh.visible = true;
+      if (this.puffMesh) {
+        this._puffCol.setHex(colorHex);
+        this.puffMesh.setColorAt(i, this._puffCol);
+        this._puffDummy.position.set(p.x, p.y, p.z);
+        this._puffDummy.scale.setScalar(p.scale0);
+        this._puffDummy.updateMatrix();
+        this.puffMesh.setMatrixAt(i, this._puffDummy.matrix);
+        this.puffMesh.visible = true;
+        colorDirty = true;
+      }
+      this._puffDirty = true;
       spawned += 1;
+    }
+    if (colorDirty && this.puffMesh?.instanceColor) {
+      this.puffMesh.instanceColor.needsUpdate = true;
+    }
+    if (this._puffDirty && this.puffMesh) {
+      this.puffMesh.instanceMatrix.needsUpdate = true;
     }
   }
 
@@ -136,21 +166,36 @@ export class ObstacleVfxSystem {
   }
 
   update(dt) {
-    for (let i = 0; i < this.puffs.length; i += 1) {
-      const p = this.puffs[i];
-      if (p.life <= 0) continue;
-      p.life -= dt;
-      if (p.life <= 0) {
-        p.mesh.visible = false;
-        continue;
+    if (this._puffDirty && this.puffMesh) {
+      let anyAlive = false;
+      const dummy = this._puffDummy;
+      for (let i = 0; i < this.puffs.length; i += 1) {
+        const p = this.puffs[i];
+        if (p.life <= 0) continue;
+        p.life -= dt;
+        if (p.life <= 0) {
+          dummy.scale.setScalar(0);
+          dummy.updateMatrix();
+          this.puffMesh.setMatrixAt(i, dummy.matrix);
+          continue;
+        }
+        anyAlive = true;
+        const t = 1 - p.life / p.maxLife;
+        p.x += p.vx * dt;
+        p.y += p.vy * dt;
+        p.z += p.vz * dt;
+        p.vy -= 1.8 * dt;
+        const s = Math.max(0.01, p.scale0 * (1 + t * 0.65) * (1 - t));
+        dummy.position.set(p.x, p.y, p.z);
+        dummy.scale.setScalar(s);
+        dummy.updateMatrix();
+        this.puffMesh.setMatrixAt(i, dummy.matrix);
       }
-      const t = 1 - p.life / p.maxLife;
-      p.mesh.position.x += p.vx * dt;
-      p.mesh.position.y += p.vy * dt;
-      p.mesh.position.z += p.vz * dt;
-      p.vy -= 1.8 * dt;
-      p.mesh.scale.setScalar(p.scale0 * (1 + t * 0.9));
-      p.mesh.material.opacity = 0.85 * (1 - t);
+      this.puffMesh.instanceMatrix.needsUpdate = true;
+      if (!anyAlive) {
+        this._puffDirty = false;
+        this.puffMesh.visible = false;
+      }
     }
 
     for (let i = 0; i < this.rings.length; i += 1) {
@@ -195,9 +240,6 @@ export class ObstacleVfxSystem {
     this._ringMat?.dispose();
     this._confGeo?.dispose();
     this._confMat?.dispose();
-    for (let i = 0; i < this.puffs.length; i += 1) {
-      this.puffs[i].mesh.material?.dispose();
-    }
     for (let i = 0; i < this.rings.length; i += 1) {
       this.rings[i].mesh.material?.dispose();
     }

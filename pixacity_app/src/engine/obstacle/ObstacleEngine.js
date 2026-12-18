@@ -20,6 +20,11 @@ const P = OBSTACLE_PHYSICS;
 const _camTargetPos = new THREE.Vector3();
 const _camLookAt = new THREE.Vector3();
 const _camFocusPos = new THREE.Vector3();
+const _camPivot = new THREE.Vector3();
+const _camBackDir = new THREE.Vector3();
+const _camRight = new THREE.Vector3();
+const _camUp = new THREE.Vector3();
+const _camResScratch = { hardDist: 4.6, smoothDist: 4.6 };
 
 function rankComparator(a, b) {
   if (a.finished && b.finished) {
@@ -142,6 +147,12 @@ export class ObstacleEngine {
     );
     this.scene.add(this.camera);
 
+    this._frustum = new THREE.Frustum();
+    this._projScreenMatrix = new THREE.Matrix4();
+    this._cullSphere = new THREE.Sphere(new THREE.Vector3(), 1.35);
+    this._frameId = 0;
+    this._racersAnimated = 0;
+
     this.world = null;
     this.vfx = new ObstacleVfxSystem(this.scene, this.isMobilePerf);
     this.sound = new ObstacleSoundEngine();
@@ -201,11 +212,17 @@ export class ObstacleEngine {
     this.camYaw = 0.0;
     this.camPitch = 0.28;
     this.camDist = 4.6;
+    this.camActualDist = 4.6;
     this.camShake = 0;
     this.fovKick = 0;
     this.camPosCurr = new THREE.Vector3(0, 3.0, 4.5);
     this.camLookCurr = new THREE.Vector3(0, 1.2, -0.6);
     this._camInit = false;
+
+    this._prevStoneStates = [];
+    this._localInputScratch = { moveX: 0, moveZ: 0, sprint: false, jumpPressed: false };
+    this._simRacersScratch = [];
+    this._onBotPush = (b, dx, dz) => this._executePush(b, dx, dz);
 
     // HUD throttling
     this._hudTimer = 0;
@@ -245,9 +262,19 @@ export class ObstacleEngine {
         if (r === this.player) {
           this.sound.playHazardBonk();
           this.camShake = Math.max(this.camShake, 0.34);
+          const bannerText =
+            kind === 'sweeper'
+              ? 'SWEEPED!'
+              : kind === 'pendulum'
+                ? 'BONKED!'
+                : kind === 'piston'
+                  ? 'PUNCHED!'
+                  : kind === 'log'
+                    ? 'ROLLED!'
+                    : 'BUMPED!';
           this.callbacks.onHudEvent?.({
             type: 'banner',
-            text: kind === 'sweeper' ? 'SWEEPED!' : kind === 'pendulum' ? 'BONKED!' : 'BUMPED!',
+            text: bannerText,
             tone: 'danger',
           });
         }
@@ -267,7 +294,10 @@ export class ObstacleEngine {
       window.__PIXACITY_OBSTACLE_PERF__ = () => ({
         drawCalls: this.renderer?.info?.render?.calls ?? 0,
         triangles: this.renderer?.info?.render?.triangles ?? 0,
+        geometries: this.renderer?.info?.memory?.geometries ?? 0,
+        textures: this.renderer?.info?.memory?.textures ?? 0,
         envDrawCalls: this.world?.drawCallsCount ?? 0,
+        racersAnimated: this._racersAnimated ?? 0,
         dpr: Number((this._currentDpr || 1).toFixed(2)),
         quality: this.quality,
         state: this.state,
@@ -1062,19 +1092,26 @@ export class ObstacleEngine {
 
     const gateClosed = this.state === 'countdown' || this.gateOpenProgress < 0.55;
 
-    // 2. Step crumble stone timers (sync restore events from host)
-    const prevStoneStates = this.isHost
-      ? this.world.liveStones.map((s) => s.state)
-      : null;
+    // Synchronize dynamic hazard positions for this exact substep raceTime
+    this.world.syncHazardsForTime(this.raceTime);
+
+    // 2. Step crumble stone timers (sync restore events from host without per-step array alloc)
+    const stones = this.world.liveStones;
+    if (this.isHost) {
+      for (let i = 0; i < stones.length; i += 1) {
+        this._prevStoneStates[i] = stones[i].state;
+      }
+    }
     this.world.stepStones(dt, this.isHost);
-    if (this.isHost && prevStoneStates) {
-      for (let i = 0; i < this.world.liveStones.length; i += 1) {
-        const cur = this.world.liveStones[i];
-        if (prevStoneStates[i] === 'shaking' && cur.state === 'dropped') {
+    if (this.isHost) {
+      for (let i = 0; i < stones.length; i += 1) {
+        const cur = stones[i];
+        const prev = this._prevStoneStates[i];
+        if (prev === 'shaking' && cur.state === 'dropped') {
           if (this.player && Math.abs(this.player.z - cur.z) < 16) {
             this.sound.playStoneDrop();
           }
-        } else if (prevStoneStates[i] === 'dropped' && cur.state === 'intact' && this.isMultiplayer) {
+        } else if (prev === 'dropped' && cur.state === 'intact' && this.isMultiplayer) {
           this._sendNet({ t: 'OR_STONE_EVT', sId: cur.id, act: 'restore' }, 'control');
         }
       }
@@ -1099,8 +1136,12 @@ export class ObstacleEngine {
       }
     }
 
-    // 4. Step local player physics
-    const localInput = { moveX: 0, moveZ: 0, sprint: false, jumpPressed: false };
+    // 4. Step local player physics (zero-alloc scratch input)
+    const localInput = this._localInputScratch;
+    localInput.moveX = 0;
+    localInput.moveZ = 0;
+    localInput.sprint = false;
+    localInput.jumpPressed = false;
     if (this.player) {
       if (this.state === 'countdown' || this.paused) {
         this.jumpQueued = false;
@@ -1162,9 +1203,7 @@ export class ObstacleEngine {
       for (let i = 0; i < this.botControllers.length; i += 1) {
         const bc = this.botControllers[i];
         const bot = bc.racer;
-        const botIn = bc.update(dt, this.world, this.racers, this.pushEnabled, (b, dx, dz) => {
-          this._executePush(b, dx, dz);
-        });
+        const botIn = bc.update(dt, this.world, this.racers, this.pushEnabled, this._onBotPush);
         stepRacerPhysics(bot, botIn, dt, this.world, gateClosed, this._physicsCallbacks);
         if (bot.state === 'normal') {
           const wLen = Math.hypot(botIn.moveX, botIn.moveZ);
@@ -1184,13 +1223,19 @@ export class ObstacleEngine {
       }
     }
 
-    // 6. Soft-solid body collisions among simulated racers
+    // 6. Soft-solid body collisions among simulated racers (zero-alloc)
     if (this.state !== 'countdown') {
-      const simRacers = this.isHost
-        ? this.racers.filter((r) => !r.isRemote || r === this.player)
-        : this.player
-          ? [this.player]
-          : [];
+      const simRacers = this._simRacersScratch;
+      simRacers.length = 0;
+      if (this.isHost) {
+        for (let i = 0; i < this.racers.length; i += 1) {
+          const r = this.racers[i];
+          if (!r.isRemote || r === this.player) simRacers.push(r);
+        }
+      } else if (this.player) {
+        simRacers.push(this.player);
+      }
+
       if (simRacers.length > 1) {
         resolveRacerBodyCollisions(simRacers, this.world);
       } else if (!this.isHost && this.player && !this.player.finished && this.player.respawnGhostTimer <= 0) {
@@ -1301,9 +1346,19 @@ export class ObstacleEngine {
 
   _getSpectateTarget() {
     if (!this.player || !this.player.finished) return this.player;
-    const unfinished = this.racers.filter((r) => !r.finished);
-    if (unfinished.length > 0) {
-      return unfinished[this.spectateIndex % unfinished.length];
+    let unfinishedCount = 0;
+    for (let i = 0; i < this.racers.length; i += 1) {
+      if (!this.racers[i].finished) unfinishedCount += 1;
+    }
+    if (unfinishedCount === 0) return this.player;
+    const pick = ((this.spectateIndex % unfinishedCount) + unfinishedCount) % unfinishedCount;
+    let seen = 0;
+    for (let i = 0; i < this.racers.length; i += 1) {
+      const r = this.racers[i];
+      if (!r.finished) {
+        if (seen === pick) return r;
+        seen += 1;
+      }
     }
     return this.player;
   }
@@ -1356,36 +1411,67 @@ export class ObstacleEngine {
     if (!target) return;
 
     this.camShake = Math.max(0, this.camShake - dt * 2.4);
-    const sx = this.camShake > 0.005 ? (Math.random() - 0.5) * this.camShake * 0.25 : 0;
-    const sy = this.camShake > 0.005 ? (Math.random() - 0.5) * this.camShake * 0.25 : 0;
+    const shakeScale = Math.min(1, this.camActualDist / 2.2);
+    const sx = this.camShake > 0.005 ? (Math.random() - 0.5) * this.camShake * 0.25 * shakeScale : 0;
+    const sy = this.camShake > 0.005 ? (Math.random() - 0.5) * this.camShake * 0.25 * shakeScale : 0;
 
     const focusY = target.y + (target.state === 'tumble' ? 0.65 : 1.28);
-    _camLookAt.set(target.x, focusY, target.z);
-    const horiz = this.camDist * Math.cos(this.camPitch);
-    _camTargetPos.set(
-      target.x + Math.sin(this.camYaw) * horiz + sx,
-      focusY + Math.sin(this.camPitch) * this.camDist + sy,
-      target.z + Math.cos(this.camYaw) * horiz
-    );
+    _camPivot.set(target.x, focusY, target.z);
+
+    // Arena-grade 9-ray frustum bundle + sphere clearance camera boom collision
+    const cosPitch = Math.cos(this.camPitch);
+    _camBackDir
+      .set(Math.sin(this.camYaw) * cosPitch, Math.sin(this.camPitch), Math.cos(this.camYaw) * cosPitch)
+      .normalize();
+    _camRight.set(Math.cos(this.camYaw), 0, -Math.sin(this.camYaw));
+    _camUp.crossVectors(_camBackDir, _camRight).normalize();
+
+    const nearHalfH = Math.tan(THREE.MathUtils.degToRad(this.camera.fov * 0.5)) * this.camera.near;
+    const nearHalfW = nearHalfH * Math.max(1.0, this.camera.aspect);
+    const probeHalfW = THREE.MathUtils.clamp(nearHalfW + 0.10, 0.18, 0.28);
+    const probeHalfH = THREE.MathUtils.clamp(nearHalfH + 0.08, 0.14, 0.22);
+
+    const camRes = this.world
+      ? this.world.resolveCameraPosition(
+          _camPivot,
+          _camBackDir,
+          _camRight,
+          _camUp,
+          this.camDist,
+          probeHalfW,
+          probeHalfH,
+          _camResScratch
+        )
+      : _camResScratch;
 
     if (snap || !this._camInit) {
-      this.camPosCurr.copy(_camTargetPos);
-      this.camLookCurr.copy(_camLookAt);
+      this.camActualDist = camRes.hardDist;
+      this.camLookCurr.copy(_camPivot);
       this._camInit = true;
     } else {
-      const kPos = Math.min(1, dt * 16);
-      const kLook = Math.min(1, dt * 20);
-      this.camPosCurr.lerp(_camTargetPos, kPos);
-      this.camLookCurr.lerp(_camLookAt, kLook);
+      const distAlpha =
+        camRes.smoothDist < this.camActualDist ? 1 - Math.exp(-26 * dt) : 1 - Math.exp(-7.5 * dt);
+      this.camActualDist += (camRes.smoothDist - this.camActualDist) * distAlpha;
+      this.camActualDist = Math.min(this.camActualDist, camRes.hardDist);
+      const kLook = Math.min(1, dt * 22);
+      this.camLookCurr.lerp(_camPivot, kLook);
     }
+
+    _camTargetPos.copy(_camPivot).addScaledVector(_camBackDir, this.camActualDist);
+    _camTargetPos.x += sx;
+    _camTargetPos.y += sy;
+    this.camPosCurr.copy(_camTargetPos);
+
     this.camera.position.copy(this.camPosCurr);
     this.camera.lookAt(this.camLookCurr);
 
-    // Subtle sprint FOV punch
+    // Subtle sprint FOV punch (update projection matrix only on meaningful delta)
     const spd = Math.hypot(target.vx, target.vz);
     const targetFov = spd > 4.5 && target.state === 'normal' ? 66 : 62;
-    this.camera.fov += (targetFov - this.camera.fov) * Math.min(1, dt * 8);
-    this.camera.updateProjectionMatrix();
+    if (Math.abs(this.camera.fov - targetFov) > 0.05) {
+      this.camera.fov += (targetFov - this.camera.fov) * Math.min(1, dt * 8);
+      this.camera.updateProjectionMatrix();
+    }
 
     _camFocusPos.set(target.x, target.y, target.z);
   }
@@ -1437,19 +1523,19 @@ export class ObstacleEngine {
   }
 
   _updateDRS(dt) {
-    this._smoothedDt = this._smoothedDt * 0.9 + dt * 0.1;
+    this._smoothedDt = dt > 0.045 ? dt : this._smoothedDt * 0.5 + dt * 0.5;
     this._drsFrames += 1;
     this._drsTime += dt;
-    if (this._drsTime < 1.5) return;
+    if (this._drsTime < 1.2) return;
     const avgFps = this._drsFrames / this._drsTime;
     this._drsFrames = 0;
     this._drsTime = 0;
 
-    if (avgFps < 42 && this._currentDpr > this._minDpr) {
-      this._currentDpr = Math.max(this._minDpr, Number((this._currentDpr - 0.12).toFixed(2)));
+    if (avgFps < 46 && this._currentDpr > this._minDpr) {
+      this._currentDpr = Math.max(this._minDpr, Number((this._currentDpr - 0.1).toFixed(2)));
       this.renderer.setPixelRatio(this._currentDpr);
       this._drsHighStreak = 0;
-    } else if (avgFps > 56 && this._currentDpr < this._capDpr) {
+    } else if (avgFps > 57 && this._currentDpr < this._capDpr) {
       this._drsHighStreak += 1;
       if (this._drsHighStreak >= 2) {
         this._currentDpr = Math.min(this._capDpr, Number((this._currentDpr + 0.08).toFixed(2)));
@@ -1464,6 +1550,7 @@ export class ObstacleEngine {
   _loop = (now = performance.now()) => {
     if (this.disposed) return;
     this.rafId = requestAnimationFrame(this._loop);
+    this._frameId = (this._frameId + 1) | 0;
 
     const rawDt = Math.min(0.05, Math.max(0.001, (now - this.lastTime) / 1000));
     this.lastTime = now;
@@ -1480,16 +1567,60 @@ export class ObstacleEngine {
     }
     if (steps === P.MAX_SUBSTEPS) this._physicsAccum = 0;
 
-    // Remote racer interpolation & all racer animations
+    // Update camera & frustum BEFORE racer visuals for frustum culling + anim LOD
+    this._updateCamera(rawDt, false);
+    this.camera.updateMatrixWorld();
+    this._projScreenMatrix.multiplyMatrices(this.camera.projectionMatrix, this.camera.matrixWorldInverse);
+    this._frustum.setFromProjectionMatrix(this._projScreenMatrix);
+
+    const isPodium = this.state === 'podium';
+    const camFollowTarget = !isPodium ? this._getSpectateTarget() : null;
+    const camX = this.camera.position.x;
+    const camY = this.camera.position.y;
+    const camZ = this.camera.position.z;
+    const staggerThreshSq = this.isMobilePerf || this.quality !== 'high' ? 324 : 625;
+    let animatedCount = 0;
+
+    // Remote racer interpolation & distance/frustum-culled racer animations
     for (let i = 0; i < this.racers.length; i += 1) {
       const r = this.racers[i];
-      if (r.isRemote && this.state !== 'podium') {
+      if (r.isRemote && !isPodium) {
         r.updateRemote(rawDt);
       }
-      r.updateVisuals(rawDt, false);
-    }
 
-    this._updateCamera(rawDt, false);
+      const hideFollow = camFollowTarget === r && this.camActualDist < 0.50;
+      let skipAnim = false;
+      let animDt = rawDt;
+      let skipFootIK = false;
+      let hideNametag = false;
+
+      if (!isPodium) {
+        this._cullSphere.center.set(r.x, r.y + 0.95, r.z);
+        if (!this._frustum.intersectsSphere(this._cullSphere)) {
+          skipAnim = true;
+          hideNametag = true;
+        } else {
+          const dx = r.x - camX;
+          const dy = r.y - camY;
+          const dz = r.z - camZ;
+          const dSq = dx * dx + dy * dy + dz * dz;
+          skipFootIK = dSq > 225;
+          hideNametag = dSq > 1296;
+          if (dSq > staggerThreshSq) {
+            if (((this._frameId + r.slotIndex) & 1) !== 0) {
+              skipAnim = true;
+            } else {
+              animDt = rawDt * 2;
+            }
+          }
+        }
+      }
+
+      if (!hideFollow && !skipAnim) animatedCount += 1;
+      r.updateVisuals(animDt, hideFollow, skipAnim, skipFootIK, hideNametag);
+    }
+    this._racersAnimated = animatedCount;
+
     this.world.update(
       this.raceTime,
       rawDt,
@@ -1510,7 +1641,13 @@ export class ObstacleEngine {
     }
 
     if (this.renderer.shadowMap.enabled) {
-      this.renderer.shadowMap.needsUpdate = true;
+      const hidden = typeof document !== 'undefined' && document.hidden;
+      const pauseFrozen = this.paused && !this.isMultiplayer;
+      const mobileCadenceSkip =
+        (this.isMobilePerf || this.quality === 'medium') && (this._frameId & 1) !== 0;
+      if (!hidden && !pauseFrozen && !mobileCadenceSkip) {
+        this.renderer.shadowMap.needsUpdate = true;
+      }
     }
     this.renderer.render(this.scene, this.camera);
   };

@@ -2,24 +2,87 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import {
+  EXTRA_BUMPERS,
   OBSTACLE_CHECKPOINTS,
   PENDULUMS,
+  ROLLING_LOGS,
   SLIDING_BUMPERS,
   STEPPING_STONES,
   STONE_DROP_SEC,
+  STONE_SHAKE_CHAOS_SEC,
   STONE_SHAKE_SEC,
   SWEEPERS,
+  WALL_PUSHERS,
 } from './obstacleConfig.js';
 
 let _cachedRushGlbBuffer = null;
 
-function makeCandyMat(colorHex, roughness = 0.42, metalness = 0.04) {
-  return new THREE.MeshStandardMaterial({
-    color: colorHex,
-    roughness,
-    metalness,
-    flatShading: true,
-  });
+function bakePartsToSingleMesh(partSpecs, material, castShadow, receiveShadow) {
+  if (!partSpecs || partSpecs.length === 0) return null;
+  const prepared = [];
+  const mat4 = new THREE.Matrix4();
+  const pos = new THREE.Vector3();
+  const euler = new THREE.Euler();
+  const quat = new THREE.Quaternion();
+  const scl = new THREE.Vector3();
+  const col = new THREE.Color();
+
+  for (let i = 0; i < partSpecs.length; i += 1) {
+    const spec = partSpecs[i];
+    const g = spec.geo.index ? spec.geo.toNonIndexed() : spec.geo.clone();
+    for (const attr of Object.keys(g.attributes)) {
+      if (attr !== 'position' && attr !== 'normal') g.deleteAttribute(attr);
+    }
+    if (!g.attributes.normal) g.computeVertexNormals();
+
+    if (spec.matrixWorld) {
+      mat4.copy(spec.matrixWorld);
+    } else {
+      const p = spec.pos || [0, 0, 0];
+      const r = spec.rot || [0, 0, 0];
+      const s = spec.scale || [1, 1, 1];
+      pos.set(p[0], p[1], p[2]);
+      euler.set(r[0], r[1], r[2]);
+      quat.setFromEuler(euler);
+      scl.set(s[0], s[1], s[2]);
+      mat4.compose(pos, quat, scl);
+    }
+    g.applyMatrix4(mat4);
+    if (spec.translate) {
+      g.translate(spec.translate[0], spec.translate[1], spec.translate[2]);
+    }
+
+    if (spec.colorHex !== undefined) {
+      col.setHex(spec.colorHex);
+    } else if (spec.color) {
+      col.copy(spec.color);
+    } else {
+      col.setHex(0xffffff);
+    }
+
+    const vCount = g.attributes.position.count;
+    const cols = new Float32Array(vCount * 3);
+    for (let vi = 0; vi < vCount; vi += 1) {
+      cols[vi * 3] = col.r;
+      cols[vi * 3 + 1] = col.g;
+      cols[vi * 3 + 2] = col.b;
+    }
+    g.setAttribute('color', new THREE.BufferAttribute(cols, 3));
+    prepared.push(g);
+  }
+
+  const merged = prepared.length === 1 ? prepared[0] : mergeGeometries(prepared, false);
+  if (prepared.length > 1) {
+    for (let i = 0; i < prepared.length; i += 1) prepared[i].dispose();
+  }
+  if (!merged) return null;
+  merged.computeBoundingBox();
+  merged.computeBoundingSphere();
+
+  const outMesh = new THREE.Mesh(merged, material);
+  outMesh.castShadow = castShadow;
+  outMesh.receiveShadow = receiveShadow;
+  return outMesh;
 }
 
 function mergeBucket(items, materialTemplate, castShadow, receiveShadow) {
@@ -92,6 +155,7 @@ export class ObstacleWorld {
     this.isMobile = Boolean(isMobile);
     this.renderer = renderer;
     this.difficulty = difficulty === 'chaos' ? 'chaos' : 'standard';
+    this.stoneShakeSec = this.difficulty === 'chaos' ? STONE_SHAKE_CHAOS_SEC : STONE_SHAKE_SEC;
     this.disposed = false;
 
     this.root = null;
@@ -106,10 +170,12 @@ export class ObstacleWorld {
     this.gateBar = null;
     this.gateRestPos = new THREE.Vector3(0, 0.65, -4.4);
     this.startLights = { red: null, yellow: null, green: null };
+    this._lastLightStage = -1;
     this.sweeperMeshes = [null, null];
     this.stoneGroups = new Array(STEPPING_STONES.length).fill(null);
     this.stoneTopMats = new Array(STEPPING_STONES.length).fill(null);
     this.stoneBaseColors = new Array(STEPPING_STONES.length).fill(null);
+    this.stoneMatDirty = new Array(STEPPING_STONES.length).fill(false);
     this.checkpointMats = {};
     this.activatedCheckpoints = new Set();
     this.crownGroup = null;
@@ -117,6 +183,9 @@ export class ObstacleWorld {
     // Procedural hazard visual assemblies
     this.sliderMeshes = [];
     this.pendulumArms = [];
+    this.pistonMeshes = [];
+    this.logMeshes = [];
+    this.extraBumperMeshes = [];
 
     // Live hazard simulation snapshots (zero per-frame allocs)
     this.liveStones = STEPPING_STONES.map((s) => ({
@@ -184,9 +253,104 @@ export class ObstacleWorld {
       bobVy: 0,
     }));
 
+    this.livePistons = WALL_PUSHERS.map((wp) => ({
+      id: wp.id,
+      side: wp.side,
+      wallX: wp.wallX,
+      yBase: wp.yBase,
+      z: wp.z,
+      stroke: wp.stroke,
+      halfW: wp.headSize[0] * 0.5,
+      height: wp.headSize[1],
+      halfD: wp.headSize[2] * 0.5,
+      freq: this.difficulty === 'chaos' ? wp.chaosFreq : wp.freq,
+      phase: wp.phase,
+      ext: 0,
+      x: wp.wallX - wp.side * wp.headSize[0] * 0.5,
+      vx: 0,
+    }));
+
+    this.liveLogs = ROLLING_LOGS.map((rl) => ({
+      id: rl.id,
+      zStart: rl.zStart,
+      yStart: rl.yStart,
+      zEnd: rl.zEnd,
+      yEnd: rl.yEnd,
+      halfW: rl.halfW,
+      radius: rl.radius,
+      speed: this.difficulty === 'chaos' ? rl.chaosSpeed : rl.speed,
+      phase: rl.phase,
+      z: rl.zStart,
+      y: rl.yStart,
+      vz: 0,
+      rollAngle: 0,
+      active: false,
+      scale: 0,
+    }));
+
+    this.liveExtraBumpers = EXTRA_BUMPERS.map((eb) => ({
+      id: eb.id,
+      x: eb.x,
+      z: eb.z,
+      yMin: eb.y,
+      yMax: eb.y + eb.height,
+      yBase: eb.y,
+      r: eb.r,
+      bounceSpeed: eb.bounceSpeed,
+      popTimer: 0,
+    }));
+
     this._disposableGeos = [];
     this._disposableMats = [];
     this._shadowSnapStep = 0;
+    this._lastSunSnapX = NaN;
+    this._lastSunSnapY = NaN;
+    this._lastSunSnapZ = NaN;
+
+    // 2D spatial triangle grid for Arena-grade camera collision (zero-alloc runtime)
+    this._camGridMinX = -18.0;
+    this._camGridMaxX = 18.0;
+    this._camGridMinZ = -172.0;
+    this._camGridMaxZ = 14.0;
+    this._camCellSize = 2.0;
+    this._camGridDimX = 18;
+    this._camGridDimZ = 93;
+    this._camGrid = [];
+    this._camTriCount = 0;
+    this._triAx = null;
+    this._triAy = null;
+    this._triAz = null;
+    this._triBx = null;
+    this._triBy = null;
+    this._triBz = null;
+    this._triCx = null;
+    this._triCy = null;
+    this._triCz = null;
+    this._triE1x = null;
+    this._triE1y = null;
+    this._triE1z = null;
+    this._triE2x = null;
+    this._triE2y = null;
+    this._triE2z = null;
+    this._triNx = null;
+    this._triNy = null;
+    this._triNz = null;
+    this._triMinX = null;
+    this._triMaxX = null;
+    this._triMinY = null;
+    this._triMaxY = null;
+    this._triMinZ = null;
+    this._triMaxZ = null;
+    this._triStamp = null;
+    this._stampId = 0;
+    this._camCandBuf = [];
+
+    this._camHit = { distance: 0, point: new THREE.Vector3(), normal: new THREE.Vector3() };
+    this._camOrigin = new THREE.Vector3();
+    this._camOffDir = new THREE.Vector3();
+    this._camTestPos = new THREE.Vector3();
+    this._closest = new THREE.Vector3();
+    this._camDistRes = { hardDist: 0, smoothDist: 0 };
   }
 
   async load() {
@@ -201,8 +365,10 @@ export class ObstacleWorld {
 
     this._setupSkyAndLighting();
     this._setupEnvironmentIBL();
-    this._buildOptimizedCourse(gltf.scene);
-    this._buildProceduralHazards();
+    const cameraSolidMeshes = [];
+    this._buildOptimizedCourse(gltf.scene, cameraSolidMeshes);
+    this._buildProceduralHazards(cameraSolidMeshes);
+    this.buildCameraGridFromMeshes(cameraSolidMeshes);
     this.update(0, 0.016, new THREE.Vector3(0, 0, -2), null, 'countdown', 0);
   }
 
@@ -320,11 +486,12 @@ export class ObstacleWorld {
     const useShadows = this.quality !== 'low';
     this.sunLight.castShadow = useShadows;
     if (useShadows) {
-      const shadowRes = this.isMobile || this.quality === 'medium' ? 1024 : 2048;
+      const lowShadow = this.isMobile || this.quality === 'medium';
+      const shadowRes = lowShadow ? 1024 : 2048;
       this.sunLight.shadow.mapSize.set(shadowRes, shadowRes);
       this.sunLight.shadow.camera.near = 2.0;
-      this.sunLight.shadow.camera.far = 90.0;
-      const sc = 26.0;
+      this.sunLight.shadow.camera.far = lowShadow ? 68.0 : 90.0;
+      const sc = lowShadow ? 19.0 : 26.0;
       this.sunLight.shadow.camera.left = -sc;
       this.sunLight.shadow.camera.right = sc;
       this.sunLight.shadow.camera.top = sc;
@@ -342,13 +509,14 @@ export class ObstacleWorld {
     this.scene.add(this.bounceLight);
   }
 
-  _buildOptimizedCourse(rawScene) {
+  _buildOptimizedCourse(rawScene, cameraSolidMeshes = []) {
     rawScene.updateMatrixWorld(true);
     const root = new THREE.Group();
     root.name = 'ObstacleRushOptimizedRoot';
     this.root = root;
 
     // 1. Pre-create stone groups & crown group at exact world pivots
+    const stoneStaticBuckets = Array.from({ length: STEPPING_STONES.length }, () => []);
     for (let i = 0; i < STEPPING_STONES.length; i += 1) {
       const st = STEPPING_STONES[i];
       const grp = new THREE.Group();
@@ -423,24 +591,31 @@ export class ObstacleWorld {
         continue;
       }
 
-      // Stepping stones (top, rim, hull)
+      // Stepping stones (merge static hull + rim per stone; keep top separate only on crumble stones)
       if (n.startsWith('StepStone_')) {
         const num = parseInt(n.slice(10, 12), 10);
         const idx = num - 1;
         if (idx >= 0 && idx < this.stoneGroups.length) {
-          this.stoneGroups[idx].attach(obj);
-          obj.castShadow = true;
-          obj.receiveShadow = true;
-          if (n.length === 12) {
-            // Top stone cap: clone material on crumble-capable stones for warning glow
-            if (STEPPING_STONES[idx].crumbleCapable) {
-              obj.material = obj.material.clone();
-              this._disposableMats.push(obj.material);
-              this.stoneTopMats[idx] = obj.material;
-              this.stoneBaseColors[idx] = obj.material.color.clone();
-            }
+          const st = STEPPING_STONES[idx];
+          if (st.crumbleCapable && n.length === 12) {
+            this.stoneGroups[idx].attach(obj);
+            obj.castShadow = true;
+            obj.receiveShadow = true;
+            obj.material = obj.material.clone();
+            this._disposableMats.push(obj.material);
+            this.stoneTopMats[idx] = obj.material;
+            this.stoneBaseColors[idx] = obj.material.color.clone();
+            dynamicAttached.push(obj);
+            cameraSolidMeshes.push(obj);
+          } else {
+            stoneStaticBuckets[idx].push({
+              geo: obj.geometry,
+              color: getPrimaryColor(obj.material),
+              matrixWorld: obj.matrixWorld.clone(),
+              translate: [-st.x, -st.baseY, -st.z],
+              srcMesh: obj,
+            });
           }
-          dynamicAttached.push(obj);
           continue;
         }
       }
@@ -536,158 +711,953 @@ export class ObstacleWorld {
       metalness: 0.02,
       flatShading: true,
     });
-    const skyMat = new THREE.MeshStandardMaterial({
+    const skyMat = new THREE.MeshLambertMaterial({
       vertexColors: true,
-      roughness: 0.86,
-      metalness: 0.0,
       flatShading: true,
     });
     this._disposableMats.push(candyMat, metalMat, inlayMat, skyMat);
 
     let drawCalls = dynamicAttached.length;
-    const addMerged = (items, mat, castS, recvS, name) => {
+    root.updateMatrixWorld(true);
+
+    // Bake merged static hull+rim for each stepping stone
+    for (let i = 0; i < stoneStaticBuckets.length; i += 1) {
+      const parts = stoneStaticBuckets[i];
+      if (parts.length === 0) continue;
+      const mergedBase = bakePartsToSingleMesh(parts, candyMat, true, true);
+      for (let p = 0; p < parts.length; p += 1) {
+        const src = parts[p].srcMesh;
+        src.geometry?.dispose?.();
+        if (!Array.isArray(src.material)) src.material?.dispose?.();
+        src.removeFromParent();
+      }
+      if (mergedBase) {
+        mergedBase.name = `StepStoneBase_${i}`;
+        mergedBase.matrixAutoUpdate = false;
+        mergedBase.updateMatrix();
+        this.stoneGroups[i].add(mergedBase);
+        this.stoneGroups[i].updateMatrixWorld(true);
+        this._disposableGeos.push(mergedBase.geometry);
+        cameraSolidMeshes.push(mergedBase);
+        drawCalls += 1;
+      }
+    }
+
+    const addMerged = (items, mat, castS, recvS, name, includeCamGrid = false) => {
       const m = mergeBucket(items, mat, castS, recvS);
       if (m) {
         m.name = name;
         this._disposableGeos.push(m.geometry);
         root.add(m);
+        if (includeCamGrid) cameraSolidMeshes.push(m);
         drawCalls += 1;
       }
     };
 
-    addMerged(shadowCandyItems, candyMat, true, true, 'StaticCandyCourse');
-    addMerged(shadowMetalItems, metalMat, true, true, 'StaticMetalAccents');
-    addMerged(flatInlayItems, inlayMat, false, true, 'StaticFloorInlays');
-    addMerged(skyDecorItems, skyMat, false, false, 'StaticSkyDecor');
+    addMerged(shadowCandyItems, candyMat, true, true, 'StaticCandyCourse', true);
+    addMerged(shadowMetalItems, metalMat, true, true, 'StaticMetalAccents', true);
+    addMerged(flatInlayItems, inlayMat, false, true, 'StaticFloorInlays', false);
+    addMerged(skyDecorItems, skyMat, false, false, 'StaticSkyDecor', false);
     for (const [k, b] of emissiveBuckets.entries()) {
-      addMerged(b.items, b.mat, false, false, `StaticGlow_${k}`);
+      addMerged(b.items, b.mat, false, false, `StaticGlow_${k}`, false);
     }
 
     this.scene.add(root);
     this.drawCallsCount = drawCalls;
   }
 
-  _buildProceduralHazards() {
+  _buildProceduralHazards(cameraSolidMeshes = []) {
     const hazardGroup = new THREE.Group();
     hazardGroup.name = 'ProceduralCandyHazards';
 
-    const matCoral = makeCandyMat(0xff5c7a, 0.38);
-    const matYellow = makeCandyMat(0xffd23f, 0.38);
-    const matWhite = makeCandyMat(0xf7f9fc, 0.42);
-    const matMint = makeCandyMat(0x2ed4bf, 0.40);
-    const matNavy = makeCandyMat(0x273352, 0.48);
-    this._disposableMats.push(matCoral, matYellow, matWhite, matMint, matNavy);
+    // One shared vertex-colored PBR material across all procedural hazards
+    const hazardMat = new THREE.MeshStandardMaterial({
+      vertexColors: true,
+      roughness: 0.36,
+      metalness: 0.06,
+      flatShading: true,
+    });
+    this._disposableMats.push(hazardMat);
 
-    // 1. Sliding Candy Pushers
+    const staticFrameParts = [];
+
+    // Shared source primitive geometries (disposed cleanly after baking)
+    const unitBoxGeo = new THREE.BoxGeometry(1, 1, 1);
+    const postGeo = new THREE.CylinderGeometry(0.18, 0.22, 1.0, 8);
+    const rodGeo = new THREE.CylinderGeometry(0.065, 0.065, 1.0, 8);
+    const hubGeo = new THREE.CylinderGeometry(0.28, 0.28, 0.50, 10);
+    hubGeo.rotateX(Math.PI * 0.5);
+    const bumperCylGeo = new THREE.CylinderGeometry(1.0, 1.0, 1.0, 12);
+
+    // 1. Sliding Candy Pushers (tracks merged into StaticHazardFrames; slider head baked to 1 mesh each)
     for (let i = 0; i < SLIDING_BUMPERS.length; i += 1) {
       const sb = SLIDING_BUMPERS[i];
       const [w, h, d] = sb.size;
+      const bodyHex = i % 2 === 0 ? 0xff5c7a : 0xffd23f;
+      const capHex = i % 2 === 0 ? 0xffd23f : 0xff5c7a;
 
-      // Flush track rail on deck
-      const trackGeo = new THREE.BoxGeometry(sb.xAmp * 2 + w * 0.4, 0.03, 0.16);
-      const trackMesh = new THREE.Mesh(trackGeo, matNavy);
-      trackMesh.position.set(sb.xCenter, sb.yBase + 0.015, sb.z);
-      trackMesh.receiveShadow = true;
-      trackMesh.matrixAutoUpdate = false;
-      trackMesh.updateMatrix();
-      hazardGroup.add(trackMesh);
-      this._disposableGeos.push(trackGeo);
+      staticFrameParts.push({
+        geo: unitBoxGeo,
+        colorHex: 0x273352,
+        pos: [sb.xCenter, sb.yBase + 0.015, sb.z],
+        scale: [sb.xAmp * 2 + w * 0.4, 0.03, 0.16],
+      });
 
-      const grp = new THREE.Group();
-      grp.position.set(sb.xCenter, sb.yBase, sb.z);
-
-      const baseGeo = new THREE.BoxGeometry(w + 0.14, 0.18, d + 0.14);
-      const baseMesh = new THREE.Mesh(baseGeo, matWhite);
-      baseMesh.position.y = 0.09;
-      baseMesh.castShadow = true;
-      baseMesh.receiveShadow = true;
-
-      const bodyGeo = new THREE.BoxGeometry(w, h - 0.18, d);
-      const bodyMesh = new THREE.Mesh(bodyGeo, i % 2 === 0 ? matCoral : matYellow);
-      bodyMesh.position.y = 0.18 + (h - 0.18) * 0.5;
-      bodyMesh.castShadow = true;
-      bodyMesh.receiveShadow = true;
-
-      const stripeGeo = new THREE.BoxGeometry(w * 0.46, h - 0.24, d + 0.06);
-      const stripeMesh = new THREE.Mesh(stripeGeo, matWhite);
-      stripeMesh.position.y = bodyMesh.position.y;
-      stripeMesh.castShadow = true;
-
-      const capGeo = new THREE.BoxGeometry(w + 0.08, 0.12, d + 0.08);
-      const capMesh = new THREE.Mesh(capGeo, i % 2 === 0 ? matYellow : matCoral);
-      capMesh.position.y = h + 0.02;
-      capMesh.castShadow = true;
-
-      grp.add(baseMesh, bodyMesh, stripeMesh, capMesh);
-      hazardGroup.add(grp);
-      this.sliderMeshes.push(grp);
-      this._disposableGeos.push(baseGeo, bodyGeo, stripeGeo, capGeo);
+      const sliderMesh = bakePartsToSingleMesh(
+        [
+          { geo: unitBoxGeo, colorHex: 0xf7f9fc, pos: [0, 0.09, 0], scale: [w + 0.14, 0.18, d + 0.14] },
+          { geo: unitBoxGeo, colorHex: bodyHex, pos: [0, 0.18 + (h - 0.18) * 0.5, 0], scale: [w, h - 0.18, d] },
+          { geo: unitBoxGeo, colorHex: 0xf7f9fc, pos: [0, 0.18 + (h - 0.18) * 0.5, 0], scale: [w * 0.46, h - 0.24, d + 0.06] },
+          { geo: unitBoxGeo, colorHex: capHex, pos: [0, h + 0.02, 0], scale: [w + 0.08, 0.12, d + 0.08] },
+        ],
+        hazardMat,
+        true,
+        true
+      );
+      sliderMesh.position.set(sb.xCenter, sb.yBase, sb.z);
+      hazardGroup.add(sliderMesh);
+      this.sliderMeshes.push(sliderMesh);
+      this._disposableGeos.push(sliderMesh.geometry);
     }
 
-    // 2. Overhead Swinging Candy Pendulums
-    const postGeo = new THREE.CylinderGeometry(0.18, 0.22, 1.0, 8);
-    const barGeo = new THREE.BoxGeometry(1.0, 0.34, 0.36);
-    const rodGeo = new THREE.CylinderGeometry(0.065, 0.065, 1.0, 8);
-    this._disposableGeos.push(postGeo, barGeo, rodGeo);
-
+    // 2. Overhead Swinging Candy Pendulums (gantry posts & crossbars merged into StaticHazardFrames; arm baked to 1 mesh)
     for (let i = 0; i < PENDULUMS.length; i += 1) {
       const p = PENDULUMS[i];
       const [px, py, pz] = p.pivot;
       const frameH = py - p.deckY + 0.2;
       const halfSpan = p.frameWidth * 0.5;
+      const bobHex = i % 2 === 0 ? 0xff5c7a : 0xffd23f;
 
-      // Support gantry posts & crossbar
       for (const sgn of [-1, 1]) {
-        const post = new THREE.Mesh(postGeo, matMint);
-        post.scale.set(1, frameH, 1);
-        post.position.set(px + sgn * halfSpan, p.deckY + frameH * 0.5 - 0.15, pz);
-        post.castShadow = true;
-        post.matrixAutoUpdate = false;
-        post.updateMatrix();
-        hazardGroup.add(post);
+        staticFrameParts.push({
+          geo: postGeo,
+          colorHex: 0x2ed4bf,
+          pos: [px + sgn * halfSpan, p.deckY + frameH * 0.5 - 0.15, pz],
+          scale: [1, frameH, 1],
+        });
       }
-      const cross = new THREE.Mesh(barGeo, matWhite);
-      cross.scale.set(p.frameWidth + 0.5, 1, 1);
-      cross.position.set(px, py + 0.15, pz);
-      cross.castShadow = true;
-      cross.matrixAutoUpdate = false;
-      cross.updateMatrix();
-      hazardGroup.add(cross);
-
-      // Pivoted pendulum arm + padded candy mace bob
-      const armPivot = new THREE.Group();
-      armPivot.position.set(px, py, pz);
-
-      const hubGeo = new THREE.CylinderGeometry(0.28, 0.28, 0.50, 10);
-      hubGeo.rotateX(Math.PI * 0.5);
-      const hub = new THREE.Mesh(hubGeo, matYellow);
-      armPivot.add(hub);
-
-      const rod = new THREE.Mesh(rodGeo, matWhite);
-      rod.scale.set(1, p.length, 1);
-      rod.position.set(0, -p.length * 0.5, 0);
-      rod.castShadow = true;
-      armPivot.add(rod);
+      staticFrameParts.push({
+        geo: unitBoxGeo,
+        colorHex: 0xf7f9fc,
+        pos: [px, py + 0.15, pz],
+        scale: [p.frameWidth + 0.5, 0.34, 0.36],
+      });
 
       const bobGeo = new THREE.IcosahedronGeometry(p.bobRadius, 1);
-      const bob = new THREE.Mesh(bobGeo, i % 2 === 0 ? matCoral : matYellow);
-      bob.position.set(0, -p.length, 0);
-      bob.castShadow = true;
-      bob.receiveShadow = true;
-
       const beltGeo = new THREE.CylinderGeometry(p.bobRadius * 1.04, p.bobRadius * 1.04, p.bobRadius * 0.42, 10);
-      const belt = new THREE.Mesh(beltGeo, matWhite);
-      belt.position.set(0, -p.length, 0);
-      belt.castShadow = true;
+      const armMesh = bakePartsToSingleMesh(
+        [
+          { geo: hubGeo, colorHex: 0xffd23f, pos: [0, 0, 0] },
+          { geo: rodGeo, colorHex: 0xf7f9fc, pos: [0, -p.length * 0.5, 0], scale: [1, p.length, 1] },
+          { geo: bobGeo, colorHex: bobHex, pos: [0, -p.length, 0] },
+          { geo: beltGeo, colorHex: 0xf7f9fc, pos: [0, -p.length, 0] },
+        ],
+        hazardMat,
+        true,
+        true
+      );
+      bobGeo.dispose();
+      beltGeo.dispose();
 
-      armPivot.add(bob, belt);
-      hazardGroup.add(armPivot);
-      this.pendulumArms.push(armPivot);
-      this._disposableGeos.push(hubGeo, bobGeo, beltGeo);
+      armMesh.position.set(px, py, pz);
+      hazardGroup.add(armMesh);
+      this.pendulumArms.push(armMesh);
+      this._disposableGeos.push(armMesh.geometry);
     }
 
+    // 3. Spring-Loaded Wall Pushers (housings in StaticHazardFrames; telescoping head+rod baked to 1 mesh)
+    for (let i = 0; i < WALL_PUSHERS.length; i += 1) {
+      const wp = WALL_PUSHERS[i];
+      const [hw, hh, hd] = wp.headSize;
+      const headHex = i % 2 === 0 ? 0xff5c7a : 0x2ed4bf;
+
+      // Static housing attached at side curb
+      staticFrameParts.push({
+        geo: unitBoxGeo,
+        colorHex: 0x273352,
+        pos: [wp.wallX + wp.side * 0.32, wp.yBase + hh * 0.5, wp.z],
+        scale: [0.68, hh + 0.16, hd + 0.24],
+      });
+      staticFrameParts.push({
+        geo: unitBoxGeo,
+        colorHex: 0xffd23f,
+        pos: [wp.wallX + wp.side * 0.04, wp.yBase + hh * 0.5, wp.z],
+        scale: [0.16, hh + 0.06, hd + 0.16],
+      });
+
+      const pistonMesh = bakePartsToSingleMesh(
+        [
+          { geo: unitBoxGeo, colorHex: headHex, pos: [0, hh * 0.5, 0], scale: [hw, hh, hd] },
+          { geo: unitBoxGeo, colorHex: 0xf7f9fc, pos: [0, hh * 0.5, 0], scale: [hw * 0.42, hh - 0.12, hd + 0.06] },
+          { geo: unitBoxGeo, colorHex: 0xffd23f, pos: [0, hh + 0.04, 0], scale: [hw + 0.06, 0.10, hd + 0.06] },
+          {
+            geo: rodGeo,
+            colorHex: 0xd9e4f5,
+            pos: [wp.side * (hw * 0.5 + wp.stroke * 0.5), hh * 0.5, 0],
+            rot: [0, 0, Math.PI * 0.5],
+            scale: [2.1, wp.stroke, 2.1],
+          },
+        ],
+        hazardMat,
+        true,
+        true
+      );
+      pistonMesh.position.set(wp.wallX - wp.side * 0.25, wp.yBase, wp.z);
+      hazardGroup.add(pistonMesh);
+      this.pistonMeshes.push(pistonMesh);
+      this._disposableGeos.push(pistonMesh.geometry);
+    }
+
+    // 4. Oncoming Rolling Candy Logs on Victory Ramp
+    for (let i = 0; i < ROLLING_LOGS.length; i += 1) {
+      const rl = ROLLING_LOGS[i];
+      const logSpan = rl.halfW * 2;
+      const mainHex = i % 2 === 0 ? 0xff5c7a : 0x9b6dff;
+      const ringRadius = rl.radius * 1.03;
+      const logGeo = new THREE.CylinderGeometry(rl.radius, rl.radius, logSpan, 14);
+      logGeo.rotateZ(Math.PI * 0.5);
+      const stripeRingGeo = new THREE.CylinderGeometry(ringRadius, ringRadius, 0.42, 14);
+      stripeRingGeo.rotateZ(Math.PI * 0.5);
+      const endCapGeo = new THREE.CylinderGeometry(rl.radius * 1.06, rl.radius * 1.06, 0.24, 14);
+      endCapGeo.rotateZ(Math.PI * 0.5);
+
+      const parts = [{ geo: logGeo, colorHex: mainHex, pos: [0, 0, 0] }];
+      for (const sx of [-3.2, -1.6, 0, 1.6, 3.2]) {
+        parts.push({ geo: stripeRingGeo, colorHex: 0xf7f9fc, pos: [sx, 0, 0] });
+      }
+      parts.push({ geo: endCapGeo, colorHex: 0xffd23f, pos: [-rl.halfW, 0, 0] });
+      parts.push({ geo: endCapGeo, colorHex: 0xffd23f, pos: [rl.halfW, 0, 0] });
+
+      const logMesh = bakePartsToSingleMesh(parts, hazardMat, true, true);
+      logGeo.dispose();
+      stripeRingGeo.dispose();
+      endCapGeo.dispose();
+
+      logMesh.position.set(0, rl.yStart + rl.radius, rl.zStart);
+      logMesh.visible = false;
+      hazardGroup.add(logMesh);
+      this.logMeshes.push(logMesh);
+      this._disposableGeos.push(logMesh.geometry);
+    }
+
+    // 5. Glossy Pinball Extra Bumpers (base pads in StaticHazardFrames; bouncy drum baked to 1 mesh)
+    for (let i = 0; i < EXTRA_BUMPERS.length; i += 1) {
+      const eb = EXTRA_BUMPERS[i];
+      const drumHex = i % 2 === 0 ? 0xff5c7a : 0xff8a3d;
+
+      staticFrameParts.push({
+        geo: bumperCylGeo,
+        colorHex: 0x273352,
+        pos: [eb.x, eb.y + 0.05, eb.z],
+        scale: [eb.r * 1.08, 0.10, eb.r * 1.08],
+      });
+
+      const bumperMesh = bakePartsToSingleMesh(
+        [
+          { geo: bumperCylGeo, colorHex: drumHex, pos: [0, eb.height * 0.45 + 0.06, 0], scale: [eb.r * 0.88, eb.height * 0.78, eb.r * 0.88] },
+          { geo: bumperCylGeo, colorHex: 0xf7f9fc, pos: [0, eb.height * 0.50, 0], scale: [eb.r * 1.02, 0.24, eb.r * 1.02] },
+          { geo: bumperCylGeo, colorHex: 0xffd23f, pos: [0, eb.height * 0.86, 0], scale: [eb.r * 0.96, 0.16, eb.r * 0.96] },
+        ],
+        hazardMat,
+        true,
+        true
+      );
+      bumperMesh.position.set(eb.x, eb.y, eb.z);
+      hazardGroup.add(bumperMesh);
+      this.extraBumperMeshes.push(bumperMesh);
+      this._disposableGeos.push(bumperMesh.geometry);
+    }
+
+    // Merge all static hazard frames (tracks, gantries, piston housings, bumper pads) into 1 draw call
+    const framesMesh = bakePartsToSingleMesh(staticFrameParts, hazardMat, true, true);
+    if (framesMesh) {
+      framesMesh.name = 'StaticHazardFrames';
+      framesMesh.matrixAutoUpdate = false;
+      framesMesh.updateMatrix();
+      hazardGroup.add(framesMesh);
+      this._disposableGeos.push(framesMesh.geometry);
+      cameraSolidMeshes.push(framesMesh);
+    }
+
+    unitBoxGeo.dispose();
+    postGeo.dispose();
+    rodGeo.dispose();
+    hubGeo.dispose();
+    bumperCylGeo.dispose();
+
     this.root.add(hazardGroup);
-    this.drawCallsCount += SLIDING_BUMPERS.length * 5 + PENDULUMS.length * 6;
+    this.drawCallsCount +=
+      (framesMesh ? 1 : 0) +
+      this.sliderMeshes.length +
+      this.pendulumArms.length +
+      this.pistonMeshes.length +
+      this.logMeshes.length +
+      this.extraBumperMeshes.length;
+  }
+
+  /**
+   * Indexes solid static course & hazard frame triangles into a fast 2D XZ spatial grid
+   * so camera collision raycasts run in constant time with zero allocations.
+   */
+  buildCameraGridFromMeshes(meshes) {
+    const gMinX = this._camGridMinX;
+    const gMaxX = this._camGridMaxX;
+    const gMinZ = this._camGridMinZ;
+    const gMaxZ = this._camGridMaxZ;
+    const cellSize = this._camCellSize;
+    const dimX = Math.ceil((gMaxX - gMinX) / cellSize);
+    const dimZ = Math.ceil((gMaxZ - gMinZ) / cellSize);
+    this._camGridDimX = dimX;
+    this._camGridDimZ = dimZ;
+    const grid = Array.from({ length: dimX * dimZ }, () => []);
+
+    const vA = new THREE.Vector3();
+    const vB = new THREE.Vector3();
+    const vC = new THREE.Vector3();
+    const e1 = new THREE.Vector3();
+    const e2 = new THREE.Vector3();
+    const nTmp = new THREE.Vector3();
+
+    const ax = [];
+    const ay = [];
+    const az = [];
+    const bx = [];
+    const by = [];
+    const bz = [];
+    const cx = [];
+    const cy = [];
+    const cz = [];
+    const e1x = [];
+    const e1y = [];
+    const e1z = [];
+    const e2x = [];
+    const e2y = [];
+    const e2z = [];
+    const nx = [];
+    const ny = [];
+    const nz = [];
+    const minXs = [];
+    const maxXs = [];
+    const minYs = [];
+    const maxYs = [];
+    const minZs = [];
+    const maxZs = [];
+
+    for (let m = 0; m < meshes.length; m += 1) {
+      const obj = meshes[m];
+      if (!obj || !obj.isMesh || !obj.geometry) continue;
+      obj.updateMatrixWorld(true);
+      const pos = obj.geometry.attributes.position;
+      if (!pos) continue;
+      const idx = obj.geometry.index;
+      const mat = obj.matrixWorld;
+      const triCount = idx ? idx.count / 3 : pos.count / 3;
+
+      for (let i = 0; i < triCount; i += 1) {
+        const i0 = idx ? idx.getX(i * 3) : i * 3;
+        const i1 = idx ? idx.getX(i * 3 + 1) : i * 3 + 1;
+        const i2 = idx ? idx.getX(i * 3 + 2) : i * 3 + 2;
+
+        vA.fromBufferAttribute(pos, i0).applyMatrix4(mat);
+        vB.fromBufferAttribute(pos, i1).applyMatrix4(mat);
+        vC.fromBufferAttribute(pos, i2).applyMatrix4(mat);
+
+        e1.subVectors(vB, vA);
+        e2.subVectors(vC, vA);
+        nTmp.crossVectors(e1, e2);
+        const lenSq = nTmp.lengthSq();
+        if (lenSq < 1e-8) continue;
+        nTmp.divideScalar(Math.sqrt(lenSq));
+
+        const tMinX = Math.min(vA.x, vB.x, vC.x);
+        const tMaxX = Math.max(vA.x, vB.x, vC.x);
+        const tMinY = Math.min(vA.y, vB.y, vC.y);
+        const tMaxY = Math.max(vA.y, vB.y, vC.y);
+        const tMinZ = Math.min(vA.z, vB.z, vC.z);
+        const tMaxZ = Math.max(vA.z, vB.z, vC.z);
+
+        if (tMaxX < gMinX || tMinX > gMaxX || tMaxZ < gMinZ || tMinZ > gMaxZ) continue;
+
+        const ti = ax.length;
+        ax.push(vA.x); ay.push(vA.y); az.push(vA.z);
+        bx.push(vB.x); by.push(vB.y); bz.push(vB.z);
+        cx.push(vC.x); cy.push(vC.y); cz.push(vC.z);
+        e1x.push(e1.x); e1y.push(e1.y); e1z.push(e1.z);
+        e2x.push(e2.x); e2y.push(e2.y); e2z.push(e2.z);
+        nx.push(nTmp.x); ny.push(nTmp.y); nz.push(nTmp.z);
+        minXs.push(tMinX); maxXs.push(tMaxX);
+        minYs.push(tMinY); maxYs.push(tMaxY);
+        minZs.push(tMinZ); maxZs.push(tMaxZ);
+
+        const gx0 = Math.max(0, Math.min(dimX - 1, Math.floor((tMinX - gMinX) / cellSize)));
+        const gx1 = Math.max(0, Math.min(dimX - 1, Math.floor((tMaxX - gMinX) / cellSize)));
+        const gz0 = Math.max(0, Math.min(dimZ - 1, Math.floor((tMinZ - gMinZ) / cellSize)));
+        const gz1 = Math.max(0, Math.min(dimZ - 1, Math.floor((tMaxZ - gMinZ) / cellSize)));
+
+        for (let gz = gz0; gz <= gz1; gz += 1) {
+          const row = gz * dimX;
+          for (let gx = gx0; gx <= gx1; gx += 1) {
+            grid[row + gx].push(ti);
+          }
+        }
+      }
+    }
+
+    this._camGrid = grid;
+    this._camTriCount = ax.length;
+    this._triAx = new Float32Array(ax);
+    this._triAy = new Float32Array(ay);
+    this._triAz = new Float32Array(az);
+    this._triBx = new Float32Array(bx);
+    this._triBy = new Float32Array(by);
+    this._triBz = new Float32Array(bz);
+    this._triCx = new Float32Array(cx);
+    this._triCy = new Float32Array(cy);
+    this._triCz = new Float32Array(cz);
+    this._triE1x = new Float32Array(e1x);
+    this._triE1y = new Float32Array(e1y);
+    this._triE1z = new Float32Array(e1z);
+    this._triE2x = new Float32Array(e2x);
+    this._triE2y = new Float32Array(e2y);
+    this._triE2z = new Float32Array(e2z);
+    this._triNx = new Float32Array(nx);
+    this._triNy = new Float32Array(ny);
+    this._triNz = new Float32Array(nz);
+    this._triMinX = new Float32Array(minXs);
+    this._triMaxX = new Float32Array(maxXs);
+    this._triMinY = new Float32Array(minYs);
+    this._triMaxY = new Float32Array(maxYs);
+    this._triMinZ = new Float32Array(minZs);
+    this._triMaxZ = new Float32Array(maxZs);
+    this._triStamp = new Int32Array(this._camTriCount);
+    this._stampId = 0;
+  }
+
+  _collectCamCandidates(minX, maxX, minZ, maxZ) {
+    this._camCandBuf.length = 0;
+    if (!this._triStamp || this._camTriCount === 0) return this._camCandBuf;
+
+    this._stampId += 1;
+    if (this._stampId >= 0x7fffffff) {
+      this._triStamp.fill(0);
+      this._stampId = 1;
+    }
+    const stamp = this._stampId;
+    const dimX = this._camGridDimX;
+    const dimZ = this._camGridDimZ;
+    const gMinX = this._camGridMinX;
+    const gMinZ = this._camGridMinZ;
+    const cellSz = this._camCellSize;
+
+    const gx0 = Math.max(0, Math.min(dimX - 1, Math.floor((minX - gMinX) / cellSz)));
+    const gx1 = Math.max(0, Math.min(dimX - 1, Math.floor((maxX - gMinX) / cellSz)));
+    const gz0 = Math.max(0, Math.min(dimZ - 1, Math.floor((minZ - gMinZ) / cellSz)));
+    const gz1 = Math.max(0, Math.min(dimZ - 1, Math.floor((maxZ - gMinZ) / cellSz)));
+
+    for (let gz = gz0; gz <= gz1; gz += 1) {
+      const row = gz * dimX;
+      for (let gx = gx0; gx <= gx1; gx += 1) {
+        const cell = this._camGrid[row + gx];
+        for (let i = 0; i < cell.length; i += 1) {
+          const ti = cell[i];
+          if (this._triStamp[ti] === stamp) continue;
+          this._triStamp[ti] = stamp;
+          this._camCandBuf.push(ti);
+        }
+      }
+    }
+    return this._camCandBuf;
+  }
+
+  _closestPointOnTriCoords(px, py, pz, ax, ay, az, bx, by, bz, cx, cy, cz, out) {
+    const abx = bx - ax, aby = by - ay, abz = bz - az;
+    const acx = cx - ax, acy = cy - ay, acz = cz - az;
+    const apx = px - ax, apy = py - ay, apz = pz - az;
+    const d1 = abx * apx + aby * apy + abz * apz;
+    const d2 = acx * apx + acy * apy + acz * apz;
+    if (d1 <= 0 && d2 <= 0) return out.set(ax, ay, az);
+
+    const bpx = px - bx, bpy = py - by, bpz = pz - bz;
+    const d3 = abx * bpx + aby * bpy + abz * bpz;
+    const d4 = acx * bpx + acy * bpy + acz * bpz;
+    if (d3 >= 0 && d4 <= d3) return out.set(bx, by, bz);
+
+    const vc = d1 * d4 - d3 * d2;
+    if (vc <= 0 && d1 >= 0 && d3 <= 0) {
+      const v = d1 / (d1 - d3);
+      return out.set(ax + abx * v, ay + aby * v, az + abz * v);
+    }
+
+    const cpx = px - cx, cpy = py - cy, cpz = pz - cz;
+    const d5 = abx * cpx + aby * cpy + abz * cpz;
+    const d6 = acx * cpx + acy * cpy + acz * cpz;
+    if (d6 >= 0 && d5 <= d6) return out.set(cx, cy, cz);
+
+    const vb = d5 * d2 - d1 * d6;
+    if (vb <= 0 && d2 >= 0 && d6 <= 0) {
+      const w = d2 / (d2 - d6);
+      return out.set(ax + acx * w, ay + acy * w, az + acz * w);
+    }
+
+    const va = d3 * d6 - d5 * d4;
+    if (va <= 0 && d4 - d3 >= 0 && d5 - d6 >= 0) {
+      const w = (d4 - d3) / (d4 - d3 + (d5 - d6));
+      return out.set(bx + (cx - bx) * w, by + (cy - by) * w, bz + (cz - bz) * w);
+    }
+
+    const denom = 1 / (va + vb + vc);
+    const v = vb * denom;
+    const w = vc * denom;
+    return out.set(ax + abx * v + acx * w, ay + aby * v + acy * w, az + abz * v + acz * w);
+  }
+
+  /**
+   * Amanatides & Woo 2D DDA Möller-Trumbore raycast + dynamic slider/piston slab checks.
+   * Writes result into outHit with zero heap allocations when provided.
+   */
+  raycastCamera(origin, dir, maxDist = 20, outHit = null) {
+    const ox = origin.x;
+    const oy = origin.y;
+    const oz = origin.z;
+    const dx = dir.x;
+    const dy = dir.y;
+    const dz = dir.z;
+
+    let bestT = maxDist;
+    let bestTri = -1;
+
+    if (this._triStamp && this._camTriCount > 0) {
+      const gMinX = this._camGridMinX;
+      const gMaxX = this._camGridMaxX;
+      const gMinZ = this._camGridMinZ;
+      const gMaxZ = this._camGridMaxZ;
+      const cellSz = this._camCellSize;
+      const dimX = this._camGridDimX;
+      const dimZ = this._camGridDimZ;
+
+      let tStart = 0.002;
+      let tEnd = maxDist;
+
+      let skipGrid = false;
+      if (Math.abs(dx) < 1e-8) {
+        if (ox < gMinX || ox >= gMaxX) skipGrid = true;
+      } else {
+        const invX = 1.0 / dx;
+        const t0 = (gMinX - ox) * invX;
+        const t1 = (gMaxX - ox) * invX;
+        tStart = Math.max(tStart, Math.min(t0, t1));
+        tEnd = Math.min(tEnd, Math.max(t0, t1));
+      }
+
+      if (Math.abs(dz) < 1e-8) {
+        if (oz < gMinZ || oz >= gMaxZ) skipGrid = true;
+      } else {
+        const invZ = 1.0 / dz;
+        const t0 = (gMinZ - oz) * invZ;
+        const t1 = (gMaxZ - oz) * invZ;
+        tStart = Math.max(tStart, Math.min(t0, t1));
+        tEnd = Math.min(tEnd, Math.max(t0, t1));
+      }
+
+      if (!skipGrid && tStart <= tEnd && tEnd > 0.002) {
+        this._stampId += 1;
+        if (this._stampId >= 0x7fffffff) {
+          this._triStamp.fill(0);
+          this._stampId = 1;
+        }
+        const stamp = this._stampId;
+        const triStamp = this._triStamp;
+
+        const tEnter = tStart + 1e-5;
+        const sx = ox + dx * tEnter;
+        const sz = oz + dz * tEnter;
+
+        let gx = Math.max(0, Math.min(dimX - 1, Math.floor((sx - gMinX) / cellSz)));
+        let gz = Math.max(0, Math.min(dimZ - 1, Math.floor((sz - gMinZ) / cellSz)));
+
+        const stepX = dx > 1e-8 ? 1 : dx < -1e-8 ? -1 : 0;
+        const stepZ = dz > 1e-8 ? 1 : dz < -1e-8 ? -1 : 0;
+
+        let tMaxX = Infinity;
+        let tDeltaX = Infinity;
+        if (stepX !== 0) {
+          const nextX = gMinX + (gx + (stepX > 0 ? 1 : 0)) * cellSz;
+          tMaxX = (nextX - ox) / dx;
+          tDeltaX = cellSz / Math.abs(dx);
+        }
+
+        let tMaxZ = Infinity;
+        let tDeltaZ = Infinity;
+        if (stepZ !== 0) {
+          const nextZ = gMinZ + (gz + (stepZ > 0 ? 1 : 0)) * cellSz;
+          tMaxZ = (nextZ - oz) / dz;
+          tDeltaZ = cellSz / Math.abs(dz);
+        }
+
+        const triAx = this._triAx;
+        const triAy = this._triAy;
+        const triAz = this._triAz;
+        const triE1x = this._triE1x;
+        const triE1y = this._triE1y;
+        const triE1z = this._triE1z;
+        const triE2x = this._triE2x;
+        const triE2y = this._triE2y;
+        const triE2z = this._triE2z;
+        const triMinY = this._triMinY;
+        const triMaxY = this._triMaxY;
+
+        let iter = 0;
+        const maxIters = dimX + dimZ + 8;
+        let cellT0 = tStart;
+
+        while (gx >= 0 && gx < dimX && gz >= 0 && gz < dimZ && iter < maxIters) {
+          iter += 1;
+          const tNext = tMaxX < tMaxZ ? tMaxX : tMaxZ;
+          const cellT1 = Math.min(tEnd, tNext);
+          const ya = oy + dy * cellT0;
+          const yb = oy + dy * cellT1;
+          const segMinY = (ya < yb ? ya : yb) - 0.15;
+          const segMaxY = (ya > yb ? ya : yb) + 0.15;
+
+          const cell = this._camGrid[gz * dimX + gx];
+          for (let i = 0; i < cell.length; i += 1) {
+            const ti = cell[i];
+            if (triStamp[ti] === stamp) continue;
+            triStamp[ti] = stamp;
+
+            if (triMaxY[ti] < segMinY || triMinY[ti] > segMaxY) continue;
+
+            const e1x = triE1x[ti], e1y = triE1y[ti], e1z = triE1z[ti];
+            const e2x = triE2x[ti], e2y = triE2y[ti], e2z = triE2z[ti];
+
+            const hx = dy * e2z - dz * e2y;
+            const hy = dz * e2x - dx * e2z;
+            const hz = dx * e2y - dy * e2x;
+
+            const a = e1x * hx + e1y * hy + e1z * hz;
+            if (a > -1e-6 && a < 1e-6) continue;
+
+            const f = 1.0 / a;
+            const s0 = ox - triAx[ti];
+            const s1 = oy - triAy[ti];
+            const s2 = oz - triAz[ti];
+            const u = f * (s0 * hx + s1 * hy + s2 * hz);
+            if (u < 0 || u > 1) continue;
+
+            const qx = s1 * e1z - s2 * e1y;
+            const qy = s2 * e1x - s0 * e1z;
+            const qz = s0 * e1y - s1 * e1x;
+            const v = f * (dx * qx + dy * qy + dz * qz);
+            if (v < 0 || u + v > 1) continue;
+
+            const t = f * (e2x * qx + e2y * qy + e2z * qz);
+            if (t > 0.002 && t < bestT) {
+              bestT = t;
+              bestTri = ti;
+            }
+          }
+
+          if (tNext >= tEnd || (bestTri !== -1 && bestT <= tNext)) {
+            break;
+          }
+
+          cellT0 = tNext;
+          if (tMaxX <= tMaxZ) {
+            gx += stepX;
+            tMaxX += tDeltaX;
+          } else {
+            gz += stepZ;
+            tMaxZ += tDeltaZ;
+          }
+        }
+      }
+    }
+
+    // Also test active moving sliders & pistons as axis-aligned slabs so camera never clips inside pushers
+    let hitDynNx = 0;
+    let hitDynNy = 0;
+    let hitDynNz = 0;
+    let hitDyn = false;
+
+    const testDynamicBox = (bx0, bx1, by0, by1, bz0, bz1) => {
+      let tmin = 0.002;
+      let tmax = bestT;
+      let nX = 0, nY = 0, nZ = 0;
+
+      if (Math.abs(dx) < 1e-8) {
+        if (ox < bx0 || ox > bx1) return;
+      } else {
+        const inv = 1 / dx;
+        let t1 = (bx0 - ox) * inv;
+        let t2 = (bx1 - ox) * inv;
+        let sgn = -1;
+        if (t1 > t2) { const tmp = t1; t1 = t2; t2 = tmp; sgn = 1; }
+        if (t1 > tmin) { tmin = t1; nX = sgn; nY = 0; nZ = 0; }
+        if (t2 < tmax) tmax = t2;
+        if (tmin > tmax) return;
+      }
+
+      if (Math.abs(dy) < 1e-8) {
+        if (oy < by0 || oy > by1) return;
+      } else {
+        const inv = 1 / dy;
+        let t1 = (by0 - oy) * inv;
+        let t2 = (by1 - oy) * inv;
+        let sgn = -1;
+        if (t1 > t2) { const tmp = t1; t1 = t2; t2 = tmp; sgn = 1; }
+        if (t1 > tmin) { tmin = t1; nX = 0; nY = sgn; nZ = 0; }
+        if (t2 < tmax) tmax = t2;
+        if (tmin > tmax) return;
+      }
+
+      if (Math.abs(dz) < 1e-8) {
+        if (oz < bz0 || oz > bz1) return;
+      } else {
+        const inv = 1 / dz;
+        let t1 = (bz0 - oz) * inv;
+        let t2 = (bz1 - oz) * inv;
+        let sgn = -1;
+        if (t1 > t2) { const tmp = t1; t1 = t2; t2 = tmp; sgn = 1; }
+        if (t1 > tmin) { tmin = t1; nX = 0; nY = 0; nZ = sgn; }
+        if (t2 < tmax) tmax = t2;
+        if (tmin > tmax) return;
+      }
+
+      if (tmin > 0.002 && tmin < bestT) {
+        bestT = tmin;
+        hitDyn = true;
+        hitDynNx = nX;
+        hitDynNy = nY;
+        hitDynNz = nZ;
+      }
+    };
+
+    for (let i = 0; i < this.liveSliders.length; i += 1) {
+      const sl = this.liveSliders[i];
+      testDynamicBox(sl.x - sl.halfW, sl.x + sl.halfW, sl.y, sl.y + sl.height, sl.z - sl.halfD, sl.z + sl.halfD);
+    }
+    for (let i = 0; i < this.livePistons.length; i += 1) {
+      const wp = this.livePistons[i];
+      testDynamicBox(wp.x - wp.halfW, wp.x + wp.halfW, wp.yBase, wp.yBase + wp.height, wp.z - wp.halfD, wp.z + wp.halfD);
+    }
+
+    if (bestTri === -1 && !hitDyn) return null;
+
+    let nx = hitDyn ? hitDynNx : this._triNx[bestTri];
+    let ny = hitDyn ? hitDynNy : this._triNy[bestTri];
+    let nz = hitDyn ? hitDynNz : this._triNz[bestTri];
+    if (nx * dx + ny * dy + nz * dz > 0) {
+      nx = -nx;
+      ny = -ny;
+      nz = -nz;
+    }
+
+    if (outHit) {
+      outHit.distance = bestT;
+      outHit.point.set(ox + dx * bestT, oy + dy * bestT, oz + dz * bestT);
+      outHit.normal.set(nx, ny, nz);
+      return outHit;
+    }
+
+    return {
+      distance: bestT,
+      point: new THREE.Vector3(ox + dx * bestT, oy + dy * bestT, oz + dz * bestT),
+      normal: new THREE.Vector3(nx, ny, nz),
+    };
+  }
+
+  /**
+   * Resolves 3P camera boom clearance via Arena's anti-thin-wall 9-ray frustum bundle
+   * plus inward-only sphere clearance verification (zero allocations).
+   */
+  resolveCameraPosition(pivot, backDir, camRight, camUp, desiredDist, halfW = 0.20, halfH = 0.15, outResult = null) {
+    const out = outResult || this._camDistRes;
+    const probeDist = desiredDist + 0.28;
+    const hit = this._camHit;
+    const orig = this._camOrigin;
+    const offDir = this._camOffDir;
+
+    let hardDist = desiredDist;
+    let smoothDist = desiredDist;
+    const diagLen = Math.hypot(halfW, halfH);
+
+    for (let i = 0; i < 9; i += 1) {
+      let ox = 0;
+      let oy = 0;
+      let offLen = 0;
+      if (i === 1) { ox = halfW; offLen = halfW; }
+      else if (i === 2) { ox = -halfW; offLen = halfW; }
+      else if (i === 3) { oy = halfH; offLen = halfH; }
+      else if (i === 4) { oy = -halfH; offLen = halfH; }
+      else if (i === 5) { ox = halfW; oy = halfH; offLen = diagLen; }
+      else if (i === 6) { ox = -halfW; oy = halfH; offLen = diagLen; }
+      else if (i === 7) { ox = halfW; oy = -halfH; offLen = diagLen; }
+      else if (i === 8) { ox = -halfW; oy = -halfH; offLen = diagLen; }
+
+      orig.copy(pivot);
+      if (i !== 0 && offLen > 1e-5) {
+        offDir.set(0, 0, 0).addScaledVector(camRight, ox).addScaledVector(camUp, oy).multiplyScalar(1 / offLen);
+        const latHit = this.raycastCamera(pivot, offDir, offLen + 0.06, hit);
+        const safeLen = latHit ? Math.max(0, latHit.distance - 0.06) : offLen;
+        orig.addScaledVector(offDir, safeLen);
+      }
+
+      const maxRayDist = i === 0 ? probeDist : Math.min(probeDist, Math.max(hardDist + 0.22, smoothDist + 0.26));
+      const res = this.raycastCamera(orig, backDir, maxRayDist, hit);
+      if (res) {
+        const hardPad = i === 0 ? 0.22 : 0.18;
+        const hSafe = Math.max(0.18, res.distance - hardPad);
+        const sSafe = Math.max(0.20, res.distance - 0.26);
+        if (hSafe < hardDist) hardDist = hSafe;
+        if (sSafe < smoothDist) smoothDist = sSafe;
+      }
+    }
+
+    // Inward-only sphere clearance check at candidate boom end to block corner/underside pokes
+    if (this._triAx && this._camTriCount > 0) {
+      const testPos = this._camTestPos;
+      const closest = this._closest;
+      const sphereR = 0.18;
+      const rSq = sphereR * sphereR;
+      const triAx = this._triAx, triAy = this._triAy, triAz = this._triAz;
+      const triBx = this._triBx, triBy = this._triBy, triBz = this._triBz;
+      const triCx = this._triCx, triCy = this._triCy, triCz = this._triCz;
+      const triMinX = this._triMinX, triMaxX = this._triMaxX;
+      const triMinY = this._triMinY, triMaxY = this._triMaxY;
+      const triMinZ = this._triMinZ, triMaxZ = this._triMaxZ;
+
+      for (let pass = 0; pass < 2; pass += 1) {
+        testPos.copy(pivot).addScaledVector(backDir, hardDist);
+        const candidates = this._collectCamCandidates(
+          testPos.x - sphereR,
+          testPos.x + sphereR,
+          testPos.z - sphereR,
+          testPos.z + sphereR
+        );
+        let minDistSq = rSq;
+        for (let ci = 0; ci < candidates.length; ci += 1) {
+          const ti = candidates[ci];
+          if (triMaxX[ti] + sphereR < testPos.x || triMinX[ti] - sphereR > testPos.x) continue;
+          if (triMaxZ[ti] + sphereR < testPos.z || triMinZ[ti] - sphereR > testPos.z) continue;
+          if (triMaxY[ti] + sphereR < testPos.y || triMinY[ti] - sphereR > testPos.y) continue;
+          this._closestPointOnTriCoords(
+            testPos.x, testPos.y, testPos.z,
+            triAx[ti], triAy[ti], triAz[ti],
+            triBx[ti], triBy[ti], triBz[ti],
+            triCx[ti], triCy[ti], triCz[ti],
+            closest
+          );
+          const dx = testPos.x - closest.x;
+          const dy = testPos.y - closest.y;
+          const dz = testPos.z - closest.z;
+          const d2 = dx * dx + dy * dy + dz * dz;
+          if (d2 < minDistSq) minDistSq = d2;
+        }
+        if (minDistSq >= rSq - 1e-6) break;
+        const pen = sphereR - Math.sqrt(minDistSq) + 0.02;
+        const nextDist = Math.max(0.18, hardDist - pen);
+        if (nextDist >= hardDist - 1e-4) break;
+        hardDist = nextDist;
+        if (hardDist < smoothDist) smoothDist = hardDist;
+      }
+    }
+
+    out.hardDist = hardDist;
+    out.smoothDist = smoothDist;
+    return out;
+  }
+
+  triggerBumperPop(bumperId) {
+    const eb = this.liveExtraBumpers[bumperId];
+    if (eb) eb.popTimer = 0.28;
+  }
+
+  /**
+   * Pure deterministic hazard math update called before physics substeps (zero Three.js work).
+   */
+  syncHazardsForTime(raceTime) {
+    // 1. Rotating Sweepers
+    for (let i = 0; i < this.liveSweepers.length; i += 1) {
+      const sw = this.liveSweepers[i];
+      const surge = sw.surgeAmp;
+      const sf = sw.surgeFreq;
+      sw.angle = sw.dir * (sw.baseSpeed * raceTime + (surge / sf) * (1 - Math.cos(sf * raceTime)));
+      sw.omega = sw.dir * (sw.baseSpeed + surge * Math.sin(sf * raceTime));
+    }
+
+    // 2. Sliding Candy Bumpers
+    for (let i = 0; i < this.liveSliders.length; i += 1) {
+      const sl = this.liveSliders[i];
+      const theta = raceTime * sl.freq + sl.phase;
+      sl.x = sl.xCenter + Math.sin(theta) * sl.xAmp;
+      sl.vx = Math.cos(theta) * sl.xAmp * sl.freq;
+    }
+
+    // 3. Overhead Swinging Pendulums
+    for (let i = 0; i < this.livePendulums.length; i += 1) {
+      const p = this.livePendulums[i];
+      const w = p.freq;
+      const theta = Math.sin(raceTime * w + p.phase) * p.maxAngle;
+      const dTheta = Math.cos(raceTime * w + p.phase) * p.maxAngle * w;
+      p.angle = theta;
+      p.bobX = p.px + Math.sin(theta) * p.length;
+      p.bobY = p.py - Math.cos(theta) * p.length;
+      p.bobZ = p.pz;
+      p.bobVx = Math.cos(theta) * p.length * dTheta;
+      p.bobVy = Math.sin(theta) * p.length * dTheta;
+    }
+
+    // 4. Spring-Loaded Wall Pushers (asymmetric fast-punch / smooth-retract curve)
+    for (let i = 0; i < this.livePistons.length; i += 1) {
+      const wp = this.livePistons[i];
+      const rate = wp.freq / (Math.PI * 2);
+      let u = (raceTime * rate + wp.phase / (Math.PI * 2)) % 1;
+      if (u < 0) u += 1;
+
+      let ext = 0;
+      let dExtDt = 0;
+      if (u >= 0.42 && u < 0.56) {
+        const s = (u - 0.42) / 0.14;
+        ext = 1 - (1 - s) * (1 - s);
+        dExtDt = ((2 * (1 - s)) / 0.14) * rate;
+      } else if (u >= 0.56 && u < 0.68) {
+        ext = 1.0;
+        dExtDt = 0;
+      } else if (u >= 0.68) {
+        const s = (u - 0.68) / 0.32;
+        ext = 0.5 * (1 + Math.cos(Math.PI * s));
+        dExtDt = -0.5 * Math.PI * Math.sin(Math.PI * s) * (rate / 0.32);
+      }
+      wp.ext = ext;
+      wp.x = wp.wallX - wp.side * (0.25 + ext * wp.stroke);
+      wp.vx = -wp.side * dExtDt * wp.stroke;
+    }
+
+    // 5. Rolling Candy Logs on Victory Ramp
+    for (let i = 0; i < this.liveLogs.length; i += 1) {
+      const rl = this.liveLogs[i];
+      const cycleDist = 3.8;
+      const cycleRate = rl.speed / cycleDist;
+      const activeRatio = 0.76;
+      let u = (raceTime * cycleRate + rl.phase) % 1;
+      if (u < 0) u += 1;
+
+      if (raceTime > 0.1 && u < activeRatio) {
+        const s = u / activeRatio;
+        rl.active = true;
+        rl.z = rl.zStart + (rl.zEnd - rl.zStart) * s;
+        rl.y = rl.yStart + (rl.yEnd - rl.yStart) * s + rl.radius;
+        rl.vz = ((rl.zEnd - rl.zStart) / activeRatio) * cycleRate;
+        rl.rollAngle = (rl.z - rl.zStart) / rl.radius;
+        rl.scale = s < 0.08 ? s / 0.08 : s > 0.90 ? (1 - s) / 0.10 : 1.0;
+      } else {
+        rl.active = false;
+        rl.z = rl.zStart;
+        rl.y = rl.yStart + rl.radius;
+        rl.vz = 0;
+        rl.scale = 0;
+      }
+    }
   }
 
   markCheckpointActivated(cpIdx) {
@@ -719,6 +1689,10 @@ export class ObstacleWorld {
   }
 
   _updateStartLights(countdownRemaining) {
+    const stage = countdownRemaining > 2.0 ? 0 : countdownRemaining > 0.25 ? 1 : 2;
+    if (stage === this._lastLightStage) return;
+    this._lastLightStage = stage;
+
     const setLight = (mat, lit, hex) => {
       if (!mat) return;
       if (lit) {
@@ -736,11 +1710,11 @@ export class ObstacleWorld {
       }
     };
 
-    if (countdownRemaining > 2.0) {
+    if (stage === 0) {
       setLight(this.startLights.red, true, 0xff3b4e);
       setLight(this.startLights.yellow, false, 0xffd43b);
       setLight(this.startLights.green, false, 0x2ee880);
-    } else if (countdownRemaining > 0.25) {
+    } else if (stage === 1) {
       setLight(this.startLights.red, true, 0xff3b4e);
       setLight(this.startLights.yellow, true, 0xffd43b);
       setLight(this.startLights.green, false, 0x2ee880);
@@ -752,62 +1726,70 @@ export class ObstacleWorld {
   }
 
   update(raceTime, dt, focusPos, cameraPos, phase, countdownRemaining = 0, gateOpenProgress = 1) {
+    this.syncHazardsForTime(raceTime);
+
     // 1. Start Lights & Gate Bar
     this._updateStartLights(phase === 'countdown' ? countdownRemaining : 0);
     if (this.gateBar) {
-      // Smoothly raise the striped starting barrier up between the Start Arch pillars at GO
       const g = Math.max(0, Math.min(1, gateOpenProgress));
       const ease = g * g * (3 - 2 * g);
       this.gateBar.position.y = this.gateRestPos.y + ease * 3.15;
       this.gateBar.rotation.x = -ease * 0.22;
     }
 
-    // 2. Rotating Sweepers (phase-locked + surging angular speed)
+    // 2. Apply Sweepers visuals
     for (let i = 0; i < this.liveSweepers.length; i += 1) {
-      const sw = this.liveSweepers[i];
-      const surge = sw.surgeAmp;
-      const sf = sw.surgeFreq;
-      // Integral of (baseSpeed + surge * sin(sf * t)) from 0..raceTime
-      sw.angle = sw.dir * (sw.baseSpeed * raceTime + (surge / sf) * (1 - Math.cos(sf * raceTime)));
-      sw.omega = sw.dir * (sw.baseSpeed + surge * Math.sin(sf * raceTime));
       const mesh = this.sweeperMeshes[i];
-      if (mesh) {
-        mesh.rotation.y = sw.angle;
-      }
+      if (mesh) mesh.rotation.y = this.liveSweepers[i].angle;
     }
 
-    // 3. Sliding Candy Bumpers (phase-locked to raceTime)
+    // 3. Apply Sliding Candy Bumpers visuals
     for (let i = 0; i < this.liveSliders.length; i += 1) {
-      const sl = this.liveSliders[i];
-      const theta = raceTime * sl.freq + sl.phase;
-      sl.x = sl.xCenter + Math.sin(theta) * sl.xAmp;
-      sl.vx = Math.cos(theta) * sl.xAmp * sl.freq;
       const mesh = this.sliderMeshes[i];
-      if (mesh) {
-        mesh.position.x = sl.x;
-      }
+      if (mesh) mesh.position.x = this.liveSliders[i].x;
     }
 
-    // 4. Overhead Swinging Pendulums (phase-locked to raceTime)
+    // 4. Apply Pendulums visuals
     for (let i = 0; i < this.livePendulums.length; i += 1) {
-      const p = this.livePendulums[i];
-      const w = p.freq;
-      const theta = Math.sin(raceTime * w + p.phase) * p.maxAngle;
-      const dTheta = Math.cos(raceTime * w + p.phase) * p.maxAngle * w;
-      p.angle = theta;
-      // Arm rotates around Z axis: local (0, -L, 0) -> (L*sin(theta), -L*cos(theta), 0)
-      p.bobX = p.px + Math.sin(theta) * p.length;
-      p.bobY = p.py - Math.cos(theta) * p.length;
-      p.bobZ = p.pz;
-      p.bobVx = Math.cos(theta) * p.length * dTheta;
-      p.bobVy = Math.sin(theta) * p.length * dTheta;
       const arm = this.pendulumArms[i];
-      if (arm) {
-        arm.rotation.z = theta;
+      if (arm) arm.rotation.z = this.livePendulums[i].angle;
+    }
+
+    // 5. Apply Wall Pushers visuals
+    for (let i = 0; i < this.livePistons.length; i += 1) {
+      const mesh = this.pistonMeshes[i];
+      if (mesh) mesh.position.x = this.livePistons[i].x;
+    }
+
+    // 6. Apply Rolling Candy Logs visuals
+    for (let i = 0; i < this.liveLogs.length; i += 1) {
+      const rl = this.liveLogs[i];
+      const mesh = this.logMeshes[i];
+      if (!mesh) continue;
+      mesh.visible = rl.active && rl.scale > 0.02;
+      if (mesh.visible) {
+        mesh.position.set(0, rl.y, rl.z);
+        mesh.rotation.x = rl.rollAngle;
+        mesh.scale.set(1, rl.scale, rl.scale);
       }
     }
 
-    // 5. Stepping Stones (bob + crumble state visuals)
+    // 7. Extra Bumpers squash-pop feedback
+    for (let i = 0; i < this.liveExtraBumpers.length; i += 1) {
+      const eb = this.liveExtraBumpers[i];
+      const mesh = this.extraBumperMeshes[i];
+      if (!mesh) continue;
+      if (eb.popTimer > 0) {
+        eb.popTimer = Math.max(0, eb.popTimer - dt);
+        const s = eb.popTimer / 0.28;
+        const pulse = 1 + Math.sin(s * Math.PI) * 0.22;
+        mesh.scale.set(pulse, 1 - (pulse - 1) * 0.45, pulse);
+      } else if (mesh.scale.x !== 1) {
+        mesh.scale.set(1, 1, 1);
+      }
+    }
+
+    // 8. Stepping Stones (bob + crumble state visuals; skip redundant intact mat writes)
     for (let i = 0; i < this.liveStones.length; i += 1) {
       const st = this.liveStones[i];
       st.prevY = st.y;
@@ -818,7 +1800,7 @@ export class ObstacleWorld {
       let scale = 1.0;
 
       if (st.state === 'shaking') {
-        const p = Math.min(1, st.stateTime / STONE_SHAKE_SEC);
+        const p = Math.min(1, st.stateTime / this.stoneShakeSec);
         const amp = 0.055 + p * 0.045;
         shakeX = Math.sin(raceTime * 48 + i) * amp;
         shakeZ = Math.cos(raceTime * 53 + i) * amp;
@@ -827,19 +1809,20 @@ export class ObstacleWorld {
         const baseCol = this.stoneBaseColors[i];
         if (mat && baseCol) {
           const pulse = 0.5 + 0.5 * Math.sin(raceTime * 24);
-          mat.color.copy(baseCol).lerp( _WARN_COLOR, 0.35 + 0.45 * pulse );
+          mat.color.copy(baseCol).lerp(_WARN_COLOR, 0.35 + 0.45 * pulse);
           mat.emissive.setHex(0xff3b4e);
           mat.emissiveIntensity = 0.3 + 0.45 * pulse;
+          this.stoneMatDirty[i] = true;
         }
       } else if (st.state === 'dropped') {
         const dp = Math.min(1, st.stateTime / 0.28);
         offsetY = -dp * 4.5;
         scale = Math.max(0.01, 1 - dp);
         const mat = this.stoneTopMats[i];
-        if (mat) {
+        if (mat && this.stoneMatDirty[i]) {
           mat.emissiveIntensity = 0;
         }
-      } else {
+      } else if (this.stoneMatDirty[i]) {
         const mat = this.stoneTopMats[i];
         const baseCol = this.stoneBaseColors[i];
         if (mat && baseCol) {
@@ -847,6 +1830,7 @@ export class ObstacleWorld {
           mat.emissive.setHex(0x000000);
           mat.emissiveIntensity = 0;
         }
+        this.stoneMatDirty[i] = false;
       }
 
       st.y = st.baseY + offsetY;
@@ -860,12 +1844,12 @@ export class ObstacleWorld {
       }
     }
 
-    // 6. Crown spin
+    // 9. Crown spin
     if (this.crownGroup) {
       this.crownGroup.rotation.y += dt * 0.85;
     }
 
-    // 7. Keep sky dome & texel-snapped sun shadow frustum centered near active focus
+    // 10. Keep sky dome & texel-snapped sun shadow frustum centered near active focus
     if (this.skyDome && cameraPos) {
       this.skyDome.position.copy(cameraPos);
     }
@@ -876,9 +1860,14 @@ export class ObstacleWorld {
       const step = this._shadowSnapStep;
       const sx = step > 0 ? Math.round(fx / step) * step : fx;
       const sz = step > 0 ? Math.round(fz / step) * step : fz;
-      this.sunLight.target.position.set(sx, fy, sz);
-      this.sunLight.position.set(sx - 18.0, fy + 28.0, sz + 18.0);
-      this.sunLight.target.updateMatrixWorld();
+      if (sx !== this._lastSunSnapX || fy !== this._lastSunSnapY || sz !== this._lastSunSnapZ) {
+        this._lastSunSnapX = sx;
+        this._lastSunSnapY = fy;
+        this._lastSunSnapZ = sz;
+        this.sunLight.target.position.set(sx, fy, sz);
+        this.sunLight.position.set(sx - 18.0, fy + 28.0, sz + 18.0);
+        this.sunLight.target.updateMatrixWorld();
+      }
     }
   }
 
@@ -888,7 +1877,7 @@ export class ObstacleWorld {
       const st = this.liveStones[i];
       if (!st.crumbleCapable || st.state === 'intact') continue;
       st.stateTime += dt;
-      if (st.state === 'shaking' && st.stateTime >= STONE_SHAKE_SEC) {
+      if (st.state === 'shaking' && st.stateTime >= this.stoneShakeSec) {
         st.state = 'dropped';
         st.stateTime = 0;
         st.dropped = true;
@@ -957,6 +1946,35 @@ export class ObstacleWorld {
     if (this.hemiLight) this.scene.remove(this.hemiLight);
     if (this.sunLight) this.scene.remove(this.sunLight, this.sunLight.target);
     if (this.bounceLight) this.scene.remove(this.bounceLight);
+
+    this._camTriCount = 0;
+    this._camGrid = [];
+    this._camCandBuf = [];
+    this._triAx = null;
+    this._triAy = null;
+    this._triAz = null;
+    this._triBx = null;
+    this._triBy = null;
+    this._triBz = null;
+    this._triCx = null;
+    this._triCy = null;
+    this._triCz = null;
+    this._triE1x = null;
+    this._triE1y = null;
+    this._triE1z = null;
+    this._triE2x = null;
+    this._triE2y = null;
+    this._triE2z = null;
+    this._triNx = null;
+    this._triNy = null;
+    this._triNz = null;
+    this._triMinX = null;
+    this._triMaxX = null;
+    this._triMinY = null;
+    this._triMaxY = null;
+    this._triMinZ = null;
+    this._triMaxZ = null;
+    this._triStamp = null;
   }
 }
 

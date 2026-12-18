@@ -158,7 +158,7 @@ export class ObstacleAvatarAnimator {
     return TMP_VEC.y;
   }
 
-  update(dt, motion = {}) {
+  update(dt, motion = {}, skipFootIK = false) {
     if (!this.avatar) return;
     const clampedDt = Math.min(0.05, Math.max(0.001, dt));
     this.idleTime += clampedDt;
@@ -551,6 +551,7 @@ export class ObstacleAvatarAnimator {
     if (hips && hipsRestPos) {
       const locoWeight = clamp01(1 - Math.max(this.tumbleBlend, this.getupBlend));
       const needsFootIK =
+        !skipFootIK &&
         locoWeight > 0.05 &&
         (this.moveBlend >= 0.005 ||
           this.airBlend >= 0.005 ||
