@@ -3302,10 +3302,7 @@ export class ArenaEngine {
     if (this._contextLost) return;
 
     if (this.renderer.shadowMap.enabled && !this.renderer.shadowMap.autoUpdate) {
-      const throttleShadows = this.isTouchMode || this.quality === 'low';
-      if (!throttleShadows || (this._frameId & 1) === 0) {
-        this.renderer.shadowMap.needsUpdate = true;
-      }
+      this.renderer.shadowMap.needsUpdate = true;
     }
 
     this.renderer.render(this.scene, this.camera);

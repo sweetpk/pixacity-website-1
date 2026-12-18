@@ -1715,8 +1715,7 @@ export class ObstacleEngine {
     if (this.renderer.shadowMap.enabled) {
       const hidden = typeof document !== 'undefined' && document.hidden;
       const pauseFrozen = this.paused && !this.isMultiplayer;
-      const shadowFrameDue = !this.isMobilePerf || (this._frameId & 1) === 0;
-      if (!hidden && !pauseFrozen && shadowFrameDue) {
+      if (!hidden && !pauseFrozen) {
         this.renderer.shadowMap.needsUpdate = true;
       }
     }

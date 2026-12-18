@@ -1175,12 +1175,11 @@ export class HangoutEngine {
         );
       }
 
-      // Smart shadow caching: re-render shadow map when active, throttled to 30Hz on mobile
+      // Smart shadow caching: re-render shadow map 1:1 on every active moving frame,
+      // and skip shadow passes completely once avatars come to rest.
       if (this._shadowDirtyFrames > 0) {
-        if (!this.isMobilePerf || (this._frameId & 1) === 0) {
-          this.renderer.shadowMap.needsUpdate = true;
-          this._shadowDirtyFrames -= 1;
-        }
+        this.renderer.shadowMap.needsUpdate = true;
+        this._shadowDirtyFrames -= 1;
       }
 
       this.renderer.render(this.scene, this.camera);
