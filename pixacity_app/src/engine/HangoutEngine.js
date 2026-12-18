@@ -14,6 +14,7 @@ import { PlayerController } from './physics/PlayerController.js';
 import { SeatingManager } from './seating/SeatingManager.js';
 import { ScreenDisplayManager } from './screen/ScreenDisplayManager.js';
 import { GameStationManager } from './games/GameStationManager.js';
+import { appSound } from '../media/AppSoundEngine.js';
 
 export class HangoutEngine {
   constructor(container, options = {}) {
@@ -106,6 +107,18 @@ export class HangoutEngine {
     this._smoothedDt = 1 / 60;
     this._shadowDirtyFrames = 3;
     this._lastSpatialUpdateMs = 0;
+    this._footstepTimer = 0.08;
+    this._wasGrounded = true;
+    this._frameId = 0;
+    this._cullSphere = new THREE.Sphere(new THREE.Vector3(), 1.25);
+    this._drsFrames = 0;
+    this._drsTime = 0;
+    this._drsHighStreak = 0;
+    this._localTransformScratch = {
+      position: { x: 0, y: 0, z: 0 },
+      yaw: 0,
+      animState: 'idle',
+    };
 
     if (typeof window !== 'undefined') {
       window.__PIXACITY_PERF__ = () => ({
@@ -165,7 +178,10 @@ export class HangoutEngine {
         : quality === 'medium'
           ? 1.5
           : 2.0;
-    this.renderer.setPixelRatio(Math.min(dpr, cap));
+    this._capDpr = Math.min(dpr, cap);
+    this._minDpr = isMobile ? 0.72 : 0.85;
+    this._currentDpr = this._capDpr;
+    this.renderer.setPixelRatio(this._currentDpr);
   }
 
   setQuality(quality) {
@@ -884,15 +900,13 @@ export class HangoutEngine {
   }
 
   getLocalTransform() {
-    return {
-      position: {
-        x: Math.round(this.playerController.position.x * 1000) * 0.001,
-        y: Math.round(this.playerController.position.y * 1000) * 0.001,
-        z: Math.round(this.playerController.position.z * 1000) * 0.001,
-      },
-      yaw: Math.round(this.playerController.yaw * 1000) * 0.001,
-      animState: this.playerController.animState,
-    };
+    const t = this._localTransformScratch;
+    t.position.x = Math.round(this.playerController.position.x * 1000) * 0.001;
+    t.position.y = Math.round(this.playerController.position.y * 1000) * 0.001;
+    t.position.z = Math.round(this.playerController.position.z * 1000) * 0.001;
+    t.yaw = Math.round(this.playerController.yaw * 1000) * 0.001;
+    t.animState = this.playerController.animState;
+    return t;
   }
 
   getLocalSpatialPose() {
@@ -923,6 +937,7 @@ export class HangoutEngine {
     const tick = (now) => {
       if (this.disposed) return;
       this.rafId = requestAnimationFrame(tick);
+      this._frameId = (this._frameId + 1) | 0;
 
       const rawDt = Math.min(0.05, Math.max(0.001, (now - this.lastTime) * 0.001));
       this.lastTime = now;
@@ -947,14 +962,59 @@ export class HangoutEngine {
       const dt = this._smoothedDt;
       this.elapsed += dt;
 
+      // Adaptive Dynamic Resolution Scaling (DRS) for low-mid end devices
+      this._drsFrames += 1;
+      this._drsTime += rawDt;
+      if (this._drsTime >= 1.2) {
+        const avgFps = this._drsFrames / this._drsTime;
+        this._drsFrames = 0;
+        this._drsTime = 0;
+        if (avgFps < 45 && this._currentDpr > this._minDpr) {
+          this._currentDpr = Math.max(this._minDpr, this._currentDpr - 0.1);
+          this._drsHighStreak = 0;
+          this.renderer.setPixelRatio(this._currentDpr);
+        } else if (avgFps > 56 && this._currentDpr < this._capDpr) {
+          this._drsHighStreak += 1;
+          if (this._drsHighStreak >= 2) {
+            this._currentDpr = Math.min(this._capDpr, this._currentDpr + 0.08);
+            this._drsHighStreak = 0;
+            this.renderer.setPixelRatio(this._currentDpr);
+          }
+        } else {
+          this._drsHighStreak = 0;
+        }
+      }
+
       this.lighting.update(this.elapsed);
       this.playerController.update(dt, this.camera);
+      this.camera.updateMatrixWorld();
+      this._projScreenMatrix.multiplyMatrices(
+        this.camera.projectionMatrix,
+        this.camera.matrixWorldInverse
+      );
+      this._frustum.setFromProjectionMatrix(this._projScreenMatrix);
 
       if (this.localAvatar && this.localAnimator) {
         this.localAvatar.root.position.copy(this.playerController.position);
         this.localAvatar.root.rotation.y = this.playerController.yaw;
         const motion = this.playerController.getMotionSnapshot();
         this.localAnimator.update(dt, motion);
+        const groundedNow = this.playerController.grounded && !this.playerController.seatedSeat;
+        if (!this._wasGrounded && groundedNow && motion.velocityY < -1.8) {
+          appSound.playLand();
+        } else if (this._wasGrounded && !this.playerController.grounded && motion.velocityY > 2.2) {
+          appSound.playJump();
+        }
+        this._wasGrounded = groundedNow;
+        if (groundedNow && motion.isMoving && this.playerController.seatGlideTimer <= 0) {
+          this._footstepTimer -= dt;
+          if (this._footstepTimer <= 0) {
+            this._footstepTimer = motion.isRunning ? 0.30 : 0.44;
+            appSound.playFootstep(motion.isRunning);
+          }
+        } else {
+          this._footstepTimer = 0.08;
+        }
         if (
           motion.isMoving ||
           !this.playerController.grounded ||
@@ -965,10 +1025,14 @@ export class HangoutEngine {
         }
       }
 
-      // Interpolate remote avatars smoothly and derive locomotion motion
+      // Interpolate remote avatars cleanly + frustum cull & distance animation LOD
       const interpAlpha = 1 - Math.exp(-12 * dt);
       const rm = this._remoteMotionScratch;
+      const camPos = this.camera.position;
+      const lodDistSq = this.isMobilePerf || this.quality !== 'high' ? 121 : 256;
+      let remoteIdx = 0;
       for (const entry of this.remoteAvatars.values()) {
+        const idx = remoteIdx++;
         const dx = entry.targetPos.x - entry.instance.root.position.x;
         const dz = entry.targetPos.z - entry.instance.root.position.z;
         const horizDistSq = dx * dx + dz * dz;
@@ -977,6 +1041,21 @@ export class HangoutEngine {
         while (diff > Math.PI) diff -= Math.PI * 2;
         while (diff < -Math.PI) diff += Math.PI * 2;
         entry.instance.root.rotation.y += diff * interpAlpha;
+
+        const pos = entry.instance.root.position;
+        this._cullSphere.center.set(pos.x, pos.y + 0.95, pos.z);
+        if (!this._frustum.intersectsSphere(this._cullSphere)) {
+          continue;
+        }
+        const cdx = pos.x - camPos.x;
+        const cdy = pos.y - camPos.y;
+        const cdz = pos.z - camPos.z;
+        const distSq = cdx * cdx + cdy * cdy + cdz * cdz;
+        let animDt = dt;
+        if (distSq > lodDistSq) {
+          if (((this._frameId + idx) & 1) !== 0) continue;
+          animDt = dt * 2;
+        }
 
         const isSeated = entry.animState === 'sit' || entry.animState === 'sit_barstool';
         const isAir = entry.animState === 'jump' || entry.animState === 'fall';
@@ -988,7 +1067,7 @@ export class HangoutEngine {
         rm.isRunning = entry.animState === 'run';
         rm.jumpHeight = isAir ? 0.35 : 0;
         rm.velocityY = entry.animState === 'jump' ? 3.8 : entry.animState === 'fall' ? -2.0 : 0;
-        entry.animator.update(dt, rm);
+        entry.animator.update(animDt, rm);
         if (isMoving || isAir || entry.animator.landSquash > 0.01) {
           this._shadowDirtyFrames = Math.max(this._shadowDirtyFrames, 1);
         }
@@ -1085,12 +1164,6 @@ export class HangoutEngine {
       }
 
       // Update Screen_Display canvas only when visible inside frustum (or streaming video)
-      this.camera.updateMatrixWorld();
-      this._projScreenMatrix.multiplyMatrices(
-        this.camera.projectionMatrix,
-        this.camera.matrixWorldInverse
-      );
-      this._frustum.setFromProjectionMatrix(this._projScreenMatrix);
       this.screenDisplay.update(now, this._frustum);
 
       // Update spatial audio positions at 20 Hz (smoothness handled by 80ms Web Audio ramp)
@@ -1102,11 +1175,12 @@ export class HangoutEngine {
         );
       }
 
-      // Smart shadow caching: re-render shadow map 1:1 on every active moving frame,
-      // and skip shadow passes completely once avatars come to rest.
+      // Smart shadow caching: re-render shadow map when active, throttled to 30Hz on mobile
       if (this._shadowDirtyFrames > 0) {
-        this.renderer.shadowMap.needsUpdate = true;
-        this._shadowDirtyFrames -= 1;
+        if (!this.isMobilePerf || (this._frameId & 1) === 0) {
+          this.renderer.shadowMap.needsUpdate = true;
+          this._shadowDirtyFrames -= 1;
+        }
       }
 
       this.renderer.render(this.scene, this.camera);

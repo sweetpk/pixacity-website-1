@@ -1368,6 +1368,9 @@ export class RoomController {
   launchPartyMatchAsHost(matchPayload) {
     if (!this.isHost) return;
     if (this.partySession.phase === 'playing') return;
+    if (this.presenterId) {
+      this.stopPresenterAsHost();
+    }
     this._clearPartyVoteTimer();
     this.partySession.phase = 'playing';
     this.partySession.selectedGame =

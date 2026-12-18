@@ -1,6 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  ChevronDown,
   ChevronUp,
   Crosshair,
   Crown,
@@ -101,7 +100,6 @@ export const ArenaShooterOverlay = React.memo(function ArenaShooterOverlay({
   const btnFireLeftRef = useRef(null);
   const btnAdsRef = useRef(null);
   const btnJumpRef = useRef(null);
-  const btnCrouchRef = useRef(null);
   const btnReloadRef = useRef(null);
   const btnFragRef = useRef(null);
   const btnCamRef = useRef(null);
@@ -126,7 +124,6 @@ export const ArenaShooterOverlay = React.memo(function ArenaShooterOverlay({
   });
   const clearActiveTouchesRef = useRef(null);
   const lastWeaponTapAtRef = useRef(0);
-  const lastHudTapAtRef = useRef(0);
   const [killFeed, setKillFeed] = useState([]);
   const [hud, setHud] = useState({
     timerSec: partySession?.settings?.matchDurationSec || 300,
@@ -508,7 +505,6 @@ export const ArenaShooterOverlay = React.memo(function ArenaShooterOverlay({
     const btnFireLeft = btnFireLeftRef.current;
     const btnAds = btnAdsRef.current;
     const btnJump = btnJumpRef.current;
-    const btnCrouch = btnCrouchRef.current;
     const btnReload = btnReloadRef.current;
     const btnFrag = btnFragRef.current;
     const btnCam = btnCamRef.current;
@@ -780,7 +776,6 @@ export const ArenaShooterOverlay = React.memo(function ArenaShooterOverlay({
     const unbindTaps = [
       bindTap(btnAds, () => engineRef.current?.toggleTouchAds()),
       bindTap(btnJump, () => engineRef.current?.triggerTouchJump()),
-      bindTap(btnCrouch, () => engineRef.current?.toggleTouchCrouch()),
       bindTap(btnReload, () => engineRef.current?.triggerTouchReload()),
       bindTap(btnFrag, () => engineRef.current?.triggerTouchFrag()),
       bindTap(btnCam, () => engineRef.current?.toggleCameraView()),
@@ -1054,31 +1049,11 @@ export const ArenaShooterOverlay = React.memo(function ArenaShooterOverlay({
             )}
             <div className="arena-stance-row">
               <div
-                onTouchStart={
-                  isTouchMode
-                    ? (e) => {
-                        e.stopPropagation();
-                        lastHudTapAtRef.current = performance.now();
-                        engineRef.current?.sound.init();
-                        engineRef.current?.toggleTouchCrouch();
-                      }
-                    : undefined
-                }
-                onClick={
-                  isTouchMode
-                    ? (e) => {
-                        if (performance.now() - lastHudTapAtRef.current < 380) return;
-                        e.stopPropagation();
-                        engineRef.current?.sound.init();
-                        engineRef.current?.toggleTouchCrouch();
-                      }
-                    : undefined
-                }
                 className={`arena-stance-pill ${
-                  hud.isLegCrippled ? 'crippled' : hud.isCrouching ? 'crouched' : ''
+                  hud.isLegCrippled ? 'crippled' : ''
                 }`}
               >
-                {hud.isLegCrippled ? 'CRIPPLED' : hud.isCrouching ? 'CROUCH' : 'STAND'}
+                {hud.isLegCrippled ? 'CRIPPLED' : 'STAND'}
               </div>
               <div className="arena-cam-pill">{hud.thirdPerson ? '3P [V]' : '1P [V]'}</div>
             </div>
@@ -1295,16 +1270,6 @@ export const ArenaShooterOverlay = React.memo(function ArenaShooterOverlay({
                 >
                   <ChevronUp className="mob-btn-svg" strokeWidth={3} />
                   <span className="mob-btn-lbl">JUMP</span>
-                </button>
-                <button
-                  ref={btnCrouchRef}
-                  type="button"
-                  className={`mob-btn mob-btn-crouch ${hud.isCrouching ? 'active' : ''} ${
-                    hud.isLegCrippled ? 'disabled' : ''
-                  }`}
-                >
-                  <ChevronDown className="mob-btn-svg" strokeWidth={3} />
-                  <span className="mob-btn-lbl">CROUCH</span>
                 </button>
                 <button
                   ref={btnReloadRef}
@@ -1639,7 +1604,7 @@ export const ArenaShooterOverlay = React.memo(function ArenaShooterOverlay({
                   )}
                   {!isTouchMode && (
                     <div className="text-[10.5px] font-bold text-[#475569] leading-snug pt-0.5 border-t border-[#111111]/12">
-                      WASD Move · Shift Sprint · C Crouch · V 1P/3P · 1/2/3 Weapons · R Reload · G Frag · TAB Score
+                      WASD Move · Shift Sprint · V 1P/3P · 1/2/3 Weapons · R Reload · G Frag · TAB Score
                     </div>
                   )}
                 </div>

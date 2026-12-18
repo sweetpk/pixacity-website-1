@@ -544,13 +544,20 @@ export class PlayerController {
     this.yaw = normalizeAngle(this.yaw + yawDiff * (1 - Math.exp(-14 * dt)));
 
     if (seat.isPresentationSeat && !this.presentationFreeLook) {
-      this._presCam.set(sx * 0.48, 1.88, -0.35);
+      const halfFovRad = THREE.MathUtils.degToRad((camera.fov || 52) * 0.5);
+      const tanHalfFov = Math.tan(halfFovRad);
+      const aspect = Math.max(0.85, camera.aspect || 1.77);
+      const distForH = (SCREEN_CONFIG.height * 0.58) / tanHalfFov;
+      const distForW = (SCREEN_CONFIG.width * 0.56) / (tanHalfFov * aspect);
+      const viewDist = Math.min(4.85, Math.max(3.55, distForH, distForW));
+      const camZ = SCREEN_CONFIG.center[2] + viewDist;
+      this._presCam.set(sx * 0.08, 2.78, camZ);
       this._presLook.set(
         SCREEN_CONFIG.center[0],
-        SCREEN_CONFIG.center[1] - 0.12,
+        SCREEN_CONFIG.center[1] - 0.02,
         SCREEN_CONFIG.center[2]
       );
-      const lerpRate = 1 - Math.exp(-7.5 * dt);
+      const lerpRate = 1 - Math.exp(-8.5 * dt);
       this.camPos.lerp(this._presCam, lerpRate);
       this.camLookPos.lerp(this._presLook, lerpRate);
       camera.position.copy(this.camPos);

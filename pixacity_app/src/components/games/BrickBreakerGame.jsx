@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Heart, MoveHorizontal, RotateCcw, Trophy } from 'lucide-react';
 import { useBoxFit } from '../../hooks/useBoxFit.js';
+import { appSound } from '../../media/AppSoundEngine.js';
 
 const W = 520;
 const H = 380;
@@ -139,13 +140,16 @@ export function BrickBreakerGame({ highScores = [], isMobile = false, onSubmitSc
           if (g.bx - BALL_R < 8) {
             g.bx = 8 + BALL_R;
             g.vx = Math.abs(g.vx);
+            appSound.playWallTick();
           } else if (g.bx + BALL_R > W - 8) {
             g.bx = W - 8 - BALL_R;
             g.vx = -Math.abs(g.vx);
+            appSound.playWallTick();
           }
           if (g.by - BALL_R < 8) {
             g.by = 8 + BALL_R;
             g.vy = Math.abs(g.vy);
+            appSound.playWallTick();
           }
 
           // Paddle collision
@@ -163,6 +167,8 @@ export function BrickBreakerGame({ highScores = [], isMobile = false, onSubmitSc
             g.vx = Math.sin(angle) * speed;
             g.vy = -Math.cos(angle) * speed;
             g.by = padTop - BALL_R;
+            g.brickCombo = 0;
+            appSound.playPaddleBounce();
           }
 
           // Brick collisions
@@ -177,6 +183,8 @@ export function BrickBreakerGame({ highScores = [], isMobile = false, onSubmitSc
             ) {
               br.alive = false;
               g.score += br.pts;
+              g.brickCombo = (g.brickCombo || 0) + 1;
+              appSound.playBrickBreak(g.brickCombo);
               const overlapX = Math.min(g.bx + BALL_R - br.x, br.x + br.w - (g.bx - BALL_R));
               const overlapY = Math.min(g.by + BALL_R - br.y, br.y + br.h - (g.by - BALL_R));
               if (overlapX < overlapY) g.vx = -g.vx;
@@ -196,6 +204,8 @@ export function BrickBreakerGame({ highScores = [], isMobile = false, onSubmitSc
             g.score += 100;
             g.bricks = createBricks(g.level);
             g.launched = false;
+            g.brickCombo = 0;
+            appSound.playLevelUp();
             setHud({
               score: g.score,
               lives: g.lives,
@@ -209,10 +219,14 @@ export function BrickBreakerGame({ highScores = [], isMobile = false, onSubmitSc
           if (g.by - BALL_R > H + 10) {
             g.lives -= 1;
             g.launched = false;
+            g.brickCombo = 0;
             if (g.lives <= 0) {
               g.lives = 0;
               g.gameOver = true;
+              appSound.playGameOver();
               submitIfNeeded();
+            } else {
+              appSound.playArcadeHit();
             }
             setHud({
               score: g.score,

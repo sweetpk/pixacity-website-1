@@ -260,6 +260,10 @@ export class ObstacleAvatarAnimator {
     let footR = walkFootR * groundWeight - airBlend * 14 - squashLeg * 0.8;
     let legAbdL = 2.5;
     let legAbdR = 2.5;
+    let legYawL = 0;
+    let legYawR = 0;
+    let footYawL = 0;
+    let footYawR = 0;
 
     const walkArmL = this.moveBlend * (-sinP * armAmp) + breath * 1.3 * (1 - this.moveBlend);
     const walkArmR = this.moveBlend * (sinP * armAmp) + breath * 1.3 * (1 - this.moveBlend);
@@ -353,117 +357,139 @@ export class ObstacleAvatarAnimator {
     }
 
     // -------------------------------------------------------------------------
-    // 3. Podium / Victory Dance: 3x Alternating Dabs -> Cheeky 6x Twerk Loop!
+    // 3. Podium / Victory Dance: Cool C-Walk (V-Step Heel-Toe + Shuffle + Glide)
     // -------------------------------------------------------------------------
     let celebrateHipLift = 0;
+    let celebrateHipX = 0;
     if (this.celebrateBlend > 0.005) {
       const cb = this.celebrateBlend;
-      const cycleDur = 5.6;
+      const cycleDur = 4.6;
       const cycT = this.celebrateTime % cycleDur;
+      const beatTotal = (cycT / cycleDur) * 8.0; // 8-beat groove (~104 BPM)
+      const beatIdx = Math.min(7, Math.floor(beatTotal));
+      const bu = beatTotal - beatIdx;
+      const bounce = Math.sin(bu * Math.PI);
+      const sharpPivot = Math.sin(Math.min(1, bu / 0.55) * Math.PI * 0.5);
 
-      let cHipsPitch = 0;
+      let cHipsPitch = 4;
       let cHipsYaw = 0;
       let cHipsRoll = 0;
-      let cSpinePitch = 0;
-      let cChestPitch = 0;
+      let cSpinePitch = 7;
+      let cChestPitch = 5;
       let cChestYaw = 0;
-      let cHeadPitch = 0;
+      let cChestRoll = 0;
+      let cHeadPitch = 6 * bounce;
       let cHeadYaw = 0;
       let cHeadRoll = 0;
-      let cArmL = armL;
-      let cArmR = armR;
-      let cArmOutL = armOutL;
-      let cArmOutR = armOutR;
-      let cArmYawL = 0;
-      let cArmYawR = 0;
-      let cElbowL = elbowL;
-      let cElbowR = elbowR;
-      let cLegL = 0;
-      let cLegR = 0;
-      let cKneeL = 0;
-      let cKneeR = 0;
+      let cArmL = 16;
+      let cArmR = 16;
+      let cArmOutL = 14;
+      let cArmOutR = 14;
+      let cArmYawL = 10;
+      let cArmYawR = -10;
+      let cElbowL = 46;
+      let cElbowR = 46;
+      let cLegL = 16;
+      let cLegR = 16;
+      let cKneeL = 22;
+      let cKneeR = 22;
       let cAbd = 6;
-      let cFoot = 0;
-      let cHipY = 0;
+      let cLegYawL = 0;
+      let cLegYawR = 0;
+      let cFootL = 0;
+      let cFootR = 0;
+      let cFootYawL = 0;
+      let cFootYawR = 0;
+      let cHipY = bounce * 0.028 - 0.04;
+      let cHipX = 0;
 
-      if (cycT < 2.5) {
-        // Phase A (0..2.5s): 3 snappy alternating dabs!
-        const dabSeg = cycT / (2.5 / 3);
-        const dabIdx = Math.min(2, Math.floor(dabSeg));
-        const u = dabSeg - dabIdx;
-        const dir = dabIdx % 2 === 0 ? 1 : -1;
-        const snap = easeOutBack(clamp01(u / 0.38));
-        const settle = 1 - smoothstep(0.76, 1.0, u) * 0.65;
-        const p = snap * settle;
+      if (beatIdx < 4) {
+        // Phase A (Beats 0..3): Classic C-Walk V-Step Heel-Toe Pivot & Glide
+        const dir = beatIdx < 2 ? 1 : -1;
+        const isOut = beatIdx % 2 === 0;
+        const stepP = isOut ? sharpPivot : 1 - sharpPivot * 0.85;
 
-        cArmL = dir > 0 ? lerp(25, 86, p) : lerp(30, 124, p);
-        cArmR = dir > 0 ? lerp(30, 124, p) : lerp(25, 86, p);
-        cArmOutL = dir > 0 ? lerp(12, -32, p) : lerp(18, 66, p);
-        cArmOutR = dir > 0 ? lerp(18, 66, p) : lerp(12, -32, p);
-        cArmYawL = (dir > 0 ? 52 : -18) * p;
-        cArmYawR = (dir > 0 ? 18 : -52) * p;
-        cElbowL = dir > 0 ? lerp(24, 114, p) : lerp(20, 6, p);
-        cElbowR = dir > 0 ? lerp(20, 6, p) : lerp(24, 114, p);
+        // Lateral smooth glide from center -> right -> center -> left -> center
+        const glideCurve = isOut
+          ? lerp(0, dir * 0.16, smoothstep(0.0, 0.85, bu))
+          : lerp(dir * 0.16, 0, smoothstep(0.0, 0.85, bu));
+        cHipX = glideCurve;
 
-        cHeadPitch = 32 * p;
-        cHeadYaw = 26 * dir * p;
-        cHeadRoll = 14 * dir * p;
-        cChestYaw = -18 * dir * p;
-        cSpinePitch = 10 * p;
-        cChestPitch = 8 * p;
-        cHipsYaw = -10 * dir * p;
-        cLegL = 16 * p;
-        cLegR = 16 * p;
-        cKneeL = 30 * p;
-        cKneeR = 30 * p;
-        cAbd = 6 + 6 * p;
-        cHipY = Math.sin(u * Math.PI) * 0.045 - 0.04 * p;
-      } else {
-        // Phase B (2.5..5.6s): Turn 3/4 rear -> Drop & Twerk 6 bouncy pops -> Spin back
-        let turnBlend = 1.0;
-        if (cycT < 2.95) {
-          turnBlend = smoothstep(2.5, 2.95, cycT);
-        } else if (cycT > 5.15) {
-          turnBlend = 1 - smoothstep(5.15, 5.6, cycT);
+        // Classic V-shape footwork: heels rotate out, active foot plants sharp on heel / pivots on toe
+        cLegYawL = dir * (isOut ? 26 * sharpPivot : -14 * sharpPivot);
+        cLegYawR = dir * (isOut ? -14 * sharpPivot : 26 * sharpPivot);
+        cFootYawL = cLegYawL * 0.85;
+        cFootYawR = cLegYawR * 0.85;
+
+        if (dir > 0) {
+          cLegL = isOut ? 24 * stepP + 10 : 12;
+          cKneeL = isOut ? 34 * stepP + 12 : 20;
+          cFootL = isOut ? 28 * sharpPivot : -18 * sharpPivot; // heel plant vs toe pivot
+          cLegR = 14 + (1 - stepP) * 14;
+          cKneeR = 24 + bounce * 10;
+          cFootR = isOut ? -16 * sharpPivot : 24 * sharpPivot;
+        } else {
+          cLegR = isOut ? 24 * stepP + 10 : 12;
+          cKneeR = isOut ? 34 * stepP + 12 : 20;
+          cFootR = isOut ? 28 * sharpPivot : -18 * sharpPivot;
+          cLegL = 14 + (1 - stepP) * 14;
+          cKneeL = 24 + bounce * 10;
+          cFootL = isOut ? -16 * sharpPivot : 24 * sharpPivot;
         }
 
-        const twerkElapsed = Math.max(0, Math.min(2.2, cycT - 2.95));
-        const twerkPhase = (twerkElapsed / 2.2) * (Math.PI * 2 * 6); // 6 bouncy twerk pops
-        const rawWave = 0.5 + 0.5 * Math.sin(twerkPhase - Math.PI * 0.5);
-        const pop = Math.pow(rawWave, 1.6);
-        const sway = Math.sin(twerkPhase * 0.5);
+        cAbd = 6 + stepP * 7;
+        cHipsYaw = dir * (14 * sharpPivot);
+        cHipsRoll = -dir * 4 * bounce;
+        cChestYaw = -cHipsYaw * 0.75;
+        cChestRoll = dir * 8 * bounce;
+        cHeadYaw = -cHipsYaw * 0.4;
+        cHeadRoll = dir * 5 * bounce;
+        cArmL = 16 + Math.sin(beatTotal * Math.PI) * 10;
+        cArmR = 16 - Math.sin(beatTotal * Math.PI) * 10;
+        cArmOutL = 16 + (dir > 0 ? 8 : 3) * bounce;
+        cArmOutR = 16 + (dir < 0 ? 8 : 3) * bounce;
+        cElbowL = 50 + Math.cos(beatTotal * Math.PI) * 14;
+        cElbowR = 50 - Math.cos(beatTotal * Math.PI) * 14;
+        cArmYawL = 14 + dir * 10;
+        cArmYawR = -14 + dir * 10;
+      } else {
+        // Phase B (Beats 4..7): Crisp Heel-Toe Shuffle & X-Step Switch
+        const shufIdx = beatIdx - 4;
+        const side = shufIdx % 2 === 0 ? 1 : -1;
+        const kick = Math.sin(bu * Math.PI);
+        const switchYaw = Math.sin((shufIdx + bu) * Math.PI * 0.5);
 
-        cHipsYaw = lerp(0, 145, turnBlend) + sway * 11 * turnBlend;
-        cHipsPitch = (20 + pop * 38) * turnBlend;
-        cHipsRoll = sway * 13 * turnBlend;
+        cHipX = side * 0.09 * kick;
+        cHipsYaw = side * (16 * sharpPivot);
+        cHipsRoll = side * 5 * bounce;
+        cChestYaw = -side * 12 * sharpPivot;
+        cChestRoll = -side * 9 * bounce;
+        cHeadYaw = side * 8 * sharpPivot;
+        cHeadPitch = 8 * bounce + 4;
 
-        cSpinePitch = (36 - pop * 30) * turnBlend;
-        cChestPitch = (14 - pop * 10) * turnBlend;
-        cChestYaw = -14 * turnBlend + sway * 5 * turnBlend;
+        // Snappy alternating heel-kick & cross-tap
+        cLegL = side > 0 ? 28 * kick + 8 : 14;
+        cLegR = side < 0 ? 28 * kick + 8 : 14;
+        cKneeL = side > 0 ? 20 + 26 * bounce : 36;
+        cKneeR = side < 0 ? 20 + 26 * bounce : 36;
+        cLegYawL = side * 28 * switchYaw;
+        cLegYawR = -side * 28 * switchYaw;
+        cFootYawL = cLegYawL * 0.8;
+        cFootYawR = cLegYawR * 0.8;
+        cFootL = side > 0 ? 26 * kick : -16 * kick;
+        cFootR = side < 0 ? 26 * kick : -16 * kick;
+        cAbd = 5 + kick * 8;
+        cHipY = kick * 0.042 - 0.035;
 
-        // Glance cheekily back over shoulder toward camera!
-        cHeadYaw = -54 * turnBlend;
-        cHeadPitch = (-16 + pop * 8) * turnBlend;
-        cHeadRoll = -sway * 6 * turnBlend;
-
-        // Squat wide stance with hands braced near thighs/knees
-        cLegL = 44 * turnBlend + sway * 3 * turnBlend;
-        cLegR = 44 * turnBlend - sway * 3 * turnBlend;
-        cKneeL = (64 + pop * 12) * turnBlend;
-        cKneeR = (64 + pop * 12) * turnBlend;
-        cAbd = 6 + 17 * turnBlend;
-        cFoot = 14 * turnBlend;
-
-        cArmL = (36 + (1 - pop) * 8) * turnBlend;
-        cArmR = (36 + (1 - pop) * 8) * turnBlend;
-        cArmOutL = (24 + Math.abs(sway) * 8) * turnBlend;
-        cArmOutR = (24 + Math.abs(sway) * 8) * turnBlend;
-        cElbowL = 44 * turnBlend;
-        cElbowR = 44 * turnBlend;
-
-        // Drop hips into wide squat; spin-back mini-hop at end of cycle
-        const spinHop = cycT > 5.15 ? Math.sin(((cycT - 5.15) / 0.45) * Math.PI) * 0.12 : 0;
-        cHipY = (-0.21 + pop * 0.055) * turnBlend + spinHop;
+        // Cool rhythmic low-arm bounce & elbow pump
+        cArmL = 14 + side * 12 * bounce;
+        cArmR = 14 - side * 12 * bounce;
+        cArmOutL = 18 + kick * 7;
+        cArmOutR = 18 + kick * 7;
+        cElbowL = 56 + kick * 14;
+        cElbowR = 56 + kick * 14;
+        cArmYawL = 16 - side * 12;
+        cArmYawR = -16 - side * 12;
       }
 
       hipsPitch = lerp(hipsPitch, cHipsPitch, cb);
@@ -472,6 +498,7 @@ export class ObstacleAvatarAnimator {
       spinePitch = lerp(spinePitch, cSpinePitch, cb);
       chestPitch = lerp(chestPitch, cChestPitch, cb);
       chestYaw = lerp(chestYaw, cChestYaw, cb);
+      chestRoll = lerp(chestRoll, cChestRoll, cb);
       headPitch = lerp(headPitch, cHeadPitch, cb);
       headYaw = lerp(headYaw, cHeadYaw, cb);
       headRoll = lerp(headRoll, cHeadRoll, cb);
@@ -489,9 +516,14 @@ export class ObstacleAvatarAnimator {
       kneeR = lerp(kneeR, cKneeR, cb);
       legAbdL = lerp(legAbdL, cAbd, cb);
       legAbdR = lerp(legAbdR, cAbd, cb);
-      footL = lerp(footL, cFoot, cb);
-      footR = lerp(footR, cFoot, cb);
+      legYawL = lerp(legYawL, cLegYawL, cb);
+      legYawR = lerp(legYawR, cLegYawR, cb);
+      footL = lerp(footL, cFootL, cb);
+      footR = lerp(footR, cFootR, cb);
+      footYawL = lerp(footYawL, cFootYawL, cb);
+      footYawR = lerp(footYawR, cFootYawR, cb);
       celebrateHipLift = cHipY * cb;
+      celebrateHipX = cHipX * cb;
     }
 
     // -------------------------------------------------------------------------
@@ -640,12 +672,12 @@ export class ObstacleAvatarAnimator {
     // -------------------------------------------------------------------------
     // 6. Apply Final Bone Transforms
     // -------------------------------------------------------------------------
-    this._setBoneRefDeg(this._upperLegL, this._upperLegLRest, -legL, 0, -legAbdL);
-    this._setBoneRefDeg(this._upperLegR, this._upperLegRRest, -legR, 0, legAbdR);
+    this._setBoneRefDeg(this._upperLegL, this._upperLegLRest, -legL, legYawL, -legAbdL);
+    this._setBoneRefDeg(this._upperLegR, this._upperLegRRest, -legR, legYawR, legAbdR);
     this._setBoneRefDeg(this._lowerLegL, this._lowerLegLRest, kneeL, 0, 0);
     this._setBoneRefDeg(this._lowerLegR, this._lowerLegRRest, kneeR, 0, 0);
-    this._setBoneRefDeg(this._footL, this._footLRest, -footL, 0, 0);
-    this._setBoneRefDeg(this._footR, this._footRRest, -footR, 0, 0);
+    this._setBoneRefDeg(this._footL, this._footLRest, -footL, footYawL, 0);
+    this._setBoneRefDeg(this._footR, this._footRRest, -footR, footYawR, 0);
 
     this._setBoneRefDeg(this._upperArmL, this._upperArmLRest, -armL, armYawL, -armOutL);
     this._setBoneRefDeg(this._upperArmR, this._upperArmRRest, -armR, armYawR, armOutR);
@@ -696,6 +728,7 @@ export class ObstacleAvatarAnimator {
         this.avatar.root.position.y = savedRootY;
       }
 
+      hips.position.x = hipsRestPos.x + celebrateHipX * locoWeight;
       hips.position.y =
         hipsRestPos.y +
         locoHipDeltaY * locoWeight +

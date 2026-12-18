@@ -72,6 +72,7 @@ export class ScreenDisplayManager {
     this.activeStream = null;
     this.presenterName = '';
     this.lastIdleDraw = 0;
+    this._idleIntervalMs = this.width <= 768 ? 450 : 250;
     this._lastVideoW = 0;
     this._lastVideoH = 0;
     this._boundStream = null;
@@ -315,7 +316,7 @@ export class ScreenDisplayManager {
     if (frustum && this._screenSphere && !frustum.intersectsSphere(this._screenSphere)) {
       return;
     }
-    if (nowMs - this.lastIdleDraw > 250) {
+    if (nowMs - this.lastIdleDraw > this._idleIntervalMs) {
       this.lastIdleDraw = nowMs;
       this._drawIdleScreen(nowMs * 0.001);
     }

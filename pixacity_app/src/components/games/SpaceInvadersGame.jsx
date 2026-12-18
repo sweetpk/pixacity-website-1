@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Heart, MoveHorizontal, RotateCcw, Trophy } from 'lucide-react';
 import { useBoxFit } from '../../hooks/useBoxFit.js';
+import { appSound } from '../../media/AppSoundEngine.js';
 
 const W = 520;
 const H = 380;
@@ -131,6 +132,7 @@ export function SpaceInvadersGame({ highScores = [], isMobile = false, onSubmitS
         if (g.fireCooldown <= 0 && g.bullets.length < 3) {
           g.bullets.push({ x: g.px, y: H - 46 });
           g.fireCooldown = 0.26;
+          appSound.playArcadeLaser();
         }
 
         // Player bullets
@@ -151,6 +153,7 @@ export function SpaceInvadersGame({ highScores = [], isMobile = false, onSubmitS
               inv.alive = false;
               g.score += inv.pts;
               hit = true;
+              appSound.playArcadePop();
               setHud((prev) => ({ ...prev, score: g.score }));
               break;
             }
@@ -177,6 +180,7 @@ export function SpaceInvadersGame({ highScores = [], isMobile = false, onSubmitS
           g.invaders = createWave(g.wave);
           g.bullets = [];
           g.enemyBullets = [];
+          appSound.playLevelUp();
           setHud({ score: g.score, lives: g.lives, wave: g.wave, gameOver: false });
         } else {
           const boost = 1 + (32 - aliveList.length) * 0.038;
@@ -192,6 +196,7 @@ export function SpaceInvadersGame({ highScores = [], isMobile = false, onSubmitS
             for (const inv of aliveList) {
               inv.y += 16;
               if (inv.y >= H - 64) {
+                if (!g.gameOver) appSound.playGameOver();
                 g.gameOver = true;
                 setHud({ score: g.score, lives: g.lives, wave: g.wave, gameOver: true });
                 submitIfNeeded();
@@ -241,7 +246,10 @@ export function SpaceInvadersGame({ highScores = [], isMobile = false, onSubmitS
             if (g.lives <= 0) {
               g.lives = 0;
               g.gameOver = true;
+              appSound.playGameOver();
               submitIfNeeded();
+            } else {
+              appSound.playArcadeHit();
             }
             setHud({ score: g.score, lives: g.lives, wave: g.wave, gameOver: g.gameOver });
           }

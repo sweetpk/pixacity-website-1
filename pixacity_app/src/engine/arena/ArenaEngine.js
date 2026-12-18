@@ -635,9 +635,7 @@ export class ArenaEngine {
   }
 
   toggleTouchCrouch() {
-    if (this.state !== 'playing' || this.paused || !this.player?.alive) return;
-    if (this.player.isLegCrippled()) return;
-    this.touchCrouch = !this.touchCrouch;
+    this.touchCrouch = false;
   }
 
   triggerTouchReload() {
@@ -2100,26 +2098,20 @@ export class ArenaEngine {
     const crippled = p.isLegCrippled();
     const bothLegsLost = p.hasBothLegsSevered();
     const shiftHeld = !blockInput && Boolean(this.keys['ShiftLeft'] || this.keys['ShiftRight']);
-    let wantCrouch = !blockInput && !crippled && (Boolean(this.keys['KeyC']) || (this.isTouchMode && this.touchCrouch));
-    if (!crippled && !wantCrouch && p.crouchAlpha > 0.04) {
-      _plCeilOrig.set(p.pos.x, p.pos.y + 0.9, p.pos.z);
-      const ceilCheck = this.arena.raycast(_plCeilOrig, _upVec, 1.05, _rayHitScratch);
-      if (ceilCheck && ceilCheck.distance < 0.96) wantCrouch = true;
-    }
-    p.isCrouching = wantCrouch;
-    p.crouchAlpha = THREE.MathUtils.lerp(p.crouchAlpha, wantCrouch ? 1 : 0, 1 - Math.exp(-13 * dt));
-    p.height = Math.max(0.75, THREE.MathUtils.lerp(1.76, 1.14, p.crouchAlpha) - p.getStanceDrop());
+    this.touchCrouch = false;
+    p.isCrouching = false;
+    p.crouchAlpha = 0;
+    p.height = Math.max(0.75, 1.76 - p.getStanceDrop());
 
     const effectiveAds = !blockInput && this.adsDown && p.hasLeftArm() && p.hasRightArm();
     const wantSprint =
       ((shiftHeld && fwdInput > 0) || (this.isTouchMode && this.touchSprint && fwdInput > 0.45)) &&
       !effectiveAds &&
-      !wantCrouch &&
       !crippled;
     p.isSprinting = wantSprint;
 
     const knifeBoost = p.activeWeapon === 'knife' ? 1.2 : 1.0;
-    const baseSpeed = wantCrouch ? 3.9 : wantSprint ? 9.2 : effectiveAds ? 4.6 : 6.8;
+    const baseSpeed = wantSprint ? 9.2 : effectiveAds ? 4.6 : 6.8;
     const legMult = bothLegsLost ? 0 : crippled ? 0.4 : 1.0;
     const maxSpeed = baseSpeed * knifeBoost * legMult;
 
@@ -2154,7 +2146,7 @@ export class ArenaEngine {
 
     if (!this.wasPlayerGrounded && p.grounded && preFallVy < -3.2) {
       this.landDip = Math.min(0.1, Math.abs(preFallVy) * 0.008);
-      this.sound.playFootstep(wantCrouch ? 0.8 : 1.3);
+      this.sound.playFootstep(1.3);
     }
     this.wasPlayerGrounded = p.grounded;
     const dampFast = 1 - Math.exp(-16 * dt);
@@ -2164,10 +2156,10 @@ export class ArenaEngine {
     const horizSpeed = Math.hypot(p.vel.x, p.vel.z);
     this._playerHorizSpeed = horizSpeed;
     if (p.grounded && horizSpeed > 1.2) {
-      this.footstepTimer -= dt * (wantSprint ? 1.35 : wantCrouch ? 0.72 : 1.0);
+      this.footstepTimer -= dt * (wantSprint ? 1.35 : 1.0);
       if (this.footstepTimer <= 0) {
         this.footstepTimer = 0.36;
-        this.sound.playFootstep(wantCrouch ? 0.56 : 1.0);
+        this.sound.playFootstep(1.0);
       }
     }
 
@@ -2186,8 +2178,8 @@ export class ArenaEngine {
 
     const shakeX = (Math.random() - 0.5) * this.camShake;
     const shakeY = (Math.random() - 0.5) * this.camShake;
-    const bob = !this.thirdPerson && p.grounded && horizSpeed > 0.5 ? Math.sin(this.weaponSystem.bobPhase * 2) * (wantCrouch ? 0.012 : 0.022) : 0;
-    const eyeHeight = Math.max(0.45, 1.60 - p.crouchAlpha * 0.58 - p.getStanceDrop());
+    const bob = !this.thirdPerson && p.grounded && horizSpeed > 0.5 ? Math.sin(this.weaponSystem.bobPhase * 2) * 0.022 : 0;
+    const eyeHeight = Math.max(0.45, 1.60 - p.getStanceDrop());
 
     const camPitch = THREE.MathUtils.clamp(p.pitch + this.camRecoilPitch + shakeY, -1.52, 1.52);
     const camYaw = p.yaw + this.camRecoilYaw + shakeX;
@@ -3310,7 +3302,10 @@ export class ArenaEngine {
     if (this._contextLost) return;
 
     if (this.renderer.shadowMap.enabled && !this.renderer.shadowMap.autoUpdate) {
-      this.renderer.shadowMap.needsUpdate = true;
+      const throttleShadows = this.isTouchMode || this.quality === 'low';
+      if (!throttleShadows || (this._frameId & 1) === 0) {
+        this.renderer.shadowMap.needsUpdate = true;
+      }
     }
 
     this.renderer.render(this.scene, this.camera);

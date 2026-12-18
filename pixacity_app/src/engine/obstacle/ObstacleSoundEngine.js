@@ -122,6 +122,14 @@ export class ObstacleSoundEngine {
     this._noise(0.08, 420, g * 0.7);
   }
 
+  playFootstep(running = false) {
+    this.init();
+    const jitter = 0.92 + Math.random() * 0.16;
+    const g = running ? 0.085 : 0.055;
+    this._noise(0.04, (running ? 760 : 620) * jitter, g);
+    this._osc('triangle', 128 * jitter, 68 * jitter, 0.042, g * 0.75);
+  }
+
   playPushWhoosh() {
     this.init();
     this._noise(0.14, 1450, 0.22);

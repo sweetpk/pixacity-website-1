@@ -1202,6 +1202,17 @@ export class ObstacleEngine {
           if (wishLen > 0.05) {
             this.player.yaw = Math.atan2(localInput.moveX, localInput.moveZ);
           }
+          const hSpeed = Math.hypot(this.player.vx, this.player.vz);
+          if (this.player.grounded && hSpeed > 1.2) {
+            const stepCadence = localInput.sprint ? 0.24 : 0.34;
+            this._footstepTimer = (this._footstepTimer || 0) - dt;
+            if (this._footstepTimer <= 0) {
+              this._footstepTimer = stepCadence;
+              this.sound.playFootstep(Boolean(localInput.sprint));
+            }
+          } else {
+            this._footstepTimer = 0.06;
+          }
         }
         if (this.isHost) {
           this._resolveHostPushHitWindow(this.player);
@@ -1704,7 +1715,8 @@ export class ObstacleEngine {
     if (this.renderer.shadowMap.enabled) {
       const hidden = typeof document !== 'undefined' && document.hidden;
       const pauseFrozen = this.paused && !this.isMultiplayer;
-      if (!hidden && !pauseFrozen) {
+      const shadowFrameDue = !this.isMobilePerf || (this._frameId & 1) === 0;
+      if (!hidden && !pauseFrozen && shadowFrameDue) {
         this.renderer.shadowMap.needsUpdate = true;
       }
     }

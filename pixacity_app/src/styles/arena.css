@@ -1301,11 +1301,9 @@
 }
 
 .arena-hud.touch-mode .mob-btn-fire .mob-btn-lbl { font-size: 9px; letter-spacing: 0.09em; }
-.arena-hud.touch-mode .mob-btn-jump { right: 4px; bottom: 168px; width: 50px; height: 50px; }
-.arena-hud.touch-mode .mob-btn-ads { right: 4px; bottom: 108px; width: 52px; height: 52px; }
+.arena-hud.touch-mode .mob-btn-jump { right: 4px; bottom: 124px; width: 52px; height: 52px; }
+.arena-hud.touch-mode .mob-btn-ads { right: 4px; bottom: 62px; width: 54px; height: 54px; }
 .arena-hud.touch-mode .mob-btn-ads .mob-btn-svg { color: #0662d1; }
-.arena-hud.touch-mode .mob-btn-crouch { right: 4px; bottom: 50px; width: 50px; height: 50px; }
-.arena-hud.touch-mode .mob-btn-crouch.active { border-color: #111111; color: #111111; background: #ffd500; }
 .arena-hud.touch-mode .mob-btn-reload { right: 60px; bottom: 2px; width: 50px; height: 50px; }
 .arena-hud.touch-mode .mob-btn-reload.reloading {
   background: #ffd500;

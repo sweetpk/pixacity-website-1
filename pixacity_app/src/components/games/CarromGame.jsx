@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AlertTriangle, Crown, Play, RotateCcw, Users } from 'lucide-react';
 import { useBoxFit } from '../../hooks/useBoxFit.js';
+import { appSound } from '../../media/AppSoundEngine.js';
 
 const BOARD_SIZE = 800;
 const FRAME = 58;
@@ -701,7 +702,11 @@ export function CarromGame({
         clearTimeout(pendingShotTimerRef.current);
         pendingShotTimerRef.current = null;
       }
+      const hadWinner = Boolean(stateRef.current?.winnerPeerIds?.length);
       stateRef.current = nextState;
+      if (!hadWinner && nextState?.winnerPeerIds?.length) {
+        appSound.playGameWin();
+      }
       simRef.current.active = false;
       simRef.current.pieces = nextState.pieces.map((p) => ({ ...p }));
       simRef.current.striker = { ...nextState.striker };
@@ -1212,6 +1217,9 @@ export function CarromGame({
         if (velAlongNormal > 0) continue;
 
         const jImpulse = (-(1 + PIECE_RESTITUTION) * velAlongNormal) / invMassSum;
+        if (Math.abs(velAlongNormal) > 35) {
+          appSound.playCarromClack(Math.min(1, Math.abs(velAlongNormal) / 700));
+        }
         const ix = jImpulse * nx;
         const iy = jImpulse * ny;
         A.obj.vx -= ix / A.m;
@@ -1236,8 +1244,12 @@ export function CarromGame({
           pocketed = true;
           if (b.isStriker) {
             sim.strikerPocketed = true;
-          } else if (!sim.pocketedThisShot.includes(o.id)) {
-            sim.pocketedThisShot.push(o.id);
+            appSound.playCarromFoul();
+          } else {
+            if (!sim.pocketedThisShot.includes(o.id)) {
+              sim.pocketedThisShot.push(o.id);
+            }
+            appSound.playCarromPocket();
           }
           break;
         }
@@ -1604,12 +1616,14 @@ export function CarromGame({
     if (!Number.isFinite(vx) || !Number.isFinite(vy)) return;
 
     if (isAuthority) {
+      appSound.playCarromStrike(powerRatio);
       startShotSimulation(sx, sy, vx, vy);
       onSendPacket(
         { kind: 'CARROM_SHOT', seq: cur.seq, strikerX: sx, strikerY: sy, vx, vy },
         'control'
       );
     } else {
+      appSound.playCarromStrike(powerRatio);
       setPendingShot(true);
       onSendPacket(
         { kind: 'CARROM_SHOT_REQ', seq: cur.seq, strikerX: sx, strikerY: sy, vx, vy },

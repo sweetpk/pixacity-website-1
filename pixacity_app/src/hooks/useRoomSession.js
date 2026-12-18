@@ -8,6 +8,7 @@ import { RoomController } from '../networking/RoomController.js';
 import { ArenaEngine } from '../engine/arena/ArenaEngine.js';
 import { ARENA_SPAWN_POINTS } from '../engine/arena/arenaConfig.js';
 import { ObstacleEngine } from '../engine/obstacle/ObstacleEngine.js';
+import { appSound } from '../media/AppSoundEngine.js';
 
 const INITIAL_ROOM_STATE = {
   roomId: '',
@@ -123,6 +124,7 @@ export function useRoomSession(deviceProfile) {
   const openPartyPortalRef = useRef(null);
 
   const pushToast = useCallback((message, kind = 'info') => {
+    appSound.playToast(kind);
     const id = `${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
     setToasts((prev) => [...prev.slice(-3), { id, message, kind }]);
     window.setTimeout(() => {
@@ -166,6 +168,12 @@ export function useRoomSession(deviceProfile) {
     setIsPointerLocked(false);
     setMenuOpen(false);
   }, []);
+
+  useEffect(() => {
+    appSound.attachGlobalUIHooks();
+    appSound.setMuted(speakerMuted);
+    appSound.setVolume(masterVolume);
+  }, [speakerMuted, masterVolume]);
 
   useEffect(() => {
     return () => {
@@ -239,12 +247,14 @@ export function useRoomSession(deviceProfile) {
       ctrl.peerManager?.setLocalMicStream(res.stream);
       voice.setMicEnabled(true);
       setMicEnabled(true);
+      appSound.playToggle(true);
       ctrl.updateLocalVoiceState({ micEnabled: true });
       return;
     }
 
     const next = voice.setMicEnabled(!voice.micEnabled);
     setMicEnabled(next);
+    appSound.playToggle(next);
     ctrl.updateLocalVoiceState({ micEnabled: next });
   }, [deviceProfile.isMobileDevice, pushToast]);
   toggleMicRef.current = toggleMic;
@@ -262,6 +272,7 @@ export function useRoomSession(deviceProfile) {
         ctrl.peerManager?.setLocalScreenStream(null);
         ctrl.notifyScreenShareState(false);
         eng.setScreenStream(null, '');
+        appSound.playScreenShare(false);
         return;
       }
 
@@ -331,6 +342,7 @@ export function useRoomSession(deviceProfile) {
 
       ctrl.peerManager?.setLocalScreenStream(res.stream);
       ctrl.notifyScreenShareState(true);
+      appSound.playScreenShare(true);
       const localName =
         roomStateRef.current.participants.find((p) => p.peerId === ctrl.localPeerId)?.name || 'You';
       eng.setScreenStream(res.stream, localName);
@@ -408,6 +420,7 @@ export function useRoomSession(deviceProfile) {
       eng.setRenderPaused(true);
       ctrl.requestJoinGame(station.id, role, spotIdx);
       setActiveGame({ stationId: station.id, role });
+      appSound.playModalOpen();
     },
     [pushToast]
   );
@@ -428,6 +441,7 @@ export function useRoomSession(deviceProfile) {
     controllerRef.current?.leaveGame(cur.stationId);
     snappedGameKeyRef.current = '';
     setActiveGame(null);
+    appSound.playModalClose();
     engineRef.current?.setRenderPaused(false);
     engineRef.current?.setInputDisabled(menuOpen);
   }, [menuOpen]);
@@ -459,6 +473,7 @@ export function useRoomSession(deviceProfile) {
     }, 200);
     setMenuOpen(false);
     ctrl.openPartyChooserAsHost();
+    appSound.playModalOpen();
   }, []);
   openPartyPortalRef.current = openPartyPortal;
 
@@ -650,6 +665,20 @@ export function useRoomSession(deviceProfile) {
       },
       onPartySessionUpdated: (nextSession) => {
         if (nextSession?.phase && nextSession.phase !== 'idle') {
+          if (nextSession.phase === 'playing') {
+            const ctrl = controllerRef.current;
+            const isLocalPresenter =
+              ctrl && (ctrl.presenterId === ctrl.localPeerId || Boolean(screenEngine.stream));
+            if (isLocalPresenter) {
+              screenEngine.stop(false);
+              ctrl.peerManager?.setLocalScreenStream(null);
+              if (ctrl.presenterId === ctrl.localPeerId) {
+                ctrl.notifyScreenShareState(false);
+              }
+            }
+            engine.setScreenStream(null, '');
+            voiceEngine.detachScreenAudio();
+          }
           if (activeGameRef.current) {
             controllerRef.current?.leaveGame(activeGameRef.current.stationId);
             snappedGameKeyRef.current = '';
@@ -678,8 +707,10 @@ export function useRoomSession(deviceProfile) {
       onLocalSeatChanged: (seatId, prevSeatId) => {
         if (seatId) {
           engine.enterSeat(seatId);
+          appSound.playSit(true);
         } else {
           engine.exitSeat(prevSeatId);
+          appSound.playSit(false);
         }
       },
       onRemoteAudioStream: (peerId, stream) => {
@@ -767,6 +798,7 @@ export function useRoomSession(deviceProfile) {
         engine.setCameraSensitivity(sensitivity);
         engine.start();
         setLoading(false);
+        appSound.playRoomJoin();
 
         transformTimerRef.current = window.setInterval(() => {
           if (sessionGenRef.current !== gen) return;
@@ -917,10 +949,12 @@ export function useRoomSession(deviceProfile) {
       engineRef.current?.exitPointerLock();
     }
     setMenuOpen(true);
+    appSound.playModalOpen();
   }, []);
 
   const resumeGameplay = useCallback(() => {
     setMenuOpen(false);
+    appSound.playModalClose();
     if (!deviceProfile.isTouchDevice) {
       engineRef.current?.setInputDisabled(false);
       engineRef.current?.requestPointerLock();
@@ -931,11 +965,14 @@ export function useRoomSession(deviceProfile) {
     const voice = voiceEngineRef.current;
     const next = !voice.speakerMuted;
     voice.setSpeakerMuted(next);
+    appSound.setMuted(next);
     setSpeakerMuted(next);
+    if (!next) appSound.playToggle(true);
   }, []);
 
   const changeMasterVolume = useCallback((vol) => {
     voiceEngineRef.current.setMasterVolume(vol);
+    appSound.setVolume(vol);
     setMasterVolume(vol);
   }, []);
 
@@ -992,6 +1029,7 @@ export function useRoomSession(deviceProfile) {
   }, [presentationFreeLook]);
 
   const leaveRoom = useCallback(() => {
+    appSound.playRoomLeave();
     const sig = signalingRef.current;
     const isPeerJs = Boolean(sig?.peerAdapter);
     controllerRef.current?.leaveRoom();
@@ -1011,6 +1049,7 @@ export function useRoomSession(deviceProfile) {
   }, [cleanupRoom]);
 
   const closeRoom = useCallback(() => {
+    appSound.playRoomLeave();
     const sig = signalingRef.current;
     const isPeerJs = Boolean(sig?.peerAdapter);
     controllerRef.current?.closeRoomAsHost();

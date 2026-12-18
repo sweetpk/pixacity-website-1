@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Crown, Dices, Play, RotateCcw, Users } from 'lucide-react';
 import { useBoxFit } from '../../hooks/useBoxFit.js';
+import { appSound } from '../../media/AppSoundEngine.js';
 
 const BOARD_SIZE = 600;
 const MARGIN = 18;
@@ -680,9 +681,12 @@ export function SnakesLaddersGame({
       hopMs,
       slideMs,
       totalMs,
+      lastHopBeepIdx: -1,
+      slidePlayed: false,
     };
     animBusyRef.current = true;
     setIsAnimating(true);
+    appSound.playDiceRoll();
 
     const tumbleTimer = window.setInterval(() => {
       const elapsed = performance.now() - now;
@@ -699,6 +703,9 @@ export function SnakesLaddersGame({
       animBusyRef.current = false;
       setDisplayDice(mv.roll);
       setIsAnimating(false);
+      if (stateRef.current?.winnerPeerId) {
+        appSound.playGameWin();
+      }
       for (const p of stateRef.current?.roster || []) {
         const pt = tileCenter(p.pos);
         visualTilesRef.current.set(p.peerId, { x: pt.x, y: pt.y, tile: p.pos });
@@ -735,6 +742,10 @@ export function SnakesLaddersGame({
                 const steps = anim.landed - anim.from;
                 const progress = (afterTumble / anim.hopMs) * steps;
                 const stepIdx = Math.min(steps - 1, Math.floor(progress));
+                if (stepIdx !== anim.lastHopBeepIdx) {
+                  anim.lastHopBeepIdx = stepIdx;
+                  appSound.playPawnHop(stepIdx);
+                }
                 const localT = progress - stepIdx;
                 const pA = tileCenter(anim.from + stepIdx);
                 const pB = tileCenter(anim.from + stepIdx + 1);
@@ -745,6 +756,11 @@ export function SnakesLaddersGame({
                   tile: anim.from + stepIdx + 1,
                 });
               } else if (anim.slideMs > 0) {
+                if (!anim.slidePlayed) {
+                  anim.slidePlayed = true;
+                  if (anim.kind === 'ladder') appSound.playLadderUp();
+                  else if (anim.kind === 'snake') appSound.playSnakeDown();
+                }
                 const slideT = Math.min(1, (afterTumble - anim.hopMs) / anim.slideMs);
                 const ease = slideT < 0.5 ? 2 * slideT * slideT : 1 - Math.pow(-2 * slideT + 2, 2) / 2;
                 const pA = tileCenter(anim.landed);
