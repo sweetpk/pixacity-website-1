@@ -12,6 +12,7 @@ import { GameMenuModal } from './components/hud/GameMenuModal.jsx';
 import { GameOverlayModal } from './components/games/GameOverlayModal.jsx';
 import { GamePortalModal } from './components/arena/GamePortalModal.jsx';
 import { ArenaShooterOverlay } from './components/arena/ArenaShooterOverlay.jsx';
+import { ObstacleRushOverlay } from './components/obstacle/ObstacleRushOverlay.jsx';
 import { ToastStack } from './components/hud/ToastStack.jsx';
 import { LoadingScreen } from './components/common/LoadingScreen.jsx';
 import { ErrorState } from './components/common/ErrorState.jsx';
@@ -116,7 +117,9 @@ export default function App() {
     const { roomState } = session;
     const partySession = roomState.partySession || { phase: 'idle' };
     const isPortalModalOpen = ['choosing', 'voting', 'lobby'].includes(partySession.phase);
-    const isArenaActive = ['playing', 'post_match'].includes(partySession.phase);
+    const isPartyGameActive = ['playing', 'post_match'].includes(partySession.phase);
+    const activePartyGame =
+      partySession.matchPayload?.gameId || partySession.selectedGame || 'arena_shooter';
     const isLocalPresenter =
       Boolean(roomState.presenterId) && roomState.presenterId === roomState.localPeerId;
     const canShareScreen =
@@ -138,7 +141,7 @@ export default function App() {
 
         {!session.loading && (
           <>
-            {!isArenaActive && (
+            {!isPartyGameActive && (
               <TopBar
                 roomId={roomState.roomId}
                 participantCount={roomState.participants.length}
@@ -156,7 +159,7 @@ export default function App() {
             {/* TEMPORARY: remove later */}
             <FpsCounter />
 
-            {!isArenaActive && !session.activeGame && !session.menuOpen && (
+            {!isPartyGameActive && !session.activeGame && !session.menuOpen && (
               <PresentationBanner
                 presenterName={roomState.presenterName}
                 isLocalPresenter={isLocalPresenter}
@@ -171,10 +174,10 @@ export default function App() {
               />
             )}
 
-            <ToastStack toasts={session.toasts} isArenaActive={isArenaActive} />
+            <ToastStack toasts={session.toasts} isArenaActive={isPartyGameActive} />
 
             {/* Desktop subtle unlocked cursor prompt */}
-            {!isArenaActive &&
+            {!isPartyGameActive &&
               !isPortalModalOpen &&
               !device.isMobileLayout &&
               !session.isPointerLocked &&
@@ -192,7 +195,7 @@ export default function App() {
                 </div>
               )}
 
-            {!isArenaActive &&
+            {!isPartyGameActive &&
               !isPortalModalOpen &&
               !device.isMobileLayout &&
               !session.menuOpen &&
@@ -219,7 +222,7 @@ export default function App() {
                 />
               )}
 
-            {!isArenaActive &&
+            {!isPartyGameActive &&
               !isPortalModalOpen &&
               device.isMobileLayout &&
               !session.menuOpen &&
@@ -268,11 +271,12 @@ export default function App() {
                 onCastVote={session.castPartyVote}
                 onUpdateSettings={session.updatePartySettings}
                 onLaunchArena={session.launchPartyArenaMatch}
+                onLaunchObstacleRush={session.launchPartyObstacleRushMatch}
                 onClosePortal={session.closePartySession}
               />
             )}
 
-            {isArenaActive && (
+            {isPartyGameActive && activePartyGame === 'arena_shooter' && (
               <ArenaShooterOverlay
                 key={partySession.matchPayload?.matchId || 'arena'}
                 partySession={partySession}
@@ -303,7 +307,38 @@ export default function App() {
               />
             )}
 
-            {!isArenaActive && (
+            {isPartyGameActive && activePartyGame === 'obstacle_rush' && (
+              <ObstacleRushOverlay
+                key={partySession.matchPayload?.matchId || 'obstacle'}
+                partySession={partySession}
+                roomState={roomState}
+                device={device}
+                micEnabled={session.micEnabled}
+                speakerMuted={session.speakerMuted}
+                masterVolume={session.masterVolume}
+                arenaGameVolume={session.arenaGameVolume}
+                quality={session.quality}
+                sensitivity={session.sensitivity}
+                localMutedPeers={session.localMutedPeers}
+                subscribePartyGamePackets={session.subscribePartyGamePackets}
+                sendPartyGamePacket={session.sendPartyGamePacket}
+                onRegisterPeerLeftHandler={session.registerPartyPeerLeftHandler}
+                onToggleMic={session.toggleMic}
+                onToggleSpeaker={session.toggleSpeaker}
+                onMasterVolumeChange={session.changeMasterVolume}
+                onArenaGameVolumeChange={session.setArenaGameVolume}
+                onQualityChange={session.setQuality}
+                onSensitivityChange={session.setSensitivity}
+                onToggleLocalMutePeer={session.toggleLocalMutePeer}
+                onHostMutePeer={handleHostMutePeer}
+                onFinishMatchAsHost={session.finishPartyMatch}
+                onReturnToLobbyAsHost={session.returnPartyToLobby}
+                onReturnToHangoutAsHost={session.closePartySession}
+                onLaunchAnotherMatchAsHost={session.launchPartyObstacleRushMatch}
+              />
+            )}
+
+            {!isPartyGameActive && (
               <GameMenuModal
                 isOpen={session.menuOpen}
                 device={device}

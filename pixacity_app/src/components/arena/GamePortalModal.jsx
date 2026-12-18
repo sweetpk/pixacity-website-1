@@ -6,11 +6,13 @@ import {
   Droplets,
   Flame,
   Gamepad2,
+  Hand,
   Mic,
   MicOff,
   Play,
   ShieldCheck,
   Sparkles,
+  Timer,
   Trophy,
   Users,
   Vote,
@@ -25,6 +27,7 @@ export function GamePortalModal({
   onCastVote,
   onUpdateSettings,
   onLaunchArena,
+  onLaunchObstacleRush,
   onClosePortal,
 }) {
   const [nowMs, setNowMs] = useState(() => Date.now());
@@ -33,11 +36,18 @@ export function GamePortalModal({
   const participants = roomState?.participants || [];
   const localPeerId = roomState?.localPeerId;
   const vote = partySession?.vote || {};
+  const selectedGame = partySession?.selectedGame || 'arena_shooter';
+  const isObstacleRush = selectedGame === 'obstacle_rush';
   const settings = partySession?.settings || {
     bloodEnabled: true,
     fillBots: true,
     botDifficulty: 'hard',
     scoreLimit: 20,
+    rushDifficulty: 'standard',
+    rushPushEnabled: true,
+    rushFillBots: true,
+    rushBotDifficulty: 'spicy',
+    rushDurationSec: 150,
   };
 
   useEffect(() => {
@@ -70,7 +80,9 @@ export function GamePortalModal({
                   ? 'Initiate Game Session'
                   : phase === 'voting'
                     ? 'Party Game Vote'
-                    : 'Arena Shooter · Match Lobby'}
+                    : isObstacleRush
+                      ? 'Obstacle Rush · Race Lobby'
+                      : 'Arena Shooter · Match Lobby'}
               </h2>
               <p className="text-[11px] sm:text-xs text-[#475569] font-semibold truncate">
                 {phase === 'choosing'
@@ -81,7 +93,9 @@ export function GamePortalModal({
                       : vote.tieBreak
                         ? 'It is a draw — host breaks the tie!'
                         : 'Vote finished'
-                    : 'Customize rules before dropping into the Chowk'}
+                    : isObstacleRush
+                      ? 'Customize chaos & shoving rules before the Sky Stadium race'
+                      : 'Customize rules before dropping into the Chowk'}
               </p>
             </div>
           </div>
@@ -143,27 +157,32 @@ export function GamePortalModal({
                     </div>
                   </button>
 
-                  {/* Obstacle Rush Card (Coming Soon) */}
-                  <div className="rounded-2xl bg-[#f1f5f9] border-2 border-[#111111]/40 p-4 flex flex-col justify-between gap-3 opacity-80">
+                  {/* Obstacle Rush Card */}
+                  <button
+                    type="button"
+                    onClick={() => onSelectGame('obstacle_rush')}
+                    className="pix-btn text-left rounded-2xl bg-[#e0f2fe] hover:bg-[#bae6fd] p-4 flex flex-col justify-between gap-3 cursor-pointer"
+                  >
                     <div>
                       <div className="flex items-center justify-between gap-2">
-                        <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[#64748b] text-white text-[11px] font-extrabold">
+                        <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[#0ea5e9] text-white text-[11px] font-extrabold border border-[#111111]">
                           <Sparkles className="w-3 h-3" />
-                          COMING SOON
+                          LIVE NOW
                         </span>
-                        <span className="text-[11px] font-extrabold text-[#64748b]">PARKOUR</span>
+                        <span className="text-[11px] font-extrabold text-[#0369a1]">PARKOUR · 3D</span>
                       </div>
-                      <h3 className="font-display text-lg font-extrabold text-[#334155] mt-2.5">
+                      <h3 className="font-display text-lg font-extrabold text-[#111111] mt-2.5">
                         Obstacle Rush
                       </h3>
-                      <p className="text-xs text-[#64748b] font-semibold mt-1 leading-relaxed">
-                        Party knockout obstacle race. Currently under construction — coming in the next update!
+                      <p className="text-xs text-[#334155] font-semibold mt-1 leading-relaxed">
+                        165m Sky Stadium knockout race! Crumbling stones, spinning sweepers, swinging pendulums &amp; chaotic shoving.
                       </p>
                     </div>
-                    <div className="pt-2 border-t border-[#111111]/10 text-[11px] font-bold text-[#64748b]">
-                      Available in voting poll or after release
+                    <div className="flex items-center justify-between pt-2 border-t border-[#111111]/15">
+                      <span className="text-xs font-extrabold text-[#111111]">Open Race Lobby</span>
+                      <span className="text-sm font-extrabold">→</span>
                     </div>
-                  </div>
+                  </button>
                 </div>
 
                 {/* Party Vote Action */}
@@ -255,7 +274,7 @@ export function GamePortalModal({
                   </span>
                 </div>
                 <p className="text-xs text-[#475569] font-semibold">
-                  Obstacle Race · Coming Soon
+                  Sky Stadium Race · Parkour &amp; Shoving
                 </p>
                 <div className="flex flex-wrap gap-1 min-h-[22px]">
                   {rushVoters.map((p) => (
@@ -275,7 +294,7 @@ export function GamePortalModal({
               </button>
             </div>
 
-            {/* Tie-break or Coming Soon outcome */}
+            {/* Tie-break outcome */}
             {!vote.active && vote.tieBreak && (
               <div className="rounded-2xl bg-[#fef3c7] border-2 border-[#111111] p-4 flex flex-col sm:flex-row items-center justify-between gap-3">
                 <div className="text-xs font-extrabold text-[#111111]">
@@ -283,7 +302,7 @@ export function GamePortalModal({
                   {isHost ? 'Choose which game to launch:' : 'Waiting for host to break the tie...'}
                 </div>
                 {isHost && (
-                  <div className="flex items-center gap-2 shrink-0">
+                  <div className="flex flex-wrap items-center gap-2 shrink-0">
                     <button
                       type="button"
                       onClick={() => onSelectGame('arena_shooter')}
@@ -293,37 +312,10 @@ export function GamePortalModal({
                     </button>
                     <button
                       type="button"
-                      onClick={onClosePortal}
-                      className="pix-btn px-3.5 py-1.5 rounded-full bg-white text-xs font-extrabold cursor-pointer"
+                      onClick={() => onSelectGame('obstacle_rush')}
+                      className="pix-btn px-3.5 py-1.5 rounded-full bg-[#bae6fd] text-xs font-extrabold cursor-pointer"
                     >
-                      Cancel
-                    </button>
-                  </div>
-                )}
-              </div>
-            )}
-
-            {!vote.active && vote.winner === 'obstacle_rush' && (
-              <div className="rounded-2xl bg-[#eaf5ff] border-2 border-[#111111] p-4 flex flex-col sm:flex-row items-center justify-between gap-3">
-                <div className="text-xs font-extrabold text-[#111111]">
-                  Obstacle Rush won the vote, but it is still Coming Soon!{' '}
-                  {isHost ? 'Play Arena Shooter instead or return to hangout.' : 'Waiting for host...'}
-                </div>
-                {isHost && (
-                  <div className="flex items-center gap-2 shrink-0">
-                    <button
-                      type="button"
-                      onClick={() => onSelectGame('arena_shooter')}
-                      className="pix-btn px-3.5 py-1.5 rounded-full bg-[#ffd500] text-xs font-extrabold cursor-pointer"
-                    >
-                      Play Arena Shooter
-                    </button>
-                    <button
-                      type="button"
-                      onClick={onClosePortal}
-                      className="pix-btn px-3.5 py-1.5 rounded-full bg-white text-xs font-extrabold cursor-pointer"
-                    >
-                      Back to Hangout
+                      Pick Obstacle Rush
                     </button>
                   </div>
                 )}
@@ -376,127 +368,271 @@ export function GamePortalModal({
               <div className="rounded-2xl bg-[#fff9d6] border-2 border-[#111111] p-2.5 flex flex-col gap-2">
                 <div className="flex items-center justify-between">
                   <span className="text-xs font-extrabold uppercase tracking-wide text-[#111111]">
-                    Match Rules
+                    {isObstacleRush ? 'Race Rules' : 'Match Rules'}
                   </span>
                   <span className="text-[10px] font-extrabold text-[#64748b]">
                     {isHost ? 'Host Controls' : 'Host Controlled'}
                   </span>
                 </div>
 
-                {/* Blood Effects Toggle */}
-                <div className="flex items-center justify-between gap-2 bg-white rounded-xl border border-[#111111]/25 p-2">
-                  <div className="flex items-center gap-2 min-w-0">
-                    {settings.bloodEnabled ? (
-                      <Droplets className="w-4 h-4 text-[#dc2626] shrink-0" />
-                    ) : (
-                      <ShieldCheck className="w-4 h-4 text-[#16a34a] shrink-0" />
-                    )}
-                    <div className="min-w-0">
-                      <div className="text-xs font-extrabold text-[#111111]">Blood &amp; Dismemberment</div>
-                      <div className="text-[10px] font-semibold text-[#475569]">
-                        {settings.bloodEnabled
-                          ? 'Gore, limb-loss & bleeding active'
-                          : 'Family-friendly clean ragdolls'}
+                {isObstacleRush ? (
+                  <>
+                    {/* Shoving / Pushing Toggle */}
+                    <div className="flex items-center justify-between gap-2 bg-white rounded-xl border border-[#111111]/25 p-2">
+                      <div className="flex items-center gap-2 min-w-0">
+                        <Hand className="w-4 h-4 text-[#ff5c7a] shrink-0" />
+                        <div className="min-w-0">
+                          <div className="text-xs font-extrabold text-[#111111]">Player Shoving</div>
+                          <div className="text-[10px] font-semibold text-[#475569]">
+                            {settings.rushPushEnabled
+                              ? 'Push rivals off platforms & into sweepers'
+                              : 'Clean parkour race (no pushing)'}
+                          </div>
+                        </div>
                       </div>
-                    </div>
-                  </div>
-                  <button
-                    type="button"
-                    disabled={!isHost}
-                    onClick={() => onUpdateSettings({ bloodEnabled: !settings.bloodEnabled })}
-                    className={`px-3 py-1 rounded-full border-2 border-[#111111] text-[11px] font-extrabold shrink-0 cursor-pointer disabled:opacity-75 disabled:cursor-default ${
-                      settings.bloodEnabled
-                        ? 'bg-[#fee2e2] text-[#b91c1c]'
-                        : 'bg-[#dcfce7] text-[#15803d]'
-                    }`}
-                  >
-                    {settings.bloodEnabled ? 'ON' : 'OFF'}
-                  </button>
-                </div>
-
-                {/* Fill with AI Bots */}
-                <div className="flex items-center justify-between gap-2 bg-white rounded-xl border border-[#111111]/25 p-2">
-                  <div className="flex items-center gap-2">
-                    <Bot className="w-4 h-4 text-[#0662d1] shrink-0" />
-                    <div>
-                      <div className="text-xs font-extrabold text-[#111111]">Fill with AI Bots</div>
-                      <div className="text-[10px] font-semibold text-[#475569]">
-                        Adds smart bots up to 4+ fighters
-                      </div>
-                    </div>
-                  </div>
-                  <button
-                    type="button"
-                    disabled={!isHost}
-                    onClick={() => onUpdateSettings({ fillBots: !settings.fillBots })}
-                    className={`px-3 py-1 rounded-full border-2 border-[#111111] text-[11px] font-extrabold shrink-0 cursor-pointer disabled:opacity-75 disabled:cursor-default ${
-                      settings.fillBots ? 'bg-[#ffd500] text-[#111111]' : 'bg-[#f1f5f9] text-[#475569]'
-                    }`}
-                  >
-                    {settings.fillBots ? 'ON' : 'OFF'}
-                  </button>
-                </div>
-
-                {/* Bot Difficulty (when bots ON) */}
-                {settings.fillBots && (
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-[11px] font-extrabold text-[#111111] inline-flex items-center gap-1">
-                      <Flame className="w-3.5 h-3.5 text-[#ff6b1a]" />
-                      Bot Skill
-                    </span>
-                    <div className="flex items-center gap-1">
-                      {[
-                        ['normal', 'Casual'],
-                        ['hard', 'Veteran'],
-                        ['nightmare', 'Apex'],
-                      ].map(([val, lbl]) => (
-                        <button
-                          key={val}
-                          type="button"
-                          disabled={!isHost}
-                          onClick={() => onUpdateSettings({ botDifficulty: val })}
-                          className={`px-2.5 py-1 rounded-full border border-[#111111] text-[11px] font-extrabold cursor-pointer disabled:cursor-default ${
-                            settings.botDifficulty === val
-                              ? 'bg-[#111111] text-white'
-                              : 'bg-white text-[#111111]'
-                          }`}
-                        >
-                          {lbl}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-                )}
-
-                {/* Kill Limit */}
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-[11px] font-extrabold text-[#111111] inline-flex items-center gap-1">
-                    <Trophy className="w-3.5 h-3.5 text-[#f59e0b]" />
-                    Kill Limit
-                  </span>
-                  <div className="flex items-center gap-1">
-                    {[15, 20, 30].map((lim) => (
                       <button
-                        key={lim}
                         type="button"
                         disabled={!isHost}
-                        onClick={() => onUpdateSettings({ scoreLimit: lim })}
-                        className={`px-2.5 py-1 rounded-full border border-[#111111] text-[11px] font-extrabold cursor-pointer disabled:cursor-default ${
-                          settings.scoreLimit === lim
-                            ? 'bg-[#111111] text-white'
-                            : 'bg-white text-[#111111]'
+                        onClick={() => onUpdateSettings({ rushPushEnabled: !settings.rushPushEnabled })}
+                        className={`px-3 py-1 rounded-full border-2 border-[#111111] text-[11px] font-extrabold shrink-0 cursor-pointer disabled:opacity-75 disabled:cursor-default ${
+                          settings.rushPushEnabled
+                            ? 'bg-[#ffedd5] text-[#c2410c]'
+                            : 'bg-[#f1f5f9] text-[#475569]'
                         }`}
                       >
-                        {lim}
+                        {settings.rushPushEnabled ? 'ON' : 'OFF'}
                       </button>
-                    ))}
-                  </div>
-                </div>
+                    </div>
+
+                    {/* Course Intensity */}
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[11px] font-extrabold text-[#111111] inline-flex items-center gap-1">
+                        <Flame className="w-3.5 h-3.5 text-[#ff6b1a]" />
+                        Course Speed
+                      </span>
+                      <div className="flex items-center gap-1">
+                        {[
+                          ['standard', 'Standard'],
+                          ['chaos', 'Turbo Chaos'],
+                        ].map(([val, lbl]) => (
+                          <button
+                            key={val}
+                            type="button"
+                            disabled={!isHost}
+                            onClick={() => onUpdateSettings({ rushDifficulty: val })}
+                            className={`px-2.5 py-1 rounded-full border border-[#111111] text-[11px] font-extrabold cursor-pointer disabled:cursor-default ${
+                              settings.rushDifficulty === val
+                                ? 'bg-[#111111] text-white'
+                                : 'bg-white text-[#111111]'
+                            }`}
+                          >
+                            {lbl}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    {/* Fill with AI Bot Racers */}
+                    <div className="flex items-center justify-between gap-2 bg-white rounded-xl border border-[#111111]/25 p-2">
+                      <div className="flex items-center gap-2">
+                        <Bot className="w-4 h-4 text-[#0662d1] shrink-0" />
+                        <div>
+                          <div className="text-xs font-extrabold text-[#111111]">AI Bot Racers</div>
+                          <div className="text-[10px] font-semibold text-[#475569]">
+                            Fills grid up to 6+ chaotic runners
+                          </div>
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        disabled={!isHost}
+                        onClick={() => onUpdateSettings({ rushFillBots: !settings.rushFillBots })}
+                        className={`px-3 py-1 rounded-full border-2 border-[#111111] text-[11px] font-extrabold shrink-0 cursor-pointer disabled:opacity-75 disabled:cursor-default ${
+                          settings.rushFillBots ? 'bg-[#ffd500] text-[#111111]' : 'bg-[#f1f5f9] text-[#475569]'
+                        }`}
+                      >
+                        {settings.rushFillBots ? 'ON' : 'OFF'}
+                      </button>
+                    </div>
+
+                    {/* Bot Aggression */}
+                    {settings.rushFillBots && (
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-[11px] font-extrabold text-[#111111] inline-flex items-center gap-1">
+                          <Sparkles className="w-3.5 h-3.5 text-[#ff5c7a]" />
+                          Bot Attitude
+                        </span>
+                        <div className="flex items-center gap-1">
+                          {[
+                            ['casual', 'Chill'],
+                            ['spicy', 'Mean'],
+                            ['ruthless', 'Chaos'],
+                          ].map(([val, lbl]) => (
+                            <button
+                              key={val}
+                              type="button"
+                              disabled={!isHost}
+                              onClick={() => onUpdateSettings({ rushBotDifficulty: val })}
+                              className={`px-2.5 py-1 rounded-full border border-[#111111] text-[11px] font-extrabold cursor-pointer disabled:cursor-default ${
+                                settings.rushBotDifficulty === val
+                                  ? 'bg-[#111111] text-white'
+                                  : 'bg-white text-[#111111]'
+                              }`}
+                            >
+                              {lbl}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+
+                    {/* Round Time Limit */}
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[11px] font-extrabold text-[#111111] inline-flex items-center gap-1">
+                        <Timer className="w-3.5 h-3.5 text-[#0662d1]" />
+                        Time Limit
+                      </span>
+                      <div className="flex items-center gap-1">
+                        {[120, 150, 180].map((sec) => (
+                          <button
+                            key={sec}
+                            type="button"
+                            disabled={!isHost}
+                            onClick={() => onUpdateSettings({ rushDurationSec: sec })}
+                            className={`px-2.5 py-1 rounded-full border border-[#111111] text-[11px] font-extrabold cursor-pointer disabled:cursor-default ${
+                              settings.rushDurationSec === sec
+                                ? 'bg-[#111111] text-white'
+                                : 'bg-white text-[#111111]'
+                            }`}
+                          >
+                            {sec}s
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  </>
+                ) : (
+                  <>
+                    {/* Blood Effects Toggle */}
+                    <div className="flex items-center justify-between gap-2 bg-white rounded-xl border border-[#111111]/25 p-2">
+                      <div className="flex items-center gap-2 min-w-0">
+                        {settings.bloodEnabled ? (
+                          <Droplets className="w-4 h-4 text-[#dc2626] shrink-0" />
+                        ) : (
+                          <ShieldCheck className="w-4 h-4 text-[#16a34a] shrink-0" />
+                        )}
+                        <div className="min-w-0">
+                          <div className="text-xs font-extrabold text-[#111111]">Blood &amp; Dismemberment</div>
+                          <div className="text-[10px] font-semibold text-[#475569]">
+                            {settings.bloodEnabled
+                              ? 'Gore, limb-loss & bleeding active'
+                              : 'Family-friendly clean ragdolls'}
+                          </div>
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        disabled={!isHost}
+                        onClick={() => onUpdateSettings({ bloodEnabled: !settings.bloodEnabled })}
+                        className={`px-3 py-1 rounded-full border-2 border-[#111111] text-[11px] font-extrabold shrink-0 cursor-pointer disabled:opacity-75 disabled:cursor-default ${
+                          settings.bloodEnabled
+                            ? 'bg-[#fee2e2] text-[#b91c1c]'
+                            : 'bg-[#dcfce7] text-[#15803d]'
+                        }`}
+                      >
+                        {settings.bloodEnabled ? 'ON' : 'OFF'}
+                      </button>
+                    </div>
+
+                    {/* Fill with AI Bots */}
+                    <div className="flex items-center justify-between gap-2 bg-white rounded-xl border border-[#111111]/25 p-2">
+                      <div className="flex items-center gap-2">
+                        <Bot className="w-4 h-4 text-[#0662d1] shrink-0" />
+                        <div>
+                          <div className="text-xs font-extrabold text-[#111111]">Fill with AI Bots</div>
+                          <div className="text-[10px] font-semibold text-[#475569]">
+                            Adds smart bots up to 4+ fighters
+                          </div>
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        disabled={!isHost}
+                        onClick={() => onUpdateSettings({ fillBots: !settings.fillBots })}
+                        className={`px-3 py-1 rounded-full border-2 border-[#111111] text-[11px] font-extrabold shrink-0 cursor-pointer disabled:opacity-75 disabled:cursor-default ${
+                          settings.fillBots ? 'bg-[#ffd500] text-[#111111]' : 'bg-[#f1f5f9] text-[#475569]'
+                        }`}
+                      >
+                        {settings.fillBots ? 'ON' : 'OFF'}
+                      </button>
+                    </div>
+
+                    {/* Bot Difficulty (when bots ON) */}
+                    {settings.fillBots && (
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-[11px] font-extrabold text-[#111111] inline-flex items-center gap-1">
+                          <Flame className="w-3.5 h-3.5 text-[#ff6b1a]" />
+                          Bot Skill
+                        </span>
+                        <div className="flex items-center gap-1">
+                          {[
+                            ['normal', 'Casual'],
+                            ['hard', 'Veteran'],
+                            ['nightmare', 'Apex'],
+                          ].map(([val, lbl]) => (
+                            <button
+                              key={val}
+                              type="button"
+                              disabled={!isHost}
+                              onClick={() => onUpdateSettings({ botDifficulty: val })}
+                              className={`px-2.5 py-1 rounded-full border border-[#111111] text-[11px] font-extrabold cursor-pointer disabled:cursor-default ${
+                                settings.botDifficulty === val
+                                  ? 'bg-[#111111] text-white'
+                                  : 'bg-white text-[#111111]'
+                              }`}
+                            >
+                              {lbl}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+
+                    {/* Kill Limit */}
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[11px] font-extrabold text-[#111111] inline-flex items-center gap-1">
+                        <Trophy className="w-3.5 h-3.5 text-[#f59e0b]" />
+                        Kill Limit
+                      </span>
+                      <div className="flex items-center gap-1">
+                        {[15, 20, 30].map((lim) => (
+                          <button
+                            key={lim}
+                            type="button"
+                            disabled={!isHost}
+                            onClick={() => onUpdateSettings({ scoreLimit: lim })}
+                            className={`px-2.5 py-1 rounded-full border border-[#111111] text-[11px] font-extrabold cursor-pointer disabled:cursor-default ${
+                              settings.scoreLimit === lim
+                                ? 'bg-[#111111] text-white'
+                                : 'bg-white text-[#111111]'
+                            }`}
+                          >
+                            {lim}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  </>
+                )}
               </div>
             </div>
 
             <div className="rounded-xl bg-[#eaf5ff] border border-[#111111]/25 px-3 py-1.5 text-[11px] font-bold text-[#334155] flex flex-wrap items-center justify-between gap-2">
-              <span>Mode: Free-For-All · 3 Weapons (Knife, Rifle, Frag) · Health Pickups (No Armor)</span>
+              <span>
+                {isObstacleRush
+                  ? '5 Sections · 4 Checkpoints · Rotating Sweepers, Sliders, Pendulums & Shoving'
+                  : 'Mode: Free-For-All · 3 Weapons (Knife, Rifle, Frag) · Health Pickups (No Armor)'}
+              </span>
               <span>Voice auto-switches to Global</span>
             </div>
 
@@ -513,16 +649,16 @@ export function GamePortalModal({
                   </button>
                   <button
                     type="button"
-                    onClick={() => onLaunchArena?.()}
+                    onClick={() => (isObstacleRush ? onLaunchObstacleRush?.() : onLaunchArena?.())}
                     className="pix-btn px-5 py-2 rounded-full bg-[#ffd500] hover:bg-[#ffdf38] text-xs sm:text-sm font-extrabold text-[#111111] inline-flex items-center gap-2 cursor-pointer"
                   >
                     <Play className="w-4 h-4 fill-current" />
-                    <span>Launch Arena Shooter</span>
+                    <span>{isObstacleRush ? 'Launch Obstacle Rush' : 'Launch Arena Shooter'}</span>
                   </button>
                 </>
               ) : (
                 <div className="w-full text-center text-xs font-extrabold text-[#0662d1] py-1">
-                  Waiting for host to launch Arena Shooter...
+                  Waiting for host to launch {isObstacleRush ? 'Obstacle Rush' : 'Arena Shooter'}...
                 </div>
               )}
             </div>

@@ -7,6 +7,7 @@ import { SignalingClient } from '../networking/SignalingClient.js';
 import { RoomController } from '../networking/RoomController.js';
 import { ArenaEngine } from '../engine/arena/ArenaEngine.js';
 import { ARENA_SPAWN_POINTS } from '../engine/arena/arenaConfig.js';
+import { ObstacleEngine } from '../engine/obstacle/ObstacleEngine.js';
 
 const INITIAL_ROOM_STATE = {
   roomId: '',
@@ -23,7 +24,18 @@ const INITIAL_ROOM_STATE = {
     phase: 'idle',
     selectedGame: null,
     vote: { active: false, options: ['arena_shooter', 'obstacle_rush'], votes: {}, endsAt: 0, tieBreak: false, winner: null },
-    settings: { bloodEnabled: true, fillBots: true, botDifficulty: 'hard', scoreLimit: 20, matchDurationSec: 300 },
+    settings: {
+      bloodEnabled: true,
+      fillBots: true,
+      botDifficulty: 'hard',
+      scoreLimit: 20,
+      matchDurationSec: 300,
+      rushDifficulty: 'standard',
+      rushPushEnabled: true,
+      rushFillBots: true,
+      rushBotDifficulty: 'spicy',
+      rushDurationSec: 150,
+    },
     matchPayload: null,
     standings: null,
   },
@@ -433,6 +445,16 @@ export function useRoomSession(deviceProfile) {
       ctrl.getParticipantList(),
       ctrl.partySession.settings,
       spawnList
+    );
+    ctrl.launchPartyMatchAsHost(payload);
+  }, []);
+
+  const launchPartyObstacleRushMatch = useCallback(() => {
+    const ctrl = controllerRef.current;
+    if (!ctrl?.isHost) return;
+    const payload = ObstacleEngine.buildMatchPayload(
+      ctrl.getParticipantList(),
+      ctrl.partySession.settings
     );
     ctrl.launchPartyMatchAsHost(payload);
   }, []);
@@ -1010,6 +1032,7 @@ export function useRoomSession(deviceProfile) {
     castPartyVote,
     updatePartySettings,
     launchPartyArenaMatch,
+    launchPartyObstacleRushMatch,
     finishPartyMatch,
     returnPartyToLobby,
     closePartySession,

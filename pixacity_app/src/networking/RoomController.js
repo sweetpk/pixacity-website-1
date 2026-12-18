@@ -28,6 +28,11 @@ function createIdlePartySession() {
       botDifficulty: 'hard',
       scoreLimit: 20,
       matchDurationSec: 300,
+      rushDifficulty: 'standard',
+      rushPushEnabled: true,
+      rushFillBots: true,
+      rushBotDifficulty: 'spicy',
+      rushDurationSec: 150,
     },
     matchPayload: null,
     standings: null,
@@ -76,6 +81,15 @@ function normalizePartySession(incoming, useRemainingMs = false) {
         ? Number(settings.scoreLimit)
         : 20,
       matchDurationSec: Number(settings.matchDurationSec) || 300,
+      rushDifficulty: settings.rushDifficulty === 'chaos' ? 'chaos' : 'standard',
+      rushPushEnabled: settings.rushPushEnabled !== false,
+      rushFillBots: settings.rushFillBots !== false,
+      rushBotDifficulty: ['casual', 'spicy', 'ruthless'].includes(settings.rushBotDifficulty)
+        ? settings.rushBotDifficulty
+        : 'spicy',
+      rushDurationSec: [120, 150, 180].includes(Number(settings.rushDurationSec))
+        ? Number(settings.rushDurationSec)
+        : 150,
     },
     matchPayload: incoming.matchPayload ? { ...incoming.matchPayload } : null,
     standings: Array.isArray(incoming.standings)
@@ -497,7 +511,8 @@ export class RoomController {
       v.tieBreak = false;
       v.winner = 'obstacle_rush';
       this.partySession.selectedGame = 'obstacle_rush';
-      this.callbacks.onToast?.('Obstacle Rush won the vote (Coming Soon)!', 'info');
+      this.partySession.phase = 'lobby';
+      this.callbacks.onToast?.('Party voted for Obstacle Rush!', 'success');
     } else {
       v.tieBreak = true;
       v.winner = null;
@@ -1260,10 +1275,10 @@ export class RoomController {
 
   selectPartyGameAsHost(gameId) {
     if (!this.isHost) return;
-    if (gameId !== 'arena_shooter') return;
+    if (gameId !== 'arena_shooter' && gameId !== 'obstacle_rush') return;
     this._clearPartyVoteTimer();
     this.partySession.phase = 'lobby';
-    this.partySession.selectedGame = 'arena_shooter';
+    this.partySession.selectedGame = gameId;
     this.partySession.vote.active = false;
     this.partySession.vote.tieBreak = false;
     this.partySession.standings = null;
@@ -1323,7 +1338,8 @@ export class RoomController {
     if (!this.isHost) return;
     this._clearPartyVoteTimer();
     this.partySession.phase = 'playing';
-    this.partySession.selectedGame = 'arena_shooter';
+    this.partySession.selectedGame =
+      matchPayload?.gameId || this.partySession.selectedGame || 'arena_shooter';
     this.partySession.matchPayload = matchPayload
       ? {
           ...matchPayload,
@@ -1345,7 +1361,7 @@ export class RoomController {
     if (!this.isHost) return;
     this._clearPartyVoteTimer();
     this.partySession.phase = 'lobby';
-    this.partySession.selectedGame = 'arena_shooter';
+    this.partySession.selectedGame = this.partySession.selectedGame || 'arena_shooter';
     this.partySession.matchPayload = null;
     this.partySession.standings = null;
     this._broadcastPartySession();
