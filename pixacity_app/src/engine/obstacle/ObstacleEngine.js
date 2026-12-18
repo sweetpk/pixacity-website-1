@@ -1311,29 +1311,30 @@ export class ObstacleEngine {
   _updateCamera(dt, snap = false) {
     if (this.state === 'podium') {
       this._podiumCamTime += dt;
-      const targetPodiumFov = 60;
+      const aspect = this.camera.aspect || 1.6;
+      const targetPodiumFov = aspect >= 1.15 ? 44 : 56;
       if (Math.abs(this.camera.fov - targetPodiumFov) > 0.05) {
         this.camera.fov += (targetPodiumFov - this.camera.fov) * Math.min(1, dt * 6);
         this.camera.updateProjectionMatrix();
       }
 
-      const aspect = this.camera.aspect || 1.6;
       const tanHalfFov = Math.tan(THREE.MathUtils.degToRad(this.camera.fov * 0.5));
-      const swayX = Math.sin(this._podiumCamTime * 0.55) * 0.24;
+      const swayX = Math.sin(this._podiumCamTime * 0.5) * 0.22;
       const swayY = Math.cos(this._podiumCamTime * 0.42) * 0.08;
 
       if (aspect >= 1.15) {
-        // Widescreen (Desktop & Mobile Landscape): frame podium cleanly on the left stage,
-        // leaving the right ~32-38% open for the docked Leaderboard panel.
-        const dist = Math.max(9.0, Math.min(11.6, 6.45 / Math.max(0.55, tanHalfFov * aspect * 0.52)));
+        // Widescreen (Desktop & Mobile Landscape): close, tight low-angle 3/4 hero framing
+        // on the left stage, keeping the right leaderboard panel clear.
+        const minHalfW = this.isTouchMode ? 5.15 : 4.75;
+        const dist = Math.max(5.9, Math.min(9.2, minHalfW / Math.max(0.35, tanHalfFov * aspect)));
         const halfW = dist * tanHalfFov * aspect;
-        const shiftX = halfW * (this.isTouchMode ? 0.37 : 0.33);
-        _camTargetPos.set(shiftX + 0.35 + swayX, 5.70 + swayY, -160.2 + dist);
-        _camLookAt.set(shiftX, 4.95, -160.2);
+        const shiftX = halfW * (this.isTouchMode ? 0.35 : 0.28);
+        _camTargetPos.set(shiftX + 0.95 + swayX, 4.85 + swayY, -160.2 + dist);
+        _camLookAt.set(shiftX, 5.32, -160.2);
       } else {
-        // Portrait fallback: pull back slightly so all 3 podium blocks fit horizontally above bottom panel
-        _camTargetPos.set(swayX, 6.45 + swayY, -145.8);
-        _camLookAt.set(0, 3.35, -160.2);
+        // Portrait fallback: pull back so all 3 podium blocks fit horizontally above bottom panel
+        _camTargetPos.set(swayX, 5.8 + swayY, -146.2);
+        _camLookAt.set(0, 3.65, -160.2);
       }
 
       if (snap || !this._camInit) {
