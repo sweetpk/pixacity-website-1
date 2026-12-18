@@ -273,6 +273,8 @@ export class ObstacleAvatarAnimator {
     let armR = walkArmR * groundWeight + jumpArmFwd;
     let armOutL = 6 + this.moveBlend * 4 + jumpArmOut;
     let armOutR = armOutL;
+    let armYawL = 0;
+    let armYawR = 0;
     let elbowL = walkElbowL * groundWeight + airBlend * 32;
     let elbowR = walkElbowR * groundWeight + airBlend * 32;
 
@@ -351,31 +353,145 @@ export class ObstacleAvatarAnimator {
     }
 
     // -------------------------------------------------------------------------
-    // 3. Victory Celebration Hop & Fist Pumps
+    // 3. Podium / Victory Dance: 3x Alternating Dabs -> Cheeky 6x Twerk Loop!
     // -------------------------------------------------------------------------
     let celebrateHipLift = 0;
     if (this.celebrateBlend > 0.005) {
       const cb = this.celebrateBlend;
-      const ct = this.celebrateTime;
-      const hopPhase = Math.abs(Math.sin(ct * 7.2));
-      celebrateHipLift = hopPhase * 0.14 * cb;
+      const cycleDur = 5.6;
+      const cycT = this.celebrateTime % cycleDur;
 
-      const fistL = 132 + Math.sin(ct * 10.5) * 26;
-      const fistR = 132 - Math.sin(ct * 10.5) * 26;
-      armL = lerp(armL, fistL, cb);
-      armR = lerp(armR, fistR, cb);
-      armOutL = lerp(armOutL, 28 + Math.cos(ct * 5.2) * 8, cb);
-      armOutR = lerp(armOutR, 28 - Math.cos(ct * 5.2) * 8, cb);
-      elbowL = lerp(elbowL, 38 + Math.sin(ct * 10.5) * 18, cb);
-      elbowR = lerp(elbowR, 38 - Math.sin(ct * 10.5) * 18, cb);
-      legL = lerp(legL, hopPhase * 20, cb);
-      legR = lerp(legR, hopPhase * 20, cb);
-      kneeL = lerp(kneeL, hopPhase * 34, cb);
-      kneeR = lerp(kneeR, hopPhase * 34, cb);
-      spinePitch = lerp(spinePitch, -6 + Math.sin(ct * 7.2) * 6, cb);
-      chestPitch = lerp(chestPitch, -8, cb);
-      chestYaw = lerp(chestYaw, Math.sin(ct * 5.2) * 12, cb);
-      headPitch = lerp(headPitch, -10 + Math.sin(ct * 14) * 5, cb);
+      let cHipsPitch = 0;
+      let cHipsYaw = 0;
+      let cHipsRoll = 0;
+      let cSpinePitch = 0;
+      let cChestPitch = 0;
+      let cChestYaw = 0;
+      let cHeadPitch = 0;
+      let cHeadYaw = 0;
+      let cHeadRoll = 0;
+      let cArmL = armL;
+      let cArmR = armR;
+      let cArmOutL = armOutL;
+      let cArmOutR = armOutR;
+      let cArmYawL = 0;
+      let cArmYawR = 0;
+      let cElbowL = elbowL;
+      let cElbowR = elbowR;
+      let cLegL = 0;
+      let cLegR = 0;
+      let cKneeL = 0;
+      let cKneeR = 0;
+      let cAbd = 6;
+      let cFoot = 0;
+      let cHipY = 0;
+
+      if (cycT < 2.5) {
+        // Phase A (0..2.5s): 3 snappy alternating dabs!
+        const dabSeg = cycT / (2.5 / 3);
+        const dabIdx = Math.min(2, Math.floor(dabSeg));
+        const u = dabSeg - dabIdx;
+        const dir = dabIdx % 2 === 0 ? 1 : -1;
+        const snap = easeOutBack(clamp01(u / 0.38));
+        const settle = 1 - smoothstep(0.76, 1.0, u) * 0.65;
+        const p = snap * settle;
+
+        cArmL = dir > 0 ? lerp(25, 86, p) : lerp(30, 124, p);
+        cArmR = dir > 0 ? lerp(30, 124, p) : lerp(25, 86, p);
+        cArmOutL = dir > 0 ? lerp(12, -32, p) : lerp(18, 66, p);
+        cArmOutR = dir > 0 ? lerp(18, 66, p) : lerp(12, -32, p);
+        cArmYawL = (dir > 0 ? 52 : -18) * p;
+        cArmYawR = (dir > 0 ? 18 : -52) * p;
+        cElbowL = dir > 0 ? lerp(24, 114, p) : lerp(20, 6, p);
+        cElbowR = dir > 0 ? lerp(20, 6, p) : lerp(24, 114, p);
+
+        cHeadPitch = 32 * p;
+        cHeadYaw = 26 * dir * p;
+        cHeadRoll = 14 * dir * p;
+        cChestYaw = -18 * dir * p;
+        cSpinePitch = 10 * p;
+        cChestPitch = 8 * p;
+        cHipsYaw = -10 * dir * p;
+        cLegL = 16 * p;
+        cLegR = 16 * p;
+        cKneeL = 30 * p;
+        cKneeR = 30 * p;
+        cAbd = 6 + 6 * p;
+        cHipY = Math.sin(u * Math.PI) * 0.045 - 0.04 * p;
+      } else {
+        // Phase B (2.5..5.6s): Turn 3/4 rear -> Drop & Twerk 6 bouncy pops -> Spin back
+        let turnBlend = 1.0;
+        if (cycT < 2.95) {
+          turnBlend = smoothstep(2.5, 2.95, cycT);
+        } else if (cycT > 5.15) {
+          turnBlend = 1 - smoothstep(5.15, 5.6, cycT);
+        }
+
+        const twerkElapsed = Math.max(0, Math.min(2.2, cycT - 2.95));
+        const twerkPhase = (twerkElapsed / 2.2) * (Math.PI * 2 * 6); // 6 bouncy twerk pops
+        const rawWave = 0.5 + 0.5 * Math.sin(twerkPhase - Math.PI * 0.5);
+        const pop = Math.pow(rawWave, 1.6);
+        const sway = Math.sin(twerkPhase * 0.5);
+
+        cHipsYaw = lerp(0, 145, turnBlend) + sway * 11 * turnBlend;
+        cHipsPitch = (20 + pop * 38) * turnBlend;
+        cHipsRoll = sway * 13 * turnBlend;
+
+        cSpinePitch = (36 - pop * 30) * turnBlend;
+        cChestPitch = (14 - pop * 10) * turnBlend;
+        cChestYaw = -14 * turnBlend + sway * 5 * turnBlend;
+
+        // Glance cheekily back over shoulder toward camera!
+        cHeadYaw = -54 * turnBlend;
+        cHeadPitch = (-16 + pop * 8) * turnBlend;
+        cHeadRoll = -sway * 6 * turnBlend;
+
+        // Squat wide stance with hands braced near thighs/knees
+        cLegL = 44 * turnBlend + sway * 3 * turnBlend;
+        cLegR = 44 * turnBlend - sway * 3 * turnBlend;
+        cKneeL = (64 + pop * 12) * turnBlend;
+        cKneeR = (64 + pop * 12) * turnBlend;
+        cAbd = 6 + 17 * turnBlend;
+        cFoot = 14 * turnBlend;
+
+        cArmL = (36 + (1 - pop) * 8) * turnBlend;
+        cArmR = (36 + (1 - pop) * 8) * turnBlend;
+        cArmOutL = (24 + Math.abs(sway) * 8) * turnBlend;
+        cArmOutR = (24 + Math.abs(sway) * 8) * turnBlend;
+        cElbowL = 44 * turnBlend;
+        cElbowR = 44 * turnBlend;
+
+        // Drop hips into wide squat; spin-back mini-hop at end of cycle
+        const spinHop = cycT > 5.15 ? Math.sin(((cycT - 5.15) / 0.45) * Math.PI) * 0.12 : 0;
+        cHipY = (-0.21 + pop * 0.055) * turnBlend + spinHop;
+      }
+
+      hipsPitch = lerp(hipsPitch, cHipsPitch, cb);
+      hipsYaw = lerp(hipsYaw, cHipsYaw, cb);
+      hipsRoll = lerp(hipsRoll, cHipsRoll, cb);
+      spinePitch = lerp(spinePitch, cSpinePitch, cb);
+      chestPitch = lerp(chestPitch, cChestPitch, cb);
+      chestYaw = lerp(chestYaw, cChestYaw, cb);
+      headPitch = lerp(headPitch, cHeadPitch, cb);
+      headYaw = lerp(headYaw, cHeadYaw, cb);
+      headRoll = lerp(headRoll, cHeadRoll, cb);
+      armL = lerp(armL, cArmL, cb);
+      armR = lerp(armR, cArmR, cb);
+      armOutL = lerp(armOutL, cArmOutL, cb);
+      armOutR = lerp(armOutR, cArmOutR, cb);
+      armYawL = lerp(armYawL, cArmYawL, cb);
+      armYawR = lerp(armYawR, cArmYawR, cb);
+      elbowL = lerp(elbowL, cElbowL, cb);
+      elbowR = lerp(elbowR, cElbowR, cb);
+      legL = lerp(legL, cLegL, cb);
+      legR = lerp(legR, cLegR, cb);
+      kneeL = lerp(kneeL, cKneeL, cb);
+      kneeR = lerp(kneeR, cKneeR, cb);
+      legAbdL = lerp(legAbdL, cAbd, cb);
+      legAbdR = lerp(legAbdR, cAbd, cb);
+      footL = lerp(footL, cFoot, cb);
+      footR = lerp(footR, cFoot, cb);
+      celebrateHipLift = cHipY * cb;
     }
 
     // -------------------------------------------------------------------------
@@ -531,8 +647,8 @@ export class ObstacleAvatarAnimator {
     this._setBoneRefDeg(this._footL, this._footLRest, -footL, 0, 0);
     this._setBoneRefDeg(this._footR, this._footRRest, -footR, 0, 0);
 
-    this._setBoneRefDeg(this._upperArmL, this._upperArmLRest, -armL, 0, -armOutL);
-    this._setBoneRefDeg(this._upperArmR, this._upperArmRRest, -armR, 0, armOutR);
+    this._setBoneRefDeg(this._upperArmL, this._upperArmLRest, -armL, armYawL, -armOutL);
+    this._setBoneRefDeg(this._upperArmR, this._upperArmRRest, -armR, armYawR, armOutR);
     this._setBoneRefDeg(this._forearmL, this._forearmLRest, -elbowL, 0, 0);
     this._setBoneRefDeg(this._forearmR, this._forearmRRest, -elbowR, 0, 0);
 

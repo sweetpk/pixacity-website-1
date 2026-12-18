@@ -320,12 +320,15 @@ export class ArenaEngine {
   setPaused(paused) {
     const next = Boolean(paused);
     this.paused = next;
+    this.sound?.setPaused(next || this._pageHidden);
     if (next) {
       this.mouseDown = false;
       this.adsDown = false;
       this.keys = {};
       this.resetTouchInputs();
       this.exitPointerLock();
+    } else {
+      this.lastTime = performance.now();
     }
   }
 
@@ -481,14 +484,14 @@ export class ArenaEngine {
 
     // Briefly warm viewmodel materials during initial shader compile so first shot never stutters
     const vmWasVis = {};
-    for (const [key, vm] of Object.entries(this.weaponSystem.viewmodels || {})) {
+    for (const [key, vm] of Object.entries(this.weaponSystem.vmWeapons || {})) {
       if (vm) {
         vmWasVis[key] = vm.visible;
         vm.visible = true;
       }
     }
     this.renderer.compile(this.scene, this.camera);
-    for (const [key, vm] of Object.entries(this.weaponSystem.viewmodels || {})) {
+    for (const [key, vm] of Object.entries(this.weaponSystem.vmWeapons || {})) {
       if (vm) vm.visible = Boolean(vmWasVis[key]);
     }
     this.lastTime = performance.now();
@@ -742,7 +745,6 @@ export class ArenaEngine {
 
     this._onKeyDown = (e) => {
       if (this.state !== 'playing') return;
-      this.keys[e.code] = true;
       if (e.code === 'Tab' && !this.paused) {
         e.preventDefault();
         this.callbacks.onScoreboardToggle?.(true);
@@ -755,6 +757,7 @@ export class ArenaEngine {
         return;
       }
       if (this.paused || !this.player?.alive) return;
+      this.keys[e.code] = true;
 
       if (e.code === 'Digit1') this._switchPlayerWeapon('knife');
       else if (e.code === 'Digit2') this._switchPlayerWeapon('rifle');
@@ -782,7 +785,41 @@ export class ArenaEngine {
 
     this._onContextMenu = (e) => e.preventDefault();
 
+    this._onWindowBlur = () => {
+      this.mouseDown = false;
+      this.adsDown = false;
+      this.keys = {};
+      this.resetTouchInputs();
+      this.callbacks.onScoreboardToggle?.(false);
+    };
+
+    this._onVisibilityChange = () => {
+      const hidden = typeof document !== 'undefined' && document.hidden;
+      this._pageHidden = hidden;
+      this.sound?.setPaused(this.paused || hidden);
+      if (hidden) {
+        this._onWindowBlur();
+      } else {
+        this.lastTime = performance.now();
+      }
+    };
+
+    this._onContextLost = (e) => {
+      e.preventDefault();
+      this._contextLost = true;
+    };
+
+    this._onContextRestored = () => {
+      this._contextLost = false;
+      this.lastTime = performance.now();
+      if (this.renderer.shadowMap) {
+        this.renderer.shadowMap.needsUpdate = true;
+      }
+    };
+
     window.addEventListener('resize', this._onResize);
+    window.addEventListener('blur', this._onWindowBlur);
+    document.addEventListener('visibilitychange', this._onVisibilityChange);
     document.addEventListener('pointerlockchange', this._onPointerLockChange);
     window.addEventListener('mousemove', this._onMouseMove);
     window.addEventListener('mousedown', this._onMouseDown);
@@ -791,6 +828,8 @@ export class ArenaEngine {
     window.addEventListener('keydown', this._onKeyDown);
     window.addEventListener('keyup', this._onKeyUp);
     this.canvas.addEventListener('contextmenu', this._onContextMenu);
+    this.canvas.addEventListener('webglcontextlost', this._onContextLost, false);
+    this.canvas.addEventListener('webglcontextrestored', this._onContextRestored, false);
   }
 
   _toggleCameraView() {
@@ -2003,7 +2042,7 @@ export class ArenaEngine {
         this.callbacks.onHudEvent?.({ type: 'respawn' });
         if (this.isMultiplayer && this.isHost) {
           this._sendNet(
-            { type: 'ev_respawn', id: p.id, pos: [sp.position.x, sp.position.y, sp.position.z], yaw: sp.yaw },
+            { type: 'ev_respawn', id: p.id, ls: p.lifeSeq, pos: [sp.position.x, sp.position.y, sp.position.z], yaw: sp.yaw },
             'control'
           );
         }
@@ -2340,7 +2379,7 @@ export class ArenaEngine {
           bc.onSpawn();
           if (this.isMultiplayer && this.isHost) {
             this._sendNet(
-              { type: 'ev_respawn', id: b.id, pos: [sp.position.x, sp.position.y, sp.position.z], yaw: sp.yaw },
+              { type: 'ev_respawn', id: b.id, ls: b.lifeSeq, pos: [sp.position.x, sp.position.y, sp.position.z], yaw: sp.yaw },
               'control'
             );
           }
@@ -2364,7 +2403,6 @@ export class ArenaEngine {
           b.respawnTimer = 3.0;
           b.isReloading = false;
           b.reloadTimer = 0;
-          b.lifeSeq += 1;
           if (b.nameSprite) {
             b.nameSprite.visible = false;
             b.nameSprite.parent?.remove(b.nameSprite);
@@ -2464,7 +2502,7 @@ export class ArenaEngine {
           const sp = this._pickBestSpawn();
           c.spawnAt(sp.position, sp.yaw);
           this._sendNet(
-            { type: 'ev_respawn', id: c.id, pos: [sp.position.x, sp.position.y, sp.position.z], yaw: sp.yaw },
+            { type: 'ev_respawn', id: c.id, ls: c.lifeSeq, pos: [sp.position.x, sp.position.y, sp.position.z], yaw: sp.yaw },
             'control'
           );
         }
@@ -2489,7 +2527,6 @@ export class ArenaEngine {
           c.respawnTimer = 3.0;
           c.isReloading = false;
           c.reloadTimer = 0;
-          c.lifeSeq += 1;
           if (c.nameSprite) {
             c.nameSprite.visible = false;
             c.nameSprite.parent?.remove(c.nameSprite);
@@ -2724,6 +2761,9 @@ export class ArenaEngine {
           const prevK = c.kills;
           const prevD = c.deaths;
           const prevG = c.gibs;
+          if (typeof snap.ls === 'number' && snap.ls > c.lifeSeq) {
+            c.lifeSeq = snap.ls;
+          }
           if (c.isPlayer) {
             if (typeof snap.hp === 'number') c.hp = snap.hp;
             if (typeof snap.bleedRate === 'number') c.bleedRate = snap.bleedRate;
@@ -2977,6 +3017,9 @@ export class ArenaEngine {
     if (msg.type === 'ev_respawn') {
       const c = this.combatantById.get(msg.id);
       if (!c) return;
+      if (typeof msg.ls === 'number') {
+        c.lifeSeq = Math.max(c.lifeSeq, msg.ls);
+      }
       const spPos = new THREE.Vector3(msg.pos[0], msg.pos[1], msg.pos[2]);
       c.spawnAt(spPos, msg.yaw);
       if (c.isPlayer) {
@@ -3177,7 +3220,8 @@ export class ArenaEngine {
     }
     const dt = this._smoothedDt;
 
-    if (this.state === 'playing') {
+    const simPaused = this.paused && !this.isMultiplayer;
+    if (this.state === 'playing' && !simPaused && !this._contextLost) {
       if (!this.isMultiplayer || this.isHost) {
         this.matchTime = Math.max(0, this.matchTime - dt);
       }
@@ -3192,7 +3236,8 @@ export class ArenaEngine {
       this._projScreenMatrix.multiplyMatrices(this.camera.projectionMatrix, this.camera.matrixWorldInverse);
       this._frustum.setFromProjectionMatrix(this._projScreenMatrix);
 
-      if (this.state === 'playing') {
+      const simPaused = this.paused && !this.isMultiplayer;
+    if (this.state === 'playing' && !simPaused && !this._contextLost) {
         if (!this.isMultiplayer) {
           this._updateBots(dt);
         } else {
@@ -3262,6 +3307,8 @@ export class ArenaEngine {
       return;
     }
 
+    if (this._contextLost) return;
+
     if (this.renderer.shadowMap.enabled && !this.renderer.shadowMap.autoUpdate) {
       this.renderer.shadowMap.needsUpdate = true;
     }
@@ -3281,6 +3328,8 @@ export class ArenaEngine {
     }
 
     window.removeEventListener('resize', this._onResize);
+    window.removeEventListener('blur', this._onWindowBlur);
+    document.removeEventListener('visibilitychange', this._onVisibilityChange);
     document.removeEventListener('pointerlockchange', this._onPointerLockChange);
     window.removeEventListener('mousemove', this._onMouseMove);
     window.removeEventListener('mousedown', this._onMouseDown);
@@ -3289,6 +3338,8 @@ export class ArenaEngine {
     window.removeEventListener('keydown', this._onKeyDown);
     window.removeEventListener('keyup', this._onKeyUp);
     this.canvas.removeEventListener('contextmenu', this._onContextMenu);
+    this.canvas.removeEventListener('webglcontextlost', this._onContextLost, false);
+    this.canvas.removeEventListener('webglcontextrestored', this._onContextRestored, false);
 
     this.exitPointerLock();
 
@@ -3309,6 +3360,11 @@ export class ArenaEngine {
       delete window.__PIXACITY_ARENA_PERF__;
     }
 
+    try {
+      this.renderer.forceContextLoss?.();
+    } catch {
+      // Ignore context loss errors
+    }
     this.renderer.dispose();
     if (this.canvas.parentNode === this.container) {
       this.container.removeChild(this.canvas);

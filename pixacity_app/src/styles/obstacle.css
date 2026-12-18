@@ -703,8 +703,31 @@
     max-width: min(320px, 92vw);
   }
   .rush-hud.touch-mode .rush-feed {
-    top: calc(max(8px, var(--safe-top)) + 38px);
-    max-width: 140px;
+    top: calc(max(8px, var(--safe-top)) + 92px);
+    max-width: 150px;
+  }
+}
+
+@media (max-height: 380px) {
+  .rush-hud.touch-mode .rush-joy-zone {
+    width: 142px;
+    height: 140px;
+  }
+  .rush-hud.touch-mode .rush-joy-base {
+    width: 118px;
+    height: 118px;
+  }
+  .rush-hud.touch-mode .rush-joy-ring {
+    width: 76px;
+    height: 76px;
+  }
+  .rush-hud.touch-mode .rush-joy-knob {
+    width: 46px;
+    height: 46px;
+  }
+  .rush-hud.touch-mode .rush-action-cluster {
+    transform-origin: bottom right;
+    transform: scale(0.84);
   }
 }
 
@@ -773,6 +796,7 @@
   .rush-podium-topleft {
     top: max(8px, var(--safe-top));
     left: max(10px, var(--safe-left));
+    max-width: calc(100vw - clamp(238px, 38vw, 315px));
     gap: 6px;
   }
   .rush-podium-winner-badge {

@@ -46,7 +46,9 @@ export class VoiceEngine {
 
     /** @type {Map<string, { stream: MediaStream, audioEl: HTMLAudioElement, source: MediaStreamAudioSourceNode, gainNode: GainNode, pannerNode: StereoPannerNode, analyser: AnalyserNode, dataArray: Uint8Array }>} */
     this.remotePeers = new Map();
+    this._peerAttachSeq = new Map();
     this.localMutedPeers = new Set();
+    this._disposed = false;
 
     /** @type {{ stream: MediaStream, audioOnlyStream: MediaStream, audioEl: HTMLAudioElement, audioTrack: MediaStreamTrack, trackId: string } | null} */
     this.screenAudio = null;
@@ -378,13 +380,19 @@ export class VoiceEngine {
   }
 
   async attachRemotePeer(peerId, stream) {
+    if (!peerId || this._disposed) return;
     if (!stream) {
       this.detachRemotePeer(peerId);
       return;
     }
     this.detachRemotePeer(peerId, { clearLocalMute: false });
+    const seq = (this._peerAttachSeq.get(peerId) || 0) + 1;
+    this._peerAttachSeq.set(peerId, seq);
 
     const ctx = await this.ensureAudioContext();
+    if (this._disposed || ctx.state === 'closed' || this._peerAttachSeq.get(peerId) !== seq) {
+      return;
+    }
 
     // Critical Chrome WebRTC AudioContext workaround: attach to a muted <audio> element
     const audioEl = document.createElement('audio');
@@ -421,6 +429,9 @@ export class VoiceEngine {
   }
 
   detachRemotePeer(peerId, { clearLocalMute = true } = {}) {
+    if (peerId) {
+      this._peerAttachSeq.set(peerId, (this._peerAttachSeq.get(peerId) || 0) + 1);
+    }
     if (clearLocalMute) {
       this.localMutedPeers.delete(peerId);
     }
@@ -436,6 +447,40 @@ export class VoiceEngine {
       // Ignore disconnect errors
     }
     this.remotePeers.delete(peerId);
+  }
+
+  detachAllRemotePeers() {
+    for (const peerId of Array.from(this.remotePeers.keys())) {
+      this.detachRemotePeer(peerId);
+    }
+    this.localMutedPeers.clear();
+  }
+
+  releaseMicrophone() {
+    try {
+      this.localSource?.disconnect();
+    } catch {
+      // Ignore disconnect error
+    }
+    try {
+      this.localAnalyser?.disconnect();
+    } catch {
+      // Ignore disconnect error
+    }
+    this.localSource = null;
+    this.localAnalyser = null;
+    this.localDataArray = null;
+    if (this.localStream) {
+      for (const t of this.localStream.getTracks()) {
+        try {
+          t.stop();
+        } catch {
+          // Ignore track stop errors
+        }
+      }
+      this.localStream = null;
+    }
+    this.micEnabled = false;
   }
 
   async attachScreenAudio(stream) {
@@ -626,18 +671,19 @@ export class VoiceEngine {
   }
 
   dispose() {
+    this._disposed = true;
     this._unbindAudioUnlock();
     this._unbindDeviceChange();
     this._clearRecoveryTimers();
     this.detachScreenAudio();
-    for (const peerId of Array.from(this.remotePeers.keys())) {
-      this.detachRemotePeer(peerId);
+    this.detachAllRemotePeers();
+    this.releaseMicrophone();
+    try {
+      this.masterGain?.disconnect();
+    } catch {
+      // Ignore disconnect error
     }
-    this.localMutedPeers.clear();
-    if (this.localStream) {
-      for (const t of this.localStream.getTracks()) t.stop();
-      this.localStream = null;
-    }
+    this.masterGain = null;
     if (this.audioContext) {
       this.audioContext.onstatechange = null;
       this.audioContext.close().catch(() => {});

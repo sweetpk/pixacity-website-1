@@ -261,7 +261,7 @@ function resolveDeckSideVolumes(racer, liveStones) {
   }
 }
 
-function resolveStaticColliders(racer, gateClosed, worldOrStones, callbacks) {
+export function resolveStaticColliders(racer, gateClosed, worldOrStones, callbacks) {
   const r = P.PLAYER_RADIUS;
   const r2 = r * r;
   const pTop = racer.y + P.PLAYER_HEIGHT;
@@ -777,7 +777,7 @@ export function stepRacerPhysics(racer, input, dt, world, gateClosed, callbacks)
 /**
  * Pairwise soft-solid body separation so players jostle without overlapping inside each other.
  */
-export function resolveRacerBodyCollisions(racers, world = null) {
+export function resolveRacerBodyCollisions(racers, world = null, gateClosed = false) {
   const minD = P.PLAYER_RADIUS * 1.9;
   const minD2 = minD * minD;
   for (let i = 0; i < racers.length; i += 1) {
@@ -821,7 +821,7 @@ export function resolveRacerBodyCollisions(racers, world = null) {
     for (let i = 0; i < racers.length; i += 1) {
       const r = racers[i];
       if (!r.finished) {
-        resolveStaticColliders(r, false, world, null);
+        resolveStaticColliders(r, gateClosed, world, null);
       }
     }
   }

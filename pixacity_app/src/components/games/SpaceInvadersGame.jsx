@@ -347,6 +347,7 @@ export function SpaceInvadersGame({ highScores = [], isMobile = false, onSubmitS
               style={{ touchAction: 'none' }}
               onPointerDown={(e) => {
                 e.stopPropagation();
+                e.currentTarget.setPointerCapture?.(e.pointerId);
                 steerToClientX(e.currentTarget, e.clientX);
               }}
               onPointerMove={(e) => {

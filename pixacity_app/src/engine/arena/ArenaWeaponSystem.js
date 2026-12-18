@@ -967,9 +967,11 @@ export class ArenaWeaponSystem {
     this.templates = {};
     this.sparkGeo.dispose();
     this.sparkMat.dispose();
+    this.sparkInstMesh?.dispose?.();
     this.scene.remove(this.sparkInstMesh);
     this.shellGeo.dispose();
     this.brassMat.dispose();
+    this.brassShellInst?.dispose?.();
     this.scene.remove(this.brassShellInst);
     this.blastGeo.dispose();
     this.ringGeo.dispose();

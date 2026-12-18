@@ -97,6 +97,9 @@ export function useRoomSession(deviceProfile) {
   const controllerRef = useRef(null);
   const engineRef = useRef(null);
   const pendingJoinRef = useRef(null);
+  const sessionGenRef = useRef(0);
+  const transformTimerRef = useRef(null);
+  const speakingTimerRef = useRef(null);
   const roomStateRef = useRef(roomState);
   roomStateRef.current = roomState;
 
@@ -128,8 +131,18 @@ export function useRoomSession(deviceProfile) {
   }, []);
 
   const cleanupRoom = useCallback(() => {
+    sessionGenRef.current += 1;
+    if (transformTimerRef.current) {
+      clearInterval(transformTimerRef.current);
+      transformTimerRef.current = null;
+    }
+    if (speakingTimerRef.current) {
+      clearInterval(speakingTimerRef.current);
+      speakingTimerRef.current = null;
+    }
     screenShareEngineRef.current?.stop(false);
     voiceEngineRef.current?.detachScreenAudio();
+    voiceEngineRef.current?.detachAllRemotePeers();
     controllerRef.current?.dispose();
     controllerRef.current = null;
     signalingRef.current?.disconnect();
@@ -154,43 +167,55 @@ export function useRoomSession(deviceProfile) {
     setMenuOpen(false);
   }, []);
 
+  useEffect(() => {
+    return () => {
+      cleanupRoom();
+      voiceEngineRef.current?.dispose();
+    };
+  }, [cleanupRoom]);
+
   const enterSession = useCallback(async (mode, roomIdInput, profile) => {
     setLobbyError('');
     const signaling = new SignalingClient();
-    await signaling.connect();
+    try {
+      await signaling.connect();
 
-    const enrichedProfile = {
-      ...profile,
-      device: {
-        type: deviceProfile.deviceType,
-        label: deviceProfile.deviceLabel,
-      },
-    };
+      const enrichedProfile = {
+        ...profile,
+        device: {
+          type: deviceProfile.deviceType,
+          label: deviceProfile.deviceLabel,
+        },
+      };
 
-    let payload;
-    if (mode === 'create') {
-      payload = await signaling.createRoom(enrichedProfile);
-      const url = new URL(window.location.href);
-      url.searchParams.set('room', payload.roomId);
-      window.history.replaceState({}, '', url.toString());
-    } else {
-      payload = await signaling.joinRoom(roomIdInput, enrichedProfile);
+      let payload;
+      if (mode === 'create') {
+        payload = await signaling.createRoom(enrichedProfile);
+        const url = new URL(window.location.href);
+        url.searchParams.set('room', payload.roomId);
+        window.history.replaceState({}, '', url.toString());
+      } else {
+        payload = await signaling.joinRoom(roomIdInput, enrichedProfile);
+      }
+
+      signalingRef.current = signaling;
+      pendingJoinRef.current = { payload, profile: enrichedProfile };
+      setMicEnabled(Boolean(enrichedProfile.micEnabled));
+      setSelectedMicId(voiceEngineRef.current?.selectedMicId || '');
+      setSelectedSpeakerId(voiceEngineRef.current?.selectedSpeakerId || '');
+      setLoading(true);
+      setLoadingState({ pct: 10, text: 'Connecting to Hangout Space...' });
+      setPhase('in_room');
+    } catch (err) {
+      signaling.disconnect();
+      throw err;
     }
-
-    signalingRef.current = signaling;
-    pendingJoinRef.current = { payload, profile: enrichedProfile };
-    setMicEnabled(Boolean(enrichedProfile.micEnabled));
-    setSelectedMicId(voiceEngineRef.current?.selectedMicId || '');
-    setSelectedSpeakerId(voiceEngineRef.current?.selectedSpeakerId || '');
-    setLoading(true);
-    setLoadingState({ pct: 10, text: 'Connecting to Hangout Space...' });
-    setPhase('in_room');
   }, [deviceProfile.deviceLabel, deviceProfile.deviceType]);
 
   const toggleMic = useCallback(async () => {
     const ctrl = controllerRef.current;
     const voice = voiceEngineRef.current;
-    if (!ctrl) return;
+    if (!ctrl || !voice) return;
 
     if (ctrl.localMutedByHost) {
       pushToast('You were muted by the room host.', 'warning');
@@ -198,9 +223,14 @@ export function useRoomSession(deviceProfile) {
     }
 
     if (!voice.localStream) {
+      const gen = sessionGenRef.current;
       const res = await voice.acquireMicrophone(voice.selectedMicId, {
         preferSpeakerphone: Boolean(deviceProfile.isMobileDevice),
       });
+      if (sessionGenRef.current !== gen || controllerRef.current !== ctrl) {
+        if (res.stream) voice.releaseMicrophone();
+        return;
+      }
       if (!res.stream) {
         pushToast(res.error || 'Microphone permission denied.', 'warning');
         return;
@@ -271,15 +301,26 @@ export function useRoomSession(deviceProfile) {
         eng.exitPointerLock();
       }
 
+      const gen = sessionGenRef.current;
       const res = await screen.start(() => {
+        if (controllerRef.current !== ctrl) return;
         ctrl.peerManager?.setLocalScreenStream(null);
         ctrl.notifyScreenShareState(false);
-        eng.setScreenStream(null, '');
+        if (engineRef.current === eng) {
+          eng.setScreenStream(null, '');
+        }
       }, deviceProfile.isMobileDevice || deviceProfile.isTouchDevice);
 
       window.setTimeout(() => {
         suppressNextUnlockMenuRef.current = false;
       }, 200);
+
+      if (sessionGenRef.current !== gen || controllerRef.current !== ctrl || engineRef.current !== eng) {
+        if (res.stream) {
+          screen.stop(false);
+        }
+        return;
+      }
 
       if (!res.stream) {
         if (res.error && !res.cancelled) {
@@ -609,6 +650,11 @@ export function useRoomSession(deviceProfile) {
       },
       onPartySessionUpdated: (nextSession) => {
         if (nextSession?.phase && nextSession.phase !== 'idle') {
+          if (activeGameRef.current) {
+            controllerRef.current?.leaveGame(activeGameRef.current.stationId);
+            snappedGameKeyRef.current = '';
+            setActiveGame(null);
+          }
           if (document.pointerLockElement) {
             suppressNextUnlockMenuRef.current = true;
             engine.exitPointerLock();
@@ -640,7 +686,9 @@ export function useRoomSession(deviceProfile) {
         voiceEngine.attachRemotePeer(peerId, stream);
       },
       onRemoteScreenStream: (peerId, stream) => {
-        const pName = controllerRef.current?.participants.get(peerId)?.name || 'Presenter';
+        const ctrl = controllerRef.current;
+        if (!ctrl || (ctrl.presenterId && ctrl.presenterId !== peerId)) return;
+        const pName = ctrl.participants.get(peerId)?.name || 'Presenter';
         engine.setScreenStream(stream, pName);
         voiceEngine.attachScreenAudio(stream);
       },
@@ -688,15 +736,14 @@ export function useRoomSession(deviceProfile) {
     });
     controllerRef.current = controller;
 
-    let transformTimer = null;
-    let speakingTimer = null;
+    const gen = sessionGenRef.current;
 
     (async () => {
       try {
         await engine.load((pct, text) => {
-          if (!cancelled) setLoadingState({ pct, text });
+          if (!cancelled && sessionGenRef.current === gen) setLoadingState({ pct, text });
         });
-        if (cancelled) return;
+        if (cancelled || sessionGenRef.current !== gen) return;
 
         const { spawn, profile: fullProfile } = controller.initSession(payload, profile);
         await engine.spawnLocalPlayer({
@@ -704,6 +751,7 @@ export function useRoomSession(deviceProfile) {
           spawn,
           profile: fullProfile,
         });
+        if (cancelled || sessionGenRef.current !== gen) return;
 
         if (voiceEngine.localStream) {
           controller.peerManager?.setLocalMicStream(voiceEngine.localStream);
@@ -712,6 +760,7 @@ export function useRoomSession(deviceProfile) {
         for (const p of controller.getParticipantList()) {
           if (p.peerId !== payload.peerId) {
             await engine.syncRemoteParticipant(p);
+            if (cancelled || sessionGenRef.current !== gen) return;
           }
         }
 
@@ -719,7 +768,8 @@ export function useRoomSession(deviceProfile) {
         engine.start();
         setLoading(false);
 
-        transformTimer = window.setInterval(() => {
+        transformTimerRef.current = window.setInterval(() => {
+          if (sessionGenRef.current !== gen) return;
           const pPhase = partyPhaseRef.current;
           if (activeGameRef.current || pPhase === 'playing' || pPhase === 'post_match') return;
           const ctrl = controllerRef.current;
@@ -728,7 +778,8 @@ export function useRoomSession(deviceProfile) {
           ctrl.sendTransformIfDue(eng.getLocalTransform(), performance.now());
         }, 50);
 
-        speakingTimer = window.setInterval(() => {
+        speakingTimerRef.current = window.setInterval(() => {
+          if (sessionGenRef.current !== gen) return;
           const ctrl = controllerRef.current;
           const eng = engineRef.current;
           if (!ctrl || !eng) return;
@@ -751,7 +802,7 @@ export function useRoomSession(deviceProfile) {
           }
         }, 120);
       } catch (err) {
-        if (!cancelled) {
+        if (!cancelled && sessionGenRef.current === gen) {
           cleanupRoom();
           setLoading(false);
           setErrorState({
@@ -764,8 +815,6 @@ export function useRoomSession(deviceProfile) {
 
     return () => {
       cancelled = true;
-      if (transformTimer) clearInterval(transformTimer);
-      if (speakingTimer) clearInterval(speakingTimer);
       cleanupRoom();
     };
   }, [phase]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -797,7 +846,14 @@ export function useRoomSession(deviceProfile) {
       if (e.code !== 'KeyM' || e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
       const el = document.activeElement;
       const tag = el?.tagName;
-      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || el?.isContentEditable) return;
+      if (
+        (tag === 'INPUT' && el?.type !== 'range' && el?.type !== 'checkbox' && el?.type !== 'button') ||
+        tag === 'TEXTAREA' ||
+        tag === 'SELECT' ||
+        el?.isContentEditable
+      ) {
+        return;
+      }
       toggleMicRef.current?.();
     };
     window.addEventListener('keydown', onGlobalKeyDown);
@@ -842,7 +898,7 @@ export function useRoomSession(deviceProfile) {
       if (snappedGameKeyRef.current !== snapKey) {
         snappedGameKeyRef.current = snapKey;
         eng.snapLocalToSpot(station.playerSpots[slotIdx]);
-        controllerRef.current?.sendTransformIfDue(eng.getLocalTransform(), performance.now() + 2000);
+        controllerRef.current?.sendTransformIfDue(eng.getLocalTransform(), performance.now(), true);
       }
     }
   }, [
@@ -936,8 +992,17 @@ export function useRoomSession(deviceProfile) {
   }, [presentationFreeLook]);
 
   const leaveRoom = useCallback(() => {
+    const sig = signalingRef.current;
+    const isPeerJs = Boolean(sig?.peerAdapter);
     controllerRef.current?.leaveRoom();
+    if (isPeerJs && sig) {
+      signalingRef.current = null;
+    }
     cleanupRoom();
+    voiceEngineRef.current?.releaseMicrophone();
+    if (isPeerJs && sig) {
+      window.setTimeout(() => sig.disconnect(), 80);
+    }
     const url = new URL(window.location.href);
     url.searchParams.delete('room');
     window.history.replaceState({}, '', url.toString());
@@ -946,8 +1011,17 @@ export function useRoomSession(deviceProfile) {
   }, [cleanupRoom]);
 
   const closeRoom = useCallback(() => {
+    const sig = signalingRef.current;
+    const isPeerJs = Boolean(sig?.peerAdapter);
     controllerRef.current?.closeRoomAsHost();
+    if (isPeerJs && sig) {
+      signalingRef.current = null;
+    }
     cleanupRoom();
+    voiceEngineRef.current?.releaseMicrophone();
+    if (isPeerJs && sig) {
+      window.setTimeout(() => sig.disconnect(), 80);
+    }
     const url = new URL(window.location.href);
     url.searchParams.delete('room');
     window.history.replaceState({}, '', url.toString());

@@ -148,6 +148,7 @@ export class ScreenDisplayManager {
         found.material?.dispose?.();
       }
       found.material = this.material;
+      found.updateMatrixWorld(true);
       found.geometry?.computeBoundingSphere?.();
       if (found.geometry?.boundingSphere) {
         this._screenSphere = found.geometry.boundingSphere.clone();

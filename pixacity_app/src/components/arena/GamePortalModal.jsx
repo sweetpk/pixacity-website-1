@@ -22,6 +22,10 @@ import {
 export function GamePortalModal({
   partySession,
   roomState,
+  micEnabled = true,
+  mutedByHost = false,
+  onToggleMic,
+  onOpenMenu,
   onSelectGame,
   onStartVote,
   onCastVote,
@@ -64,12 +68,13 @@ export function GamePortalModal({
   const arenaVoters = participants.filter((p) => voteMap[p.peerId] === 'arena_shooter');
   const rushVoters = participants.filter((p) => voteMap[p.peerId] === 'obstacle_rush');
   const myVote = voteMap[localPeerId] || null;
+  const effectiveMicOn = micEnabled && !mutedByHost;
 
   return (
-    <div className="fixed inset-0 z-40 flex items-center justify-center p-2.5 sm:p-5 bg-black/45 backdrop-blur-sm">
+    <div className="fixed inset-0 z-40 flex items-center justify-center p-2.5 sm:p-5 safe-px safe-pt safe-pb bg-black/45 backdrop-blur-sm">
       <div className="pix-card rounded-3xl w-full max-w-2xl max-h-[92dvh] overflow-hidden flex flex-col">
         {/* Header */}
-        <div className="shrink-0 flex items-center justify-between gap-3 px-4 pt-3.5 pb-2.5 border-b-2 border-[#111111]/12">
+        <div className="shrink-0 flex items-center justify-between gap-2 px-4 pt-3.5 pb-2.5 border-b-2 border-[#111111]/12">
           <div className="flex items-center gap-2.5 min-w-0">
             <div className="w-9 h-9 rounded-2xl bg-[#ffd500] border-2 border-[#111111] shadow-[2px_2px_0_#111111] flex items-center justify-center shrink-0">
               <Gamepad2 className="w-4.5 h-4.5 text-[#111111]" />
@@ -100,16 +105,41 @@ export function GamePortalModal({
             </div>
           </div>
 
-          {isHost && (
-            <button
-              type="button"
-              onClick={onClosePortal}
-              aria-label="Close Games Portal"
-              className="w-8 h-8 rounded-full bg-[#f1f5f9] hover:bg-[#e2e8f0] border-2 border-[#111111] flex items-center justify-center cursor-pointer shrink-0"
-            >
-              <X className="w-4 h-4 text-[#111111]" />
-            </button>
-          )}
+          <div className="flex items-center gap-1.5 shrink-0">
+            {onToggleMic && (
+              <button
+                type="button"
+                onClick={onToggleMic}
+                aria-label={effectiveMicOn ? 'Mute microphone' : 'Unmute microphone'}
+                className={`h-8 px-2.5 rounded-full border-2 border-[#111111] text-[11px] font-extrabold inline-flex items-center gap-1 cursor-pointer ${
+                  effectiveMicOn ? 'bg-[#bae6fd] text-[#111111]' : 'bg-[#fee2e2] text-[#b91c1c]'
+                }`}
+              >
+                {effectiveMicOn ? <Mic className="w-3.5 h-3.5" /> : <MicOff className="w-3.5 h-3.5" />}
+                <span className="hidden sm:inline">{mutedByHost ? 'Host Muted' : effectiveMicOn ? 'Mic' : 'Muted'}</span>
+              </button>
+            )}
+            {!isHost && onOpenMenu && (
+              <button
+                type="button"
+                onClick={onOpenMenu}
+                aria-label="Room Menu"
+                className="h-8 px-2.5 rounded-full bg-white hover:bg-[#f1f5f9] border-2 border-[#111111] text-[11px] font-extrabold text-[#111111] cursor-pointer"
+              >
+                Menu
+              </button>
+            )}
+            {isHost && (
+              <button
+                type="button"
+                onClick={onClosePortal}
+                aria-label="Close Games Portal"
+                className="w-8 h-8 rounded-full bg-[#f1f5f9] hover:bg-[#e2e8f0] border-2 border-[#111111] flex items-center justify-center cursor-pointer shrink-0"
+              >
+                <X className="w-4 h-4 text-[#111111]" />
+              </button>
+            )}
+          </div>
         </div>
 
         {/* Scrollable Inner Body */}
@@ -635,36 +665,38 @@ export function GamePortalModal({
               </span>
               <span>Voice auto-switches to Global</span>
             </div>
-
-            {/* Footer */}
-            <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
-              {isHost ? (
-                <>
-                  <button
-                    type="button"
-                    onClick={onClosePortal}
-                    className="pix-btn px-4 py-2 rounded-full bg-white text-xs font-extrabold text-[#111111] cursor-pointer"
-                  >
-                    Return to Hangout
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => (isObstacleRush ? onLaunchObstacleRush?.() : onLaunchArena?.())}
-                    className="pix-btn px-5 py-2 rounded-full bg-[#ffd500] hover:bg-[#ffdf38] text-xs sm:text-sm font-extrabold text-[#111111] inline-flex items-center gap-2 cursor-pointer"
-                  >
-                    <Play className="w-4 h-4 fill-current" />
-                    <span>{isObstacleRush ? 'Launch Obstacle Rush' : 'Launch Arena Shooter'}</span>
-                  </button>
-                </>
-              ) : (
-                <div className="w-full text-center text-xs font-extrabold text-[#0662d1] py-1">
-                  Waiting for host to launch {isObstacleRush ? 'Obstacle Rush' : 'Arena Shooter'}...
-                </div>
-              )}
-            </div>
           </div>
         )}
         </div>
+
+        {/* Sticky Lobby Footer outside scrollable area so primary Launch CTA stays visible on landscape */}
+        {phase === 'lobby' && (
+          <div className="shrink-0 flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 border-t-2 border-[#111111]/12 bg-white/90">
+            {isHost ? (
+              <>
+                <button
+                  type="button"
+                  onClick={onClosePortal}
+                  className="pix-btn px-4 py-2 rounded-full bg-white text-xs font-extrabold text-[#111111] cursor-pointer"
+                >
+                  Return to Hangout
+                </button>
+                <button
+                  type="button"
+                  onClick={() => (isObstacleRush ? onLaunchObstacleRush?.() : onLaunchArena?.())}
+                  className="pix-btn px-5 py-2 rounded-full bg-[#ffd500] hover:bg-[#ffdf38] text-xs sm:text-sm font-extrabold text-[#111111] inline-flex items-center gap-2 cursor-pointer"
+                >
+                  <Play className="w-4 h-4 fill-current" />
+                  <span>{isObstacleRush ? 'Launch Obstacle Rush' : 'Launch Arena Shooter'}</span>
+                </button>
+              </>
+            ) : (
+              <div className="w-full text-center text-xs font-extrabold text-[#0662d1] py-0.5">
+                Waiting for host to launch {isObstacleRush ? 'Obstacle Rush' : 'Arena Shooter'}...
+              </div>
+            )}
+          </div>
+        )}
       </div>
     </div>
   );

@@ -77,8 +77,8 @@ export function buildInviteLink(roomId) {
   url.search = '';
   url.hash = '';
   url.searchParams.set('room', roomId);
-  if (signalingParam === 'peerjs') {
-    url.searchParams.set('signaling', 'peerjs');
+  if (signalingParam === 'peerjs' || signalingParam === 'ws') {
+    url.searchParams.set('signaling', signalingParam);
   }
   return url.toString();
 }

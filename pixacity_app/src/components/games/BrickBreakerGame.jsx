@@ -345,11 +345,7 @@ export function BrickBreakerGame({ highScores = [], isMobile = false, onSubmitSc
                 </div>
                 <button
                   type="button"
-                  onPointerDown={(e) => {
-                    e.preventDefault();
-                    e.stopPropagation();
-                    restartGame();
-                  }}
+                  onClick={() => restartGame()}
                   className="pix-btn px-4 py-1.5 sm:py-2 rounded-full bg-[#ffd500] hover:bg-[#ffdf38] text-[#111111] text-xs font-extrabold flex items-center gap-1.5 cursor-pointer"
                 >
                   <RotateCcw className="w-3.5 h-3.5" />

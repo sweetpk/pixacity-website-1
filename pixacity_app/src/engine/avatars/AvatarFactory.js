@@ -145,6 +145,9 @@ export async function preloadAvatarModel(modelId) {
     templateCache.set(config.id, entry);
     loadingPromises.delete(config.id);
     return entry;
+  }).catch((err) => {
+    loadingPromises.delete(config.id);
+    throw err;
   });
 
   loadingPromises.set(config.id, promise);
@@ -301,6 +304,7 @@ export async function createAvatarInstance(avatarConfig, options = {}) {
   const restQuats = new Map();
   const restPositions = new Map();
   const clonedSkinnedMeshes = [];
+  const unmergedSkeletons = new Set();
 
   const shouldMerge =
     options.mergeSkinnedMeshes !== false && Boolean(template.mergedTemplate);
@@ -317,6 +321,9 @@ export async function createAvatarInstance(avatarConfig, options = {}) {
       if (shouldMerge && child.isSkinnedMesh) {
         clonedSkinnedMeshes.push(child);
         return;
+      }
+      if (!shouldMerge && child.isSkinnedMesh && child.skeleton) {
+        unmergedSkeletons.add(child.skeleton);
       }
 
       child.castShadow = options.castShadow !== false;
@@ -453,6 +460,10 @@ export async function createAvatarInstance(avatarConfig, options = {}) {
     dispose() {
       nametag?.dispose();
       mergedSkeleton?.dispose?.();
+      for (const skel of unmergedSkeletons) {
+        skel?.dispose?.();
+      }
+      unmergedSkeletons.clear();
       if (paletteState) {
         paletteState.paletteTexture.dispose();
         paletteState.paletteMat.dispose();

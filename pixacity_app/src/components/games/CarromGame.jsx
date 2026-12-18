@@ -163,6 +163,8 @@ function createInitialPieces() {
   return pieces;
 }
 
+const LOBBY_PREVIEW_PIECES = createInitialPieces();
+
 function drawRoundedRect(ctx, x, y, w, h, r) {
   ctx.beginPath();
   ctx.moveTo(x + r, y);
@@ -612,6 +614,17 @@ export function CarromGame({
   const tableStatusRef = useRef(tableStatus);
   const isAuthorityRef = useRef(isAuthority);
   const isMobileRef = useRef(isMobile);
+  const pendingShotTimerRef = useRef(null);
+  const evaluateShotRulesRef = useRef(null);
+
+  useEffect(() => {
+    return () => {
+      if (pendingShotTimerRef.current) {
+        clearTimeout(pendingShotTimerRef.current);
+        pendingShotTimerRef.current = null;
+      }
+    };
+  }, []);
 
   playersRef.current = players;
   participantsRef.current = participants;
@@ -684,6 +697,10 @@ export function CarromGame({
 
   const applyAuthoritativeState = useCallback(
     (nextState) => {
+      if (pendingShotTimerRef.current) {
+        clearTimeout(pendingShotTimerRef.current);
+        pendingShotTimerRef.current = null;
+      }
       stateRef.current = nextState;
       simRef.current.active = false;
       simRef.current.pieces = nextState.pieces.map((p) => ({ ...p }));
@@ -705,6 +722,10 @@ export function CarromGame({
   // Start / reset when tableStatus changes
   useEffect(() => {
     if (tableStatus !== 'playing') {
+      if (pendingShotTimerRef.current) {
+        clearTimeout(pendingShotTimerRef.current);
+        pendingShotTimerRef.current = null;
+      }
       stateRef.current = null;
       simRef.current.active = false;
       remoteAimRef.current = null;
@@ -758,16 +779,18 @@ export function CarromGame({
     if (!changed) return;
 
     const remaining = nextRoster.filter((r) => !r.left);
-    if (
-      simRef.current.active &&
-      cur.subPhase === 'moving' &&
-      remaining.length >= 2 &&
-      !nextRoster[cur.turnIdx]?.left
-    ) {
-      const midShotUpdated = { ...cur, roster: nextRoster };
-      stateRef.current = midShotUpdated;
-      setMatchState(midShotUpdated);
-      return;
+    if (cur.subPhase === 'moving' && remaining.length >= 2) {
+      if (simRef.current.active && !nextRoster[cur.turnIdx]?.left) {
+        const midShotUpdated = { ...cur, roster: nextRoster };
+        stateRef.current = midShotUpdated;
+        setMatchState(midShotUpdated);
+        return;
+      }
+      if (!simRef.current.active) {
+        stateRef.current = { ...cur, roster: nextRoster };
+        evaluateShotRulesRef.current?.();
+        return;
+      }
     }
 
     let nextWinnerIds = cur.winnerPeerIds;
@@ -1032,6 +1055,7 @@ export function CarromGame({
     applyAuthoritativeState(settled);
     onSendPacket({ kind: 'CARROM_SETTLED', state: settled }, 'control');
   }, [applyAuthoritativeState, onSendPacket]);
+  evaluateShotRulesRef.current = evaluateShotRulesAsAuthority;
 
   // Subscribe to Carrom multiplayer packets
   useEffect(() => {
@@ -1113,7 +1137,7 @@ export function CarromGame({
       if ((payload.kind === 'CARROM_SETTLED' || payload.kind === 'CARROM_STATE') && payload.state) {
         const incoming = payload.state;
         const cur = stateRef.current;
-        if (!cur || incoming.matchId !== cur.matchId || incoming.seq >= cur.seq) {
+        if (!cur || incoming.matchId !== cur.matchId || incoming.seq > cur.seq) {
           applyAuthoritativeState(incoming);
         }
       }
@@ -1391,7 +1415,7 @@ export function CarromGame({
           }
         } else {
           // Lobby preview rack
-          for (const p of createInitialPieces()) {
+          for (const p of LOBBY_PREVIEW_PIECES) {
             drawCoin(ctx, p.x, p.y, p.type);
           }
         }
@@ -1443,6 +1467,7 @@ export function CarromGame({
       const canvas = canvasRef.current;
       if (!canvas) return { x: CENTER, y: CENTER };
       const rect = canvas.getBoundingClientRect();
+      if (rect.width <= 0 || rect.height <= 0) return { x: CENTER, y: CENTER };
       const sx = ((clientX - rect.left) / rect.width) * BOARD_SIZE;
       const sy = ((clientY - rect.top) / rect.height) * BOARD_SIZE;
 
@@ -1569,13 +1594,14 @@ export function CarromGame({
     const dx = mode === 'direct' ? sx - pt.x : anchorX - pt.x;
     const dy = mode === 'direct' ? sy - pt.y : anchorY - pt.y;
     const pullDist = Math.hypot(dx, dy);
-    if (pullDist < MIN_PULL_PX) return;
+    if (!Number.isFinite(pullDist) || pullDist < MIN_PULL_PX) return;
 
     const maxPull = isMobile ? 125 : MAX_PULL_PX;
     const powerRatio = Math.min(1, pullDist / maxPull);
     const speed = Math.max(120, powerRatio * MAX_SHOT_SPEED);
     const vx = (dx / pullDist) * speed;
     const vy = (dy / pullDist) * speed;
+    if (!Number.isFinite(vx) || !Number.isFinite(vy)) return;
 
     if (isAuthority) {
       startShotSimulation(sx, sy, vx, vy);
@@ -1589,8 +1615,24 @@ export function CarromGame({
         { kind: 'CARROM_SHOT_REQ', seq: cur.seq, strikerX: sx, strikerY: sy, vx, vy },
         'control'
       );
-      window.setTimeout(() => setPendingShot(false), 2000);
+      if (pendingShotTimerRef.current) {
+        clearTimeout(pendingShotTimerRef.current);
+      }
+      pendingShotTimerRef.current = window.setTimeout(() => {
+        pendingShotTimerRef.current = null;
+        setPendingShot(false);
+      }, 2000);
     }
+  };
+
+  const handlePointerCancel = (e) => {
+    if (!dragRef.current.active) return;
+    e.stopPropagation();
+    dragRef.current.active = false;
+    dragRef.current.mode = null;
+    const sx = simRef.current.striker.x;
+    const sy = simRef.current.striker.y;
+    broadcastAimThrottled(sx, sy, null, null, true);
   };
 
   const handlePlayAgain = () => {
@@ -1652,7 +1694,7 @@ export function CarromGame({
               onPointerDown={handlePointerDown}
               onPointerMove={handlePointerMove}
               onPointerUp={handlePointerUp}
-              onPointerCancel={handlePointerUp}
+              onPointerCancel={handlePointerCancel}
               className="w-full h-full block rounded-2xl border-[3px] border-[#111111] shadow-[4px_4px_0_#111111] bg-[#2d1409] touch-none-strict cursor-crosshair"
             />
 

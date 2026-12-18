@@ -236,10 +236,12 @@ export class ObstacleVfxSystem {
   dispose() {
     this._puffGeo?.dispose();
     this._puffMat?.dispose();
+    this.puffMesh?.dispose?.();
     this._ringGeo?.dispose();
     this._ringMat?.dispose();
     this._confGeo?.dispose();
     this._confMat?.dispose();
+    this.confettiMesh?.dispose?.();
     for (let i = 0; i < this.rings.length; i += 1) {
       this.rings[i].mesh.material?.dispose();
     }

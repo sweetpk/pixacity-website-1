@@ -141,6 +141,7 @@ export const MobileControls = React.memo(function MobileControls({
         onPointerDown={(e) => {
           if (camPointerId.current !== null) return;
           camPointerId.current = e.pointerId;
+          e.currentTarget.setPointerCapture?.(e.pointerId);
           camLast.current = { x: e.clientX, y: e.clientY };
         }}
         onPointerMove={(e) => {
@@ -154,6 +155,9 @@ export const MobileControls = React.memo(function MobileControls({
           if (e.pointerId === camPointerId.current) camPointerId.current = null;
         }}
         onPointerCancel={(e) => {
+          if (e.pointerId === camPointerId.current) camPointerId.current = null;
+        }}
+        onLostPointerCapture={(e) => {
           if (e.pointerId === camPointerId.current) camPointerId.current = null;
         }}
       />
@@ -195,6 +199,11 @@ export const MobileControls = React.memo(function MobileControls({
             resetJoystick();
           }}
           onPointerCancel={(e) => {
+            if (e.pointerId === joyPointerId.current) {
+              resetJoystick();
+            }
+          }}
+          onLostPointerCapture={(e) => {
             if (e.pointerId === joyPointerId.current) {
               resetJoystick();
             }

@@ -222,6 +222,7 @@ export class PeerManager {
       pendingNegotiation: false,
       negotiationScheduled: false,
       connectWatchdog: null,
+      signalQueue: Promise.resolve(),
       pendingCandidates: [],
       controlCh: null,
       stateCh: null,
@@ -411,13 +412,22 @@ export class PeerManager {
     return null;
   }
 
-  async handleSignal(fromPeerId, data) {
-    if (!fromPeerId || !data) return;
+  handleSignal(fromPeerId, data) {
+    if (!fromPeerId || !data) return Promise.resolve();
     if (!this.peers.has(fromPeerId)) {
       this.connectToPeer(fromPeerId);
     }
     const entry = this.peers.get(fromPeerId);
-    if (!entry) return;
+    if (!entry) return Promise.resolve();
+
+    entry.signalQueue = (entry.signalQueue || Promise.resolve()).then(() =>
+      this._processSignal(fromPeerId, entry, data)
+    );
+    return entry.signalQueue;
+  }
+
+  async _processSignal(fromPeerId, entry, data) {
+    if (!entry || this.peers.get(fromPeerId) !== entry) return;
 
     if (data.kind === 'stream-meta') {
       if (data.streamId && data.streamKind) {
@@ -535,8 +545,12 @@ export class PeerManager {
         ? (ch.bufferedAmount || 0) < 16384
         : entry?.pc?.connectionState === 'connected')
     ) {
-      ch.send(JSON.stringify(packet));
-      return true;
+      try {
+        ch.send(JSON.stringify(packet));
+        return true;
+      } catch {
+        // Fall through to relay fallback if channel is closing
+      }
     }
     const isState = channelType === 'state';
     if (isState && entry) {
@@ -556,6 +570,7 @@ export class PeerManager {
 
     for (const [remotePeerId, entry] of this.peers.entries()) {
       const ch = isState ? entry.stateCh : entry.controlCh;
+      let sentViaDc = false;
       if (
         ch &&
         ch.readyState === 'open' &&
@@ -563,8 +578,14 @@ export class PeerManager {
           ? (ch.bufferedAmount || 0) < 16384
           : entry.pc?.connectionState === 'connected')
       ) {
-        ch.send(encoded);
-      } else {
+        try {
+          ch.send(encoded);
+          sentViaDc = true;
+        } catch {
+          sentViaDc = false;
+        }
+      }
+      if (!sentViaDc) {
         anyFallback = true;
         if (isState) {
           if (now - entry.lastRelayStateAt < 50) continue;

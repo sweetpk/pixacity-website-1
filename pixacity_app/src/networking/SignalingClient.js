@@ -8,15 +8,36 @@ const BUFFERED_EVENTS = new Set([
   'PEER_LEFT',
   'HOST_CHANGED',
   'ROOM_SETTINGS_UPDATED',
+  'ROOM_CLOSED',
+  'KICKED',
+  'CLOSE',
 ]);
+const SIGNALING_REQUEST_TIMEOUT_MS = 15000;
 
 export class SignalingClient {
   constructor() {
     this.ws = null;
     this.listeners = new Map();
-    this._earlyBuffers = new Map();
+    this._earlyQueue = [];
+    this._flushScheduled = false;
     this.connected = false;
     this.peerAdapter = isServerlessSignalingMode() ? new PeerJSSignalingAdapter() : null;
+  }
+
+  flushEarlyEvents() {
+    if (this.peerAdapter) {
+      return this.peerAdapter.flushEarlyEvents();
+    }
+    if (this._earlyQueue.length === 0) return;
+    const pending = this._earlyQueue.splice(0, this._earlyQueue.length);
+    for (const item of pending) {
+      const set = this.listeners.get(item.type);
+      if (set && set.size > 0) {
+        this._emit(item.type, item.payload);
+      } else if (this._earlyQueue.length < 200) {
+        this._earlyQueue.push(item);
+      }
+    }
   }
 
   on(type, fn) {
@@ -28,16 +49,12 @@ export class SignalingClient {
     }
     this.listeners.get(type).add(fn);
 
-    if (this._earlyBuffers.has(type)) {
-      const queued = this._earlyBuffers.get(type);
-      this._earlyBuffers.delete(type);
-      if (queued.length > 0) {
-        queueMicrotask(() => {
-          for (const item of queued) {
-            this._emit(type, item);
-          }
-        });
-      }
+    if (this._earlyQueue.some((item) => item.type === type) && !this._flushScheduled) {
+      this._flushScheduled = true;
+      queueMicrotask(() => {
+        this._flushScheduled = false;
+        this.flushEarlyEvents();
+      });
     }
 
     return () => this.listeners.get(type)?.delete(fn);
@@ -55,15 +72,8 @@ export class SignalingClient {
       }
       return;
     }
-    if (BUFFERED_EVENTS.has(type)) {
-      let buf = this._earlyBuffers.get(type);
-      if (!buf) {
-        buf = [];
-        this._earlyBuffers.set(type, buf);
-      }
-      if (buf.length < 200) {
-        buf.push(payload);
-      }
+    if (BUFFERED_EVENTS.has(type) && this._earlyQueue.length < 200) {
+      this._earlyQueue.push({ type, payload });
     }
   }
 
@@ -132,22 +142,37 @@ export class SignalingClient {
       return this.peerAdapter.createRoom(profile);
     }
     return new Promise((resolve, reject) => {
+      let settled = false;
+      const fail = (err) => {
+        if (settled) return;
+        settled = true;
+        cleanup();
+        reject(err);
+      };
+      const timer = setTimeout(() => {
+        fail(new Error('Timed out creating room.'));
+      }, SIGNALING_REQUEST_TIMEOUT_MS);
       const offOk = this.on('ROOM_CREATED', (msg) => {
+        if (settled) return;
+        settled = true;
         cleanup();
         resolve(msg);
       });
       const offErr = this.on('ERROR', (msg) => {
-        cleanup();
-        reject(new Error(msg.message || 'Failed to create room.'));
+        fail(new Error(msg.message || 'Failed to create room.'));
+      });
+      const offClose = this.on('CLOSE', () => {
+        fail(new Error('Signaling connection closed before room was created.'));
       });
       const cleanup = () => {
+        clearTimeout(timer);
         offOk();
         offErr();
+        offClose();
       };
 
       if (!this.send({ type: 'CREATE_ROOM', profile })) {
-        cleanup();
-        reject(new Error('Signaling connection is not open.'));
+        fail(new Error('Signaling connection is not open.'));
       }
     });
   }
@@ -157,24 +182,43 @@ export class SignalingClient {
       return this.peerAdapter.joinRoom(roomId, profile);
     }
     return new Promise((resolve, reject) => {
+      let settled = false;
+      const fail = (err) => {
+        if (settled) return;
+        settled = true;
+        cleanup();
+        reject(err);
+      };
+      const timer = setTimeout(() => {
+        fail(new Error('Timed out joining room.'));
+      }, SIGNALING_REQUEST_TIMEOUT_MS);
       const offOk = this.on('ROOM_JOINED', (msg) => {
+        if (settled) return;
+        settled = true;
         cleanup();
         resolve(msg);
       });
       const offRej = this.on('JOIN_REJECTED', (msg) => {
-        cleanup();
         const err = new Error(msg.message || 'Unable to join room.');
         err.code = msg.code;
-        reject(err);
+        fail(err);
+      });
+      const offErr = this.on('ERROR', (msg) => {
+        fail(new Error(msg.message || 'Unable to join room.'));
+      });
+      const offClose = this.on('CLOSE', () => {
+        fail(new Error('Signaling connection closed while joining room.'));
       });
       const cleanup = () => {
+        clearTimeout(timer);
         offOk();
         offRej();
+        offErr();
+        offClose();
       };
 
       if (!this.send({ type: 'JOIN_ROOM', roomId, profile })) {
-        cleanup();
-        reject(new Error('Signaling connection is not open.'));
+        fail(new Error('Signaling connection is not open.'));
       }
     });
   }
@@ -184,8 +228,8 @@ export class SignalingClient {
     return this.send({ type: 'SIGNAL', to, data });
   }
 
-  sendRelayPacket(packet, to = null) {
-    if (this.peerAdapter) return this.peerAdapter.sendRelayPacket(packet, to);
+  sendRelayPacket(packet, to = null, options = {}) {
+    if (this.peerAdapter) return this.peerAdapter.sendRelayPacket(packet, to, options);
     return this.send({ type: 'RELAY_PACKET', to, packet });
   }
 
@@ -210,7 +254,8 @@ export class SignalingClient {
   }
 
   disconnect() {
-    this._earlyBuffers.clear();
+    this._earlyQueue.length = 0;
+    this._flushScheduled = false;
     if (this.peerAdapter) {
       this.peerAdapter.disconnect();
       this.connected = false;

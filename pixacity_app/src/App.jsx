@@ -156,8 +156,7 @@ export default function App() {
               />
             )}
 
-            {/* TEMPORARY: remove later */}
-            <FpsCounter />
+            {import.meta.env.DEV && <FpsCounter />}
 
             {!isPartyGameActive && !session.activeGame && !session.menuOpen && (
               <PresentationBanner
@@ -248,24 +247,30 @@ export default function App() {
                 />
               )}
 
-            <GameOverlayModal
-              activeGame={session.activeGame}
-              roomState={roomState}
-              micEnabled={session.micEnabled}
-              isMobile={device.isMobileLayout}
-              subscribeGamePackets={session.subscribeGamePackets}
-              onSendGamePacket={session.sendGamePacket}
-              onStartMatch={session.startGameMatch}
-              onResetTable={session.resetGameTable}
-              onSubmitArcadeScore={session.submitArcadeScore}
-              onToggleMic={session.toggleMic}
-              onClose={session.closeActiveGame}
-            />
+            {!isPartyGameActive && !isPortalModalOpen && (
+              <GameOverlayModal
+                activeGame={session.activeGame}
+                roomState={roomState}
+                micEnabled={session.micEnabled}
+                isMobile={device.isMobileLayout}
+                subscribeGamePackets={session.subscribeGamePackets}
+                onSendGamePacket={session.sendGamePacket}
+                onStartMatch={session.startGameMatch}
+                onResetTable={session.resetGameTable}
+                onSubmitArcadeScore={session.submitArcadeScore}
+                onToggleMic={session.toggleMic}
+                onClose={session.closeActiveGame}
+              />
+            )}
 
             {isPortalModalOpen && (
               <GamePortalModal
                 partySession={partySession}
                 roomState={roomState}
+                micEnabled={session.micEnabled}
+                mutedByHost={roomState.localMutedByHost}
+                onToggleMic={session.toggleMic}
+                onOpenMenu={session.openMenu}
                 onSelectGame={session.selectPartyGame}
                 onStartVote={session.startPartyVote}
                 onCastVote={session.castPartyVote}

@@ -103,7 +103,7 @@ export class ArenaRagdollSystem {
       if (evictIdx === -1) evictIdx = 0;
       const [oldRag] = this.ragdolls.splice(evictIdx, 1);
       this.scene.remove(oldRag.charInst.root);
-      this.charFactory.disposeCharacter(oldRag.charInst);
+      this.charFactory.disposeCharacter(oldRag.charInst, true);
     }
     if (charInst.skinnedMeshes) {
       for (const sm of charInst.skinnedMeshes) sm.frustumCulled = false;
@@ -529,7 +529,7 @@ export class ArenaRagdollSystem {
       r.age += dt;
       if (r.age >= r.ttl) {
         this.scene.remove(r.charInst.root);
-        this.charFactory.disposeCharacter(r.charInst);
+        this.charFactory.disposeCharacter(r.charInst, true);
         this.ragdolls.splice(i, 1);
         continue;
       }
@@ -802,7 +802,7 @@ export class ArenaRagdollSystem {
   clearAll() {
     for (const r of this.ragdolls) {
       this.scene.remove(r.charInst.root);
-      this.charFactory.disposeCharacter(r.charInst);
+      this.charFactory.disposeCharacter(r.charInst, true);
     }
     for (const l of this.limbs) this.scene.remove(l.mesh);
     for (const w of this.droppedWeapons) this.scene.remove(w.mesh);
@@ -826,11 +826,13 @@ export class ArenaRagdollSystem {
     this.clearAll();
     if (this.bloodInstMesh) {
       this.scene.remove(this.bloodInstMesh);
+      this.bloodInstMesh.dispose?.();
       this.dropGeo?.dispose?.();
       this.dropMat?.dispose?.();
     }
     if (this.decalInstMesh) {
       this.scene.remove(this.decalInstMesh);
+      this.decalInstMesh.dispose?.();
       this.unitDecalGeo?.dispose?.();
       this.decalMat?.dispose?.();
     }

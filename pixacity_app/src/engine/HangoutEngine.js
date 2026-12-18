@@ -70,9 +70,12 @@ export class HangoutEngine {
     this.localAvatar = null;
     this.localAnimator = null;
     this.localProfile = null;
+    this._localSpawnSeq = 0;
 
     /** @type {Map<string, { peerId: string, instance: object, animator: AvatarAnimator, targetPos: THREE.Vector3, targetYaw: number, animState: string, profile: object }>} */
     this.remoteAvatars = new Map();
+    this._remoteSpawnSeq = new Map();
+    this._contextLost = false;
 
     this.localMotionScratch = null;
     this._localSpatialPose = { x: 0, y: 0, z: 0, listenerYaw: 0 };
@@ -131,7 +134,21 @@ export class HangoutEngine {
     this.scene.add(this.portalRing);
 
     this._onResize = this._handleResize.bind(this);
+    this._onContextLost = (e) => {
+      e.preventDefault();
+      this._contextLost = true;
+    };
+    this._onContextRestored = () => {
+      this._contextLost = false;
+      this.lastTime = performance.now();
+      this._shadowDirtyFrames = 3;
+      if (this.renderer.shadowMap) {
+        this.renderer.shadowMap.needsUpdate = true;
+      }
+    };
     window.addEventListener('resize', this._onResize);
+    this.renderer.domElement.addEventListener('webglcontextlost', this._onContextLost, false);
+    this.renderer.domElement.addEventListener('webglcontextrestored', this._onContextRestored, false);
   }
 
   _applyQualityPixelRatio(quality) {
@@ -195,7 +212,19 @@ export class HangoutEngine {
     onProgress?.(10, 'Loading Hangout Space...');
     const gltfLoader = new GLTFLoader();
     const envGltf = await gltfLoader.loadAsync('./models/hangout_space.glb');
-    if (this.disposed) return;
+    if (this.disposed) {
+      envGltf.scene?.traverse((child) => {
+        if (child.isMesh) {
+          child.geometry?.dispose?.();
+          if (Array.isArray(child.material)) {
+            for (const m of child.material) m?.dispose?.();
+          } else {
+            child.material?.dispose?.();
+          }
+        }
+      });
+      return;
+    }
 
     this.environmentRoot = envGltf.scene;
     const removedProps = [];
@@ -575,11 +604,13 @@ export class HangoutEngine {
 
     onProgress?.(65, 'Preparing 3D Avatars...');
     await preloadAllAvatars();
+    if (this.disposed) return;
     this.renderer.compile?.(this.scene, this.camera);
     onProgress?.(100, 'Ready');
   }
 
   async spawnLocalPlayer({ peerId, spawn, profile }) {
+    const seq = ++this._localSpawnSeq;
     this.localPeerId = peerId;
     this.isLocalHost = Boolean(profile?.isHost);
     this.localProfile = profile;
@@ -588,9 +619,10 @@ export class HangoutEngine {
     if (this.localAvatar) {
       this.scene.remove(this.localAvatar.root);
       this.localAvatar.dispose();
+      this.localAvatar = null;
     }
 
-    this.localAvatar = await createAvatarInstance(profile.avatar, {
+    const avatarInst = await createAvatarInstance(profile.avatar, {
       name: profile.name,
       isHost: profile.isHost,
       isMuted: !profile.micEnabled,
@@ -598,6 +630,11 @@ export class HangoutEngine {
       showNametag: true,
       castShadow: true,
     });
+    if (this.disposed || this._localSpawnSeq !== seq) {
+      avatarInst.dispose();
+      return;
+    }
+    this.localAvatar = avatarInst;
     this.localAvatar.root.position.copy(this.playerController.position);
     this.localAvatar.root.rotation.y = this.playerController.yaw;
     this.scene.add(this.localAvatar.root);
@@ -637,7 +674,9 @@ export class HangoutEngine {
   }
 
   async syncRemoteParticipant(participant) {
-    if (!participant || participant.peerId === this.localPeerId) return;
+    if (!participant || participant.peerId === this.localPeerId || this.disposed) return;
+    const seq = (this._remoteSpawnSeq.get(participant.peerId) || 0) + 1;
+    this._remoteSpawnSeq.set(participant.peerId, seq);
     const existing = this.remoteAvatars.get(participant.peerId);
 
     if (existing) {
@@ -652,6 +691,14 @@ export class HangoutEngine {
           isMuted: !participant.micEnabled || participant.mutedByHost,
           isSpeaking: participant.isSpeaking,
         });
+        if (
+          this.disposed ||
+          this._remoteSpawnSeq.get(participant.peerId) !== seq ||
+          this.remoteAvatars.get(participant.peerId) !== existing
+        ) {
+          rebuilt.dispose();
+          return;
+        }
         rebuilt.root.position.copy(existing.targetPos);
         rebuilt.root.rotation.y = existing.targetYaw;
         this.scene.add(rebuilt.root);
@@ -685,7 +732,7 @@ export class HangoutEngine {
       isMuted: !participant.micEnabled || participant.mutedByHost,
       isSpeaking: participant.isSpeaking,
     });
-    if (this.disposed) {
+    if (this.disposed || this._remoteSpawnSeq.get(participant.peerId) !== seq) {
       instance.dispose();
       return;
     }
@@ -725,6 +772,7 @@ export class HangoutEngine {
   }
 
   removeRemoteParticipant(peerId) {
+    this._remoteSpawnSeq.set(peerId, (this._remoteSpawnSeq.get(peerId) || 0) + 1);
     const entry = this.remoteAvatars.get(peerId);
     if (!entry) return;
     this.scene.remove(entry.instance.root);
@@ -870,7 +918,7 @@ export class HangoutEngine {
   }
 
   start() {
-    if (this.rafId !== null) return;
+    if (this.disposed || this.renderPaused || this.rafId !== null) return;
     this.lastTime = performance.now();
     const tick = (now) => {
       if (this.disposed) return;
@@ -880,7 +928,7 @@ export class HangoutEngine {
       this.lastTime = now;
 
       // Keep spatial voice chat updated even while 3D rendering is paused for a 2D mini-game
-      if (this.renderPaused) {
+      if (this.renderPaused || this._contextLost) {
         if (now - this._lastSpatialUpdateMs >= 50) {
           this._lastSpatialUpdateMs = now;
           this.options.onFrameSpatialUpdate?.(
@@ -1087,6 +1135,8 @@ export class HangoutEngine {
       this._pausedSpatialInterval = null;
     }
     window.removeEventListener('resize', this._onResize);
+    this.renderer.domElement.removeEventListener('webglcontextlost', this._onContextLost, false);
+    this.renderer.domElement.removeEventListener('webglcontextrestored', this._onContextRestored, false);
     this.playerController.dispose();
     this.seating.dispose();
     this.gameStations.dispose();

@@ -20,6 +20,7 @@ export class ArenaSoundEngine {
     this.rawAudio = {};
     this.buffers = {};
     this.decoding = new Set();
+    this.decodeFailed = new Set();
     this._allDecoded = false;
     this.activeReloadSource = null;
     this.disposed = false;
@@ -50,7 +51,7 @@ export class ArenaSoundEngine {
     if (!this.ctx || this.disposed || this._allDecoded) return;
     let remaining = 0;
     for (const key in this.rawAudio) {
-      if (this.buffers[key]) continue;
+      if (this.buffers[key] || this.decodeFailed.has(key)) continue;
       remaining += 1;
       if (this.decoding.has(key)) continue;
       const ab = this.rawAudio[key];
@@ -60,11 +61,24 @@ export class ArenaSoundEngine {
         .then((decoded) => {
           if (!this.disposed) this.buffers[key] = decoded;
         })
-        .catch(() => {})
+        .catch(() => {
+          this.decodeFailed.add(key);
+        })
         .finally(() => this.decoding.delete(key));
     }
     if (remaining === 0 && Object.keys(this.rawAudio).length > 0) {
       this._allDecoded = true;
+    }
+  }
+
+  setPaused(paused) {
+    if (!this.ctx || this.disposed) return;
+    if (paused) {
+      if (this.ctx.state === 'running') {
+        this.ctx.suspend().catch(() => {});
+      }
+    } else if (this.ctx.state === 'suspended' || this.ctx.state === 'interrupted') {
+      this.ctx.resume().catch(() => {});
     }
   }
 

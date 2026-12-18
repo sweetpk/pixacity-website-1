@@ -14,7 +14,11 @@ import { ObstacleRacer } from './ObstacleRacer.js';
 import { ObstacleBotController } from './ObstacleBotController.js';
 import { ObstacleVfxSystem } from './ObstacleVfxSystem.js';
 import { ObstacleSoundEngine } from './ObstacleSoundEngine.js';
-import { resolveRacerBodyCollisions, stepRacerPhysics } from './ObstaclePhysics.js';
+import {
+  resolveRacerBodyCollisions,
+  resolveStaticColliders,
+  stepRacerPhysics,
+} from './ObstaclePhysics.js';
 
 const P = OBSTACLE_PHYSICS;
 const _camTargetPos = new THREE.Vector3();
@@ -371,6 +375,12 @@ export class ObstacleEngine {
       this._isDraggingLook = false;
       this.resetTouchInputs();
       this.exitPointerLock();
+      this.sound?.pause?.();
+    } else {
+      this.lastTime = performance.now();
+      if (!this._pageHidden) {
+        this.sound?.resume?.();
+      }
     }
   }
 
@@ -852,6 +862,10 @@ export class ObstacleEngine {
   }
 
   forceGameOver() {
+    this.keys = {};
+    this.jumpQueued = false;
+    this.pushQueued = false;
+    this._isDraggingLook = false;
     this.exitPointerLock();
     this.resetTouchInputs();
   }
@@ -883,6 +897,19 @@ export class ObstacleEngine {
         if (typeof payload.rt === 'number') this.raceTime = payload.rt;
         if (typeof payload.go === 'number') this.gateOpenProgress = payload.go;
         if (payload.fce !== undefined) this.finishCountdownEnd = payload.fce;
+
+        if (payload.ph && payload.ph !== this.state && this.state !== 'podium') {
+          if (payload.ph === 'racing' && this.state === 'countdown') {
+            this.state = 'racing';
+            this.sound.playCountdownBeep(true);
+            this.callbacks.onHudEvent?.({ type: 'banner', text: 'GO!', tone: 'go' });
+          } else if (payload.ph === 'finish_countdown') {
+            if (this.state === 'countdown') {
+              this.sound.playCountdownBeep(true);
+            }
+            this.state = 'finish_countdown';
+          }
+        }
 
         if (payload.ph === 'racing' && this.state === 'countdown') {
           this.state = 'racing';
@@ -918,6 +945,19 @@ export class ObstacleEngine {
         }
         if (typeof payload.go === 'number') this.gateOpenProgress = payload.go;
         if (payload.fce !== undefined) this.finishCountdownEnd = payload.fce;
+
+        if (payload.ph && payload.ph !== this.state && this.state !== 'podium') {
+          if (payload.ph === 'racing' && this.state === 'countdown') {
+            this.state = 'racing';
+            this.sound.playCountdownBeep(true);
+            this.callbacks.onHudEvent?.({ type: 'banner', text: 'GO!', tone: 'go' });
+          } else if (payload.ph === 'finish_countdown') {
+            if (this.state === 'countdown') {
+              this.sound.playCountdownBeep(true);
+            }
+            this.state = 'finish_countdown';
+          }
+        }
 
         const list = payload.r;
         if (Array.isArray(list)) {
@@ -1243,7 +1283,7 @@ export class ObstacleEngine {
       }
 
       if (simRacers.length > 1) {
-        resolveRacerBodyCollisions(simRacers, this.world);
+        resolveRacerBodyCollisions(simRacers, this.world, gateClosed);
       } else if (!this.isHost && this.player && !this.player.finished && this.player.respawnGhostTimer <= 0) {
         // Gentle local push-out against remote racers for responsive crowd jostle
         const minD = P.PLAYER_RADIUS * 1.9;
@@ -1261,6 +1301,7 @@ export class ObstacleEngine {
             this.player.z += (dz / d) * push;
           }
         }
+        resolveStaticColliders(this.player, gateClosed, this.world, null);
       }
     }
 
@@ -1567,15 +1608,20 @@ export class ObstacleEngine {
 
     this._updateDRS(rawDt);
 
-    // Fixed-timestep physics sub-stepping (120Hz)
-    this._physicsAccum += rawDt;
-    let steps = 0;
-    while (this._physicsAccum >= P.FIXED_DT && steps < P.MAX_SUBSTEPS) {
-      this._stepSimulation(P.FIXED_DT);
-      this._physicsAccum -= P.FIXED_DT;
-      steps += 1;
+    const simPaused = this.paused && !this.isMultiplayer && this.state !== 'podium';
+    if (!simPaused && !this._contextLost) {
+      // Fixed-timestep physics sub-stepping (120Hz)
+      this._physicsAccum += rawDt;
+      let steps = 0;
+      while (this._physicsAccum >= P.FIXED_DT && steps < P.MAX_SUBSTEPS) {
+        this._stepSimulation(P.FIXED_DT);
+        this._physicsAccum -= P.FIXED_DT;
+        steps += 1;
+      }
+      if (steps === P.MAX_SUBSTEPS) this._physicsAccum = 0;
+    } else {
+      this._physicsAccum = 0;
     }
-    if (steps === P.MAX_SUBSTEPS) this._physicsAccum = 0;
 
     const isPodium = this.state === 'podium';
     const renderAlpha = isPodium ? 1 : Math.max(0, Math.min(1, this._physicsAccum / P.FIXED_DT));
@@ -1773,15 +1819,43 @@ export class ObstacleEngine {
       this.renderer.setSize(w, h);
     };
 
+    this._onVisibilityChange = () => {
+      const hidden = typeof document !== 'undefined' && document.hidden;
+      this._pageHidden = hidden;
+      if (hidden) {
+        this.sound?.pause?.();
+        this._onBlur();
+      } else {
+        this.lastTime = performance.now();
+        if (!this.paused) this.sound?.resume?.();
+      }
+    };
+
+    this._onContextLost = (e) => {
+      e.preventDefault();
+      this._contextLost = true;
+    };
+
+    this._onContextRestored = () => {
+      this._contextLost = false;
+      this.lastTime = performance.now();
+      if (this.renderer?.shadowMap) {
+        this.renderer.shadowMap.needsUpdate = true;
+      }
+    };
+
     window.addEventListener('keydown', this._onKeyDown);
     window.addEventListener('keyup', this._onKeyUp);
     window.addEventListener('blur', this._onBlur);
     window.addEventListener('mousemove', this._onMouseMove);
     window.addEventListener('mouseup', this._onMouseUp);
     window.addEventListener('resize', this._onResize);
+    document.addEventListener('visibilitychange', this._onVisibilityChange);
     document.addEventListener('pointerlockchange', this._onPointerLockChange);
     this.canvas.addEventListener('mousedown', this._onMouseDown);
     this.canvas.addEventListener('wheel', this._onWheel, { passive: true });
+    this.canvas.addEventListener('webglcontextlost', this._onContextLost, false);
+    this.canvas.addEventListener('webglcontextrestored', this._onContextRestored, false);
   }
 
   dispose() {
@@ -1795,9 +1869,12 @@ export class ObstacleEngine {
     window.removeEventListener('mousemove', this._onMouseMove);
     window.removeEventListener('mouseup', this._onMouseUp);
     window.removeEventListener('resize', this._onResize);
+    document.removeEventListener('visibilitychange', this._onVisibilityChange);
     document.removeEventListener('pointerlockchange', this._onPointerLockChange);
     this.canvas?.removeEventListener('mousedown', this._onMouseDown);
     this.canvas?.removeEventListener('wheel', this._onWheel);
+    this.canvas?.removeEventListener('webglcontextlost', this._onContextLost, false);
+    this.canvas?.removeEventListener('webglcontextrestored', this._onContextRestored, false);
 
     for (let i = 0; i < this.racers.length; i += 1) {
       this.racers[i].dispose();
@@ -1810,6 +1887,11 @@ export class ObstacleEngine {
     this.world?.dispose();
     this.sound?.dispose();
 
+    try {
+      this.renderer?.forceContextLoss?.();
+    } catch {
+      // Ignore context loss errors
+    }
     this.renderer?.dispose();
     if (this.canvas?.parentNode) {
       this.canvas.parentNode.removeChild(this.canvas);

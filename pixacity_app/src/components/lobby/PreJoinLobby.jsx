@@ -179,7 +179,7 @@ export function PreJoinLobby({
             {/* Left: Live 3D Avatar Preview + Boy/Girl Toggle */}
             <div className="flex flex-col gap-2 min-h-0">
               <div className="flex-1 min-h-0">
-                <AvatarPreviewCanvas avatarConfig={avatarConfig} />
+                <AvatarPreviewCanvas avatarConfig={avatarConfig} compact />
               </div>
 
               <div className="shrink-0 grid grid-cols-2 gap-2">
@@ -358,7 +358,7 @@ export function PreJoinLobby({
   }
 
   return (
-    <div className="fixed inset-0 overflow-hidden pix-sky-bg p-3 sm:p-5 flex items-center justify-center">
+    <div className="fixed inset-0 overflow-hidden pix-sky-bg safe-px safe-pt safe-pb p-3 sm:p-5 flex items-center justify-center">
       <div className="w-full max-w-4xl max-h-[94dvh] pix-card rounded-3xl p-4 sm:p-5 flex flex-col gap-3.5 overflow-hidden">
         {/* Header */}
         <div className="shrink-0 flex items-center justify-between gap-3">
@@ -385,7 +385,10 @@ export function PreJoinLobby({
           <div className="w-16 hidden sm:block" />
         </div>
 
-        <form onSubmit={handleSubmit} className="flex-1 min-h-0 grid grid-cols-1 md:grid-cols-12 gap-4 items-stretch">
+        <form
+          onSubmit={handleSubmit}
+          className="flex-1 min-h-0 overflow-y-auto md:overflow-hidden pix-scroll grid grid-cols-1 md:grid-cols-12 gap-4 items-stretch"
+        >
           {/* Left: Live 3D Avatar Preview */}
           <div className="md:col-span-5 flex flex-col gap-2.5">
             <div className="h-[240px] sm:h-[295px] flex-1 min-h-[220px]">

@@ -164,10 +164,10 @@ export function GameMenuModal({
         <>
           {isHost && (
             <div className="rounded-2xl bg-[#eaf5ff] border-2 border-[#111111] p-3 flex flex-col gap-2">
-              <span className="text-[11px] font-extrabold uppercase tracking-wider text-[#0662d1]">
+                <span className="text-[11px] font-extrabold uppercase tracking-wider text-[#0662d1]">
                 Host Controls
               </span>
-              <div className="grid grid-cols-2 gap-2">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                 <button
                   type="button"
                   onClick={() => onToggleLock(!roomSettings.locked)}
@@ -501,7 +501,7 @@ export function GameMenuModal({
   if (isCompact) {
     return (
       <div
-        className="fixed inset-0 z-40 flex items-center justify-center p-2.5 bg-[#07264d]/55 safe-px safe-pt safe-pb"
+        className="fixed inset-0 z-50 flex items-center justify-center p-2.5 bg-[#07264d]/55 safe-px safe-pt safe-pb"
         onClick={onResume}
       >
         <div
@@ -693,7 +693,7 @@ export function GameMenuModal({
 
   return (
     <div
-      className="fixed inset-0 z-40 flex items-center justify-center p-3 sm:p-6 bg-[#07264d]/55"
+      className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6 bg-[#07264d]/55 safe-px safe-pt safe-pb"
       onClick={onResume}
     >
       <div

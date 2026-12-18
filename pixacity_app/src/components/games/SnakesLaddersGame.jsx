@@ -355,6 +355,16 @@ export function SnakesLaddersGame({
   const lastMatchIdRef = useRef(0);
   const lastAnimatedSeqRef = useRef(0);
   const lastMoveAcceptedAtRef = useRef(0);
+  const pendingRollTimerRef = useRef(null);
+
+  useEffect(() => {
+    return () => {
+      if (pendingRollTimerRef.current) {
+        clearTimeout(pendingRollTimerRef.current);
+        pendingRollTimerRef.current = null;
+      }
+    };
+  }, []);
 
   const buildFreshMatchState = useCallback((rosterIds) => {
     const roster = rosterIds.map((pid, idx) => ({
@@ -378,6 +388,10 @@ export function SnakesLaddersGame({
   }, []);
 
   const applyNewState = useCallback((nextState) => {
+    if (pendingRollTimerRef.current) {
+      clearTimeout(pendingRollTimerRef.current);
+      pendingRollTimerRef.current = null;
+    }
     stateRef.current = nextState;
     setMatchState(nextState);
     setPendingRoll(false);
@@ -396,6 +410,10 @@ export function SnakesLaddersGame({
   // Authority starts match when tableStatus transitions to 'playing'
   useEffect(() => {
     if (tableStatus !== 'playing') {
+      if (pendingRollTimerRef.current) {
+        clearTimeout(pendingRollTimerRef.current);
+        pendingRollTimerRef.current = null;
+      }
       stateRef.current = null;
       visualTilesRef.current.clear();
       activeAnimRef.current = null;
@@ -617,9 +635,10 @@ export function SnakesLaddersGame({
 
   // Trigger pawn/dice animation when a new move arrives
   useEffect(() => {
-    if (!matchState) return;
-    if (matchState.matchId !== lastMatchIdRef.current) {
-      lastMatchIdRef.current = matchState.matchId;
+    const curState = stateRef.current || matchState;
+    if (!curState) return;
+    if (curState.matchId !== lastMatchIdRef.current) {
+      lastMatchIdRef.current = curState.matchId;
       lastAnimatedSeqRef.current = 0;
       activeAnimRef.current = null;
       animBusyRef.current = false;
@@ -627,16 +646,19 @@ export function SnakesLaddersGame({
       setDisplayDice(1);
       visualTilesRef.current.clear();
     }
-    for (const p of matchState.roster) {
+    for (const p of curState.roster) {
       if (!visualTilesRef.current.has(p.peerId)) {
         const pt = tileCenter(p.pos);
         visualTilesRef.current.set(p.peerId, { x: pt.x, y: pt.y, tile: p.pos });
       }
     }
 
-    const mv = matchState.lastMove;
+    const mv = curState.lastMove;
     if (!mv || mv.moveSeq <= lastAnimatedSeqRef.current) {
-      for (const p of matchState.roster) {
+      activeAnimRef.current = null;
+      animBusyRef.current = false;
+      setIsAnimating(false);
+      for (const p of curState.roster) {
         const pt = tileCenter(p.pos);
         visualTilesRef.current.set(p.peerId, { x: pt.x, y: pt.y, tile: p.pos });
       }
@@ -687,7 +709,7 @@ export function SnakesLaddersGame({
       window.clearInterval(tumbleTimer);
       window.clearTimeout(endTimer);
     };
-  }, [matchState]);
+  }, [matchState?.matchId, matchState?.lastMove?.moveSeq]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // 60fps Canvas render loop (draws cached board + pawns)
   useEffect(() => {
@@ -833,7 +855,13 @@ export function SnakesLaddersGame({
     } else {
       setPendingRoll(true);
       onSendPacket({ kind: 'SL_ROLL_REQ', seq: cur.seq }, 'control');
-      window.setTimeout(() => setPendingRoll(false), 2000);
+      if (pendingRollTimerRef.current) {
+        clearTimeout(pendingRollTimerRef.current);
+      }
+      pendingRollTimerRef.current = window.setTimeout(() => {
+        pendingRollTimerRef.current = null;
+        setPendingRoll(false);
+      }, 2000);
     }
   }, [isSpectator, isAnimating, pendingRoll, localPeerId, isAuthority, executeRollAsAuthority, onSendPacket]);
 

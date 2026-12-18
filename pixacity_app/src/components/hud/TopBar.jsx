@@ -37,11 +37,14 @@ export const TopBar = React.memo(function TopBar({
               )}
             </button>
           ) : (
-            <span
-              className={`inline-flex items-center gap-1.5 text-[11px] font-extrabold px-2.5 py-1 rounded-full border border-[#111111] ${
+            <button
+              type="button"
+              onClick={onToggleMic}
+              title="Toggle microphone (M)"
+              className={`inline-flex items-center gap-1.5 text-[11px] font-extrabold px-2.5 py-1 rounded-full border border-[#111111] cursor-pointer transition ${
                 micEnabled && !mutedByHost
-                  ? `bg-[#bae6fd] text-[#111111] ${isSpeaking ? 'speaking-pulse' : ''}`
-                  : 'bg-[#fee2e2] text-[#b91c1c]'
+                  ? `bg-[#bae6fd] hover:bg-[#93dcff] text-[#111111] ${isSpeaking ? 'speaking-pulse' : ''}`
+                  : 'bg-[#fee2e2] hover:bg-[#fecaca] text-[#b91c1c]'
               }`}
             >
               {micEnabled && !mutedByHost ? (
@@ -50,7 +53,7 @@ export const TopBar = React.memo(function TopBar({
                 <MicOff className="w-3 h-3" />
               )}
               <span>{mutedByHost ? 'Muted by Host' : micEnabled ? 'M · On' : 'M · Muted'}</span>
-            </span>
+            </button>
           )}
 
           <span

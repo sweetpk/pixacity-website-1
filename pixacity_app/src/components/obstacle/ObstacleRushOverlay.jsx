@@ -18,6 +18,11 @@ import {
   X,
 } from 'lucide-react';
 import { ObstacleEngine } from '../../engine/obstacle/ObstacleEngine.js';
+import {
+  exitAppFullscreen,
+  lockLandscapeOrientation,
+  requestAppFullscreen,
+} from '../../utils/fullscreen.js';
 import '../../styles/obstacle.css';
 
 function formatRank(rank) {
@@ -90,6 +95,7 @@ export const ObstacleRushOverlay = React.memo(function ObstacleRushOverlay({
   const lastHudTapAtRef = useRef(0);
 
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState('');
   const [paused, setPaused] = useState(false);
   const [scoreboardOpen, setScoreboardOpen] = useState(false);
   const [podiumUiHidden, setPodiumUiHidden] = useState(false);
@@ -160,6 +166,7 @@ export const ObstacleRushOverlay = React.memo(function ObstacleRushOverlay({
 
     let disposed = false;
     setLoading(true);
+    setLoadError('');
     setPaused(false);
     setScoreboardOpen(false);
     setPodiumUiHidden(false);
@@ -267,7 +274,10 @@ export const ObstacleRushOverlay = React.memo(function ObstacleRushOverlay({
 
     engine.startMatch(matchPayload).catch((err) => {
       console.error('Obstacle Rush failed to initialize:', err);
-      if (!disposed) setLoading(false);
+      if (!disposed) {
+        setLoading(false);
+        setLoadError(err?.message || 'Failed to load Sky Stadium course.');
+      }
     });
 
     return () => {
@@ -536,6 +546,7 @@ export const ObstacleRushOverlay = React.memo(function ObstacleRushOverlay({
   const didWin = winner?.id === localPeerId;
   const remoteHumans = participants.filter((p) => p.peerId !== localPeerId);
   const localMutedSet = new Set(localMutedPeers || []);
+  const effectiveMicOn = micEnabled && !roomState?.localMutedByHost;
 
   // Checkpoint markers on 0-100% progress bar (mapped from Z positions -31.3, -61.5, -102.1, -127.7)
   const cpPositionsPct = [20, 40, 66.5, 83.5];
@@ -558,10 +569,44 @@ export const ObstacleRushOverlay = React.memo(function ObstacleRushOverlay({
         </div>
       )}
 
+      {/* Load Error Recovery */}
+      {!loading && Boolean(loadError) && !isSpectatingLateJoin && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 safe-px safe-pt safe-pb pix-sky-bg">
+          <div className="pix-card rounded-3xl w-full max-w-md max-h-[92dvh] overflow-y-auto pix-scroll p-6 text-center flex flex-col items-center gap-3">
+            <h3 className="font-display text-lg font-extrabold text-[#111111]">
+              Could Not Load Obstacle Rush
+            </h3>
+            <p className="text-xs font-bold text-[#475569] leading-relaxed">{loadError}</p>
+            {isHost ? (
+              <div className="flex flex-wrap items-center justify-center gap-2 w-full">
+                <button
+                  type="button"
+                  onClick={onReturnToLobbyAsHost}
+                  className="pix-btn px-4 py-2 rounded-full bg-[#ffd500] text-xs font-extrabold text-[#111111] cursor-pointer"
+                >
+                  Back to Race Lobby
+                </button>
+                <button
+                  type="button"
+                  onClick={onReturnToHangoutAsHost}
+                  className="pix-btn px-4 py-2 rounded-full bg-white text-xs font-extrabold text-[#111111] cursor-pointer"
+                >
+                  Return to Hangout
+                </button>
+              </div>
+            ) : (
+              <p className="text-[11px] font-bold text-[#0662d1]">
+                Ask the host to return the party to the lobby or Hangout Space.
+              </p>
+            )}
+          </div>
+        </div>
+      )}
+
       {/* Late Joiner Spectator Guard */}
       {isSpectatingLateJoin && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 pix-sky-bg">
-          <div className="pix-card rounded-3xl w-full max-w-md p-6 text-center flex flex-col items-center gap-3">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 safe-px safe-pt safe-pb pix-sky-bg">
+          <div className="pix-card rounded-3xl w-full max-w-md max-h-[92dvh] overflow-y-auto pix-scroll p-6 text-center flex flex-col items-center gap-3">
             <div className="w-11 h-11 rounded-2xl bg-[#ffd500] border-2 border-[#111111] shadow-[2px_2px_0_#111111] flex items-center justify-center">
               <Trophy className="w-5 h-5 text-[#111111]" />
             </div>
@@ -575,18 +620,24 @@ export const ObstacleRushOverlay = React.memo(function ObstacleRushOverlay({
               type="button"
               onClick={onToggleMic}
               className={`pix-btn px-4 py-2 rounded-full text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer ${
-                micEnabled ? 'bg-[#bae6fd] text-[#111111]' : 'bg-[#fee2e2] text-[#b91c1c]'
+                effectiveMicOn ? 'bg-[#bae6fd] text-[#111111]' : 'bg-[#fee2e2] text-[#b91c1c]'
               }`}
             >
-              {micEnabled ? <Mic className="w-3.5 h-3.5" /> : <MicOff className="w-3.5 h-3.5" />}
-              <span>{micEnabled ? 'Mic On (Global Voice)' : 'Mic Muted'}</span>
+              {effectiveMicOn ? <Mic className="w-3.5 h-3.5" /> : <MicOff className="w-3.5 h-3.5" />}
+              <span>
+                {roomState?.localMutedByHost
+                  ? 'Muted by Host'
+                  : effectiveMicOn
+                    ? 'Mic On (Global Voice)'
+                    : 'Mic Muted'}
+              </span>
             </button>
           </div>
         </div>
       )}
 
       {/* Live Race HUD */}
-      {!loading && !isPostMatch && !isSpectatingLateJoin && (
+      {!loading && !loadError && !isPostMatch && !isSpectatingLateJoin && (
         <div className={`rush-hud ${isTouchMode ? 'touch-mode' : ''}`}>
           {/* Top Center Rank, Timer & Progress Track */}
           <div className="rush-top-bar">
@@ -651,10 +702,12 @@ export const ObstacleRushOverlay = React.memo(function ObstacleRushOverlay({
             <button
               type="button"
               onClick={onToggleMic}
-              className={`rush-util-btn ${micEnabled ? 'mic-on' : 'muted'}`}
+              className={`rush-util-btn ${effectiveMicOn ? 'mic-on' : 'muted'}`}
             >
-              {micEnabled ? <Mic className="w-3.5 h-3.5" /> : <MicOff className="w-3.5 h-3.5" />}
-              <span>M · {micEnabled ? 'Mic On' : 'Muted'}</span>
+              {effectiveMicOn ? <Mic className="w-3.5 h-3.5" /> : <MicOff className="w-3.5 h-3.5" />}
+              <span>
+                {roomState?.localMutedByHost ? 'Host Muted' : `M · ${effectiveMicOn ? 'Mic On' : 'Muted'}`}
+              </span>
             </button>
           </div>
 
@@ -751,7 +804,7 @@ export const ObstacleRushOverlay = React.memo(function ObstacleRushOverlay({
                 </button>
                 <button
                   type="button"
-                  aria-label={micEnabled ? 'Mute Mic' : 'Unmute Mic'}
+                  aria-label={effectiveMicOn ? 'Mute Mic' : 'Unmute Mic'}
                   onTouchStart={(e) => {
                     e.stopPropagation();
                     lastHudTapAtRef.current = performance.now();
@@ -762,13 +815,17 @@ export const ObstacleRushOverlay = React.memo(function ObstacleRushOverlay({
                     e.stopPropagation();
                     onToggleMic?.();
                   }}
-                  className={`rush-mob-util-btn ${micEnabled ? 'mic-on' : 'muted'}`}
+                  className={`rush-mob-util-btn ${effectiveMicOn ? 'mic-on' : 'muted'}`}
                 >
-                  {micEnabled ? <Mic className="w-3.5 h-3.5" /> : <MicOff className="w-3.5 h-3.5" />}
+                  {effectiveMicOn ? <Mic className="w-3.5 h-3.5" /> : <MicOff className="w-3.5 h-3.5" />}
                 </button>
               </div>
 
-              <div ref={joyZoneRef} className="rush-joy-zone">
+              <div
+                ref={joyZoneRef}
+                className="rush-joy-zone"
+                style={{ display: hud.finished ? 'none' : undefined }}
+              >
                 <div ref={joyBaseRef} className="rush-joy-base">
                   <div ref={sprintBadgeRef} className="rush-sprint-badge">
                     SPRINT
@@ -780,7 +837,10 @@ export const ObstacleRushOverlay = React.memo(function ObstacleRushOverlay({
 
               <div ref={lookZoneRef} className="rush-look-zone" />
 
-              <div className="rush-action-cluster">
+              <div
+                className="rush-action-cluster"
+                style={{ display: hud.finished ? 'none' : undefined }}
+              >
                 <button
                   ref={mobPushBtnRef}
                   type="button"
@@ -804,7 +864,7 @@ export const ObstacleRushOverlay = React.memo(function ObstacleRushOverlay({
       {/* Standings Modal (TAB / RANK) */}
       {!loading && !isPostMatch && !isSpectatingLateJoin && scoreboardOpen && !paused && (
         <div
-          className="fixed inset-0 z-46 flex items-center justify-center p-2.5 sm:p-4 bg-black/45 backdrop-blur-sm"
+          className="fixed inset-0 z-46 flex items-center justify-center p-2.5 sm:p-4 safe-px safe-pt safe-pb bg-black/45 backdrop-blur-sm"
           onClick={() => isTouchMode && setScoreboardOpen(false)}
         >
           <div
@@ -897,7 +957,7 @@ export const ObstacleRushOverlay = React.memo(function ObstacleRushOverlay({
 
       {/* Pause Menu */}
       {!loading && !isPostMatch && !isSpectatingLateJoin && paused && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 bg-black/55 backdrop-blur-sm">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 safe-px safe-pt safe-pb bg-black/55 backdrop-blur-sm">
           <div className="pix-card rounded-3xl w-full max-w-2xl max-h-[92dvh] overflow-hidden flex flex-col">
             <div className="shrink-0 flex items-center justify-between gap-2 px-4 pt-3 pb-2 border-b-2 border-[#111111]/12">
               <div className="flex items-center gap-2 min-w-0">
@@ -926,11 +986,13 @@ export const ObstacleRushOverlay = React.memo(function ObstacleRushOverlay({
                       type="button"
                       onClick={onToggleMic}
                       className={`pix-btn flex-1 py-1.5 rounded-full text-xs font-extrabold inline-flex items-center justify-center gap-1.5 cursor-pointer ${
-                        micEnabled ? 'bg-[#dcfce7] text-[#15803d]' : 'bg-[#fee2e2] text-[#b91c1c]'
+                        effectiveMicOn ? 'bg-[#dcfce7] text-[#15803d]' : 'bg-[#fee2e2] text-[#b91c1c]'
                       }`}
                     >
-                      {micEnabled ? <Mic className="w-3.5 h-3.5" /> : <MicOff className="w-3.5 h-3.5" />}
-                      <span>{micEnabled ? 'Mic On' : 'Mic Muted'}</span>
+                      {effectiveMicOn ? <Mic className="w-3.5 h-3.5" /> : <MicOff className="w-3.5 h-3.5" />}
+                      <span>
+                        {roomState?.localMutedByHost ? 'Host Muted' : effectiveMicOn ? 'Mic On' : 'Mic Muted'}
+                      </span>
                     </button>
                     <button
                       type="button"
@@ -1056,14 +1118,18 @@ export const ObstacleRushOverlay = React.memo(function ObstacleRushOverlay({
                   {device.supportsFullscreen && (
                     <button
                       type="button"
-                      onClick={() => {
-                        if (document.fullscreenElement) document.exitFullscreen?.().catch(() => {});
-                        else document.documentElement.requestFullscreen?.().catch(() => {});
+                      onClick={async () => {
+                        if (device.isFullscreen) {
+                          await exitAppFullscreen();
+                        } else {
+                          await requestAppFullscreen();
+                          if (device.isMobileDevice) await lockLandscapeOrientation();
+                        }
                       }}
                       className="pix-btn w-full py-1.5 rounded-full bg-white text-xs font-extrabold text-[#111111] inline-flex items-center justify-center gap-1.5 cursor-pointer"
                     >
                       <Maximize2 className="w-3.5 h-3.5" />
-                      <span>Toggle Fullscreen</span>
+                      <span>{device.isFullscreen ? 'Exit Fullscreen' : 'Enter Fullscreen'}</span>
                     </button>
                   )}
                   {!isTouchMode && (
@@ -1146,11 +1212,13 @@ export const ObstacleRushOverlay = React.memo(function ObstacleRushOverlay({
                   type="button"
                   onClick={onToggleMic}
                   className={`pix-btn px-2.5 py-1 rounded-full text-[10px] font-extrabold inline-flex items-center gap-1 cursor-pointer shrink-0 ${
-                    micEnabled ? 'bg-[#bae6fd] text-[#111111]' : 'bg-[#fee2e2] text-[#b91c1c]'
+                    effectiveMicOn ? 'bg-[#bae6fd] text-[#111111]' : 'bg-[#fee2e2] text-[#b91c1c]'
                   }`}
                 >
-                  {micEnabled ? <Mic className="w-3 h-3" /> : <MicOff className="w-3 h-3" />}
-                  <span>{micEnabled ? 'Mic' : 'Muted'}</span>
+                  {effectiveMicOn ? <Mic className="w-3 h-3" /> : <MicOff className="w-3 h-3" />}
+                  <span>
+                    {roomState?.localMutedByHost ? 'Host Muted' : effectiveMicOn ? 'Mic' : 'Muted'}
+                  </span>
                 </button>
               </div>
 

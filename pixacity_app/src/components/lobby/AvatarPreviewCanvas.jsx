@@ -6,7 +6,7 @@ import {
 } from '../../engine/avatars/AvatarFactory.js';
 import { AvatarAnimator } from '../../engine/avatars/AvatarAnimator.js';
 
-export function AvatarPreviewCanvas({ avatarConfig }) {
+export function AvatarPreviewCanvas({ avatarConfig, compact = false }) {
   const containerRef = useRef(null);
   const stateRef = useRef({
     scene: null,
@@ -78,13 +78,17 @@ export function AvatarPreviewCanvas({ avatarConfig }) {
       stateRef.current.yaw += dx * 0.012;
     };
     const onPointerUp = (e) => {
+      if (!stateRef.current.dragging) return;
       stateRef.current.dragging = false;
-      renderer.domElement.releasePointerCapture?.(e.pointerId);
+      if (renderer.domElement.hasPointerCapture?.(e.pointerId)) {
+        renderer.domElement.releasePointerCapture(e.pointerId);
+      }
     };
 
     renderer.domElement.addEventListener('pointerdown', onPointerDown);
     window.addEventListener('pointermove', onPointerMove);
     window.addEventListener('pointerup', onPointerUp);
+    window.addEventListener('pointercancel', onPointerUp);
 
     const onResize = () => {
       if (!container) return;
@@ -115,17 +119,23 @@ export function AvatarPreviewCanvas({ avatarConfig }) {
     rafId = requestAnimationFrame(tick);
 
     return () => {
+      stateRef.current.requestSeq += 1;
+      stateRef.current.dragging = false;
       if (rafId !== null) cancelAnimationFrame(rafId);
       resizeObserver?.disconnect();
       window.removeEventListener('resize', onResize);
       renderer.domElement.removeEventListener('pointerdown', onPointerDown);
       window.removeEventListener('pointermove', onPointerMove);
       window.removeEventListener('pointerup', onPointerUp);
+      window.removeEventListener('pointercancel', onPointerUp);
       if (stateRef.current.avatar) {
         scene.remove(stateRef.current.avatar.root);
         stateRef.current.avatar.dispose();
         stateRef.current.avatar = null;
       }
+      stateRef.current.scene = null;
+      stateRef.current.animator = null;
+      stateRef.current.modelId = null;
       pedGeo.dispose();
       pedMat.dispose();
       renderer.dispose();
@@ -167,7 +177,11 @@ export function AvatarPreviewCanvas({ avatarConfig }) {
   }, [avatarConfig]);
 
   return (
-    <div className="relative w-full h-full min-h-[140px] rounded-2xl overflow-hidden bg-[linear-gradient(180deg,#0d7ef0_0%,#5db8ff_60%,#bce5ff_100%)] border-2 border-[#111111] shadow-[4px_4px_0_#111111]">
+    <div
+      className={`relative w-full h-full ${
+        compact ? 'min-h-0' : 'min-h-[140px]'
+      } rounded-2xl overflow-hidden bg-[linear-gradient(180deg,#0d7ef0_0%,#5db8ff_60%,#bce5ff_100%)] border-2 border-[#111111] shadow-[4px_4px_0_#111111]`}
+    >
       <div ref={containerRef} className="w-full h-full" />
       <span className="pointer-events-none absolute bottom-2 left-1/2 -translate-x-1/2 text-[10px] font-bold text-[#111111] bg-white/90 border border-[#111111] px-2 py-0.5 rounded-full whitespace-nowrap">
         Drag to rotate

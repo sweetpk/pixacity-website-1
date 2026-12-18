@@ -15,6 +15,9 @@ const BUFFERED_EVENTS = new Set([
   'PEER_LEFT',
   'HOST_CHANGED',
   'ROOM_SETTINGS_UPDATED',
+  'ROOM_CLOSED',
+  'KICKED',
+  'CLOSE',
 ]);
 
 function randomInt(max) {
@@ -96,7 +99,8 @@ export class PeerJSSignalingAdapter {
     this.closedCleanly = false;
     this.joinedAsGuest = false;
     this._unloadHandler = null;
-    this._earlyBuffers = new Map();
+    this._earlyQueue = [];
+    this._flushScheduled = false;
     this._heartbeatTimer = null;
     this._joinRetryTimer = null;
     this._recoveryBound = false;
@@ -177,22 +181,31 @@ export class PeerJSSignalingAdapter {
     return (conn.dataChannel?.bufferedAmount || 0) <= RELAY_STATE_MAX_BUFFERED;
   }
 
+  flushEarlyEvents() {
+    if (this._earlyQueue.length === 0) return;
+    const pending = this._earlyQueue.splice(0, this._earlyQueue.length);
+    for (const item of pending) {
+      const set = this.listeners.get(item.type);
+      if (set && set.size > 0) {
+        this._emit(item.type, item.payload);
+      } else if (this._earlyQueue.length < 200) {
+        this._earlyQueue.push(item);
+      }
+    }
+  }
+
   on(type, fn) {
     if (!this.listeners.has(type)) {
       this.listeners.set(type, new Set());
     }
     this.listeners.get(type).add(fn);
 
-    if (this._earlyBuffers.has(type)) {
-      const queued = this._earlyBuffers.get(type);
-      this._earlyBuffers.delete(type);
-      if (queued.length > 0) {
-        queueMicrotask(() => {
-          for (const item of queued) {
-            this._emit(type, item);
-          }
-        });
-      }
+    if (this._earlyQueue.some((item) => item.type === type) && !this._flushScheduled) {
+      this._flushScheduled = true;
+      queueMicrotask(() => {
+        this._flushScheduled = false;
+        this.flushEarlyEvents();
+      });
     }
 
     return () => this.listeners.get(type)?.delete(fn);
@@ -208,15 +221,8 @@ export class PeerJSSignalingAdapter {
           console.error('[PeerJSSignalingAdapter listener error]', err);
         }
       }
-    } else if (BUFFERED_EVENTS.has(type)) {
-      let buf = this._earlyBuffers.get(type);
-      if (!buf) {
-        buf = [];
-        this._earlyBuffers.set(type, buf);
-      }
-      if (buf.length < 200) {
-        buf.push(payload);
-      }
+    } else if (BUFFERED_EVENTS.has(type) && this._earlyQueue.length < 200) {
+      this._earlyQueue.push({ type, payload });
     }
     if (type !== '*') {
       const anySet = this.listeners.get('*');
@@ -328,16 +334,6 @@ export class PeerJSSignalingAdapter {
         resolve(peer);
       });
 
-      peer.on('disconnected', () => {
-      if (!this.closedCleanly && this.isHost && !peer.destroyed) {
-        try {
-          peer.reconnect();
-        } catch {
-          // Ignore PeerJS signaling reconnect errors
-        }
-      }
-    });
-
     peer.on('error', (err) => {
         if (settled) return;
         settled = true;
@@ -423,14 +419,20 @@ export class PeerJSSignalingAdapter {
           boundPeerId = peerId;
           this.peers.set(peerId, entry);
 
-          conn.send({
-            type: 'ROOM_JOINED',
-            roomId: this.roomId,
-            peerId,
-            hostId: this.hostId,
-            roomSettings: this.roomSettings,
-            peers: this._serializePeers(),
-          });
+          try {
+            conn.send({
+              type: 'ROOM_JOINED',
+              roomId: this.roomId,
+              peerId,
+              hostId: this.hostId,
+              roomSettings: this.roomSettings,
+              peers: this._serializePeers(),
+            });
+          } catch {
+            this.peers.delete(peerId);
+            boundPeerId = null;
+            return;
+          }
 
           const peerJoinedMsg = {
             type: 'PEER_JOINED',
@@ -460,7 +462,11 @@ export class PeerJSSignalingAdapter {
           } else if (msg.to) {
             const target = this.peers.get(msg.to);
             if (target?.conn?.open) {
-              target.conn.send(routed);
+              try {
+                target.conn.send(routed);
+              } catch {
+                // Ignore broken guest channel
+              }
             }
           }
           return;
@@ -477,7 +483,11 @@ export class PeerJSSignalingAdapter {
           } else if (msg.to) {
             const target = this.peers.get(msg.to);
             if (target?.conn?.open) {
-              target.conn.send(routed);
+              try {
+                target.conn.send(routed);
+              } catch {
+                // Ignore broken guest channel
+              }
             }
           } else {
             this._emit('RELAY_PACKET', routed);
@@ -737,17 +747,7 @@ export class PeerJSSignalingAdapter {
         });
       });
 
-      peer.on('disconnected', () => {
-      if (!this.closedCleanly && this.isHost && !peer.destroyed) {
-        try {
-          peer.reconnect();
-        } catch {
-          // Ignore PeerJS signaling reconnect errors
-        }
-      }
-    });
-
-    peer.on('error', (err) => {
+      peer.on('error', (err) => {
         if (!settled) {
           if (err?.type === 'peer-unavailable') {
             fail('This room does not exist or has already ended.', 'ROOM_NOT_FOUND');
@@ -764,17 +764,25 @@ export class PeerJSSignalingAdapter {
     if (this.isHost) {
       const target = this.peers.get(to);
       if (!target?.conn?.open) return false;
-      target.conn.send({
-        type: 'SIGNAL',
-        from: this.localPeerId,
-        data,
-      });
-      return true;
+      try {
+        target.conn.send({
+          type: 'SIGNAL',
+          from: this.localPeerId,
+          data,
+        });
+        return true;
+      } catch {
+        return false;
+      }
     }
 
     if (this.hostConn?.open) {
-      this.hostConn.send({ type: 'SIGNAL', to, data });
-      return true;
+      try {
+        this.hostConn.send({ type: 'SIGNAL', to, data });
+        return true;
+      } catch {
+        return false;
+      }
     }
     return false;
   }
@@ -790,8 +798,12 @@ export class PeerJSSignalingAdapter {
       if (to) {
         const target = this.peers.get(to);
         if (!this._canSendOnConn(target?.conn, dropIfCongested)) return false;
-        target.conn.send(routed);
-        return true;
+        try {
+          target.conn.send(routed);
+          return true;
+        } catch {
+          return false;
+        }
       }
       for (const [peerId, entry] of this.peers.entries()) {
         if (peerId === this.localPeerId) continue;
@@ -807,8 +819,12 @@ export class PeerJSSignalingAdapter {
     }
 
     if (this._canSendOnConn(this.hostConn, dropIfCongested)) {
-      this.hostConn.send({ type: 'RELAY_PACKET', to, packet });
-      return true;
+      try {
+        this.hostConn.send({ type: 'RELAY_PACKET', to, packet });
+        return true;
+      } catch {
+        return false;
+      }
     }
     return false;
   }
@@ -910,7 +926,8 @@ export class PeerJSSignalingAdapter {
       clearTimeout(this._joinRetryTimer);
       this._joinRetryTimer = null;
     }
-    this._earlyBuffers.clear();
+    this._earlyQueue.length = 0;
+    this._flushScheduled = false;
     this.closedCleanly = true;
 
     if (this.hostConn) {

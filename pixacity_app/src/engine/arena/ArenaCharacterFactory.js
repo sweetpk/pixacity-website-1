@@ -85,14 +85,17 @@ export class ArenaCharacterFactory {
     this.quality = quality;
     this.templates = {};
     this.goreGeos = {};
+    this.disposed = false;
   }
 
   async load() {
     await preloadAllAvatars();
+    if (this.disposed) return;
     const [boyTpl, girlTpl] = await Promise.all([
       preloadAvatarModel('boy'),
       preloadAvatarModel('girl'),
     ]);
+    if (this.disposed) return;
     this.templates.boy = this._prepareArenaTemplate('boy', boyTpl);
     this.templates.girl = this._prepareArenaTemplate('girl', girlTpl);
   }
@@ -516,6 +519,7 @@ export class ArenaCharacterFactory {
   }
 
   dispose() {
+    this.disposed = true;
     for (const tpl of Object.values(this.templates)) {
       if (tpl.limbSubGeoms) {
         for (const sub of Object.values(tpl.limbSubGeoms)) {

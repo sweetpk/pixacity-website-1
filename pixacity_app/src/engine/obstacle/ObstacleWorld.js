@@ -361,7 +361,26 @@ export class ObstacleWorld {
       _cachedRushGlbBuffer = await res.arrayBuffer();
     }
     const gltf = await loader.parseAsync(_cachedRushGlbBuffer.slice(0), './models/');
-    if (this.disposed) return;
+    if (this.disposed) {
+      const disposedGeos = new Set();
+      const disposedMats = new Set();
+      gltf.scene?.traverse((obj) => {
+        if (obj.isMesh) {
+          if (obj.geometry && !disposedGeos.has(obj.geometry)) {
+            disposedGeos.add(obj.geometry);
+            obj.geometry.dispose?.();
+          }
+          const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+          for (const m of mats) {
+            if (m && !disposedMats.has(m)) {
+              disposedMats.add(m);
+              m.dispose?.();
+            }
+          }
+        }
+      });
+      return;
+    }
 
     this._setupSkyAndLighting();
     this._setupEnvironmentIBL();
@@ -572,6 +591,7 @@ export class ObstacleWorld {
       const m = Array.isArray(mat) ? mat[0] : mat;
       return m?.color ? m.color.clone() : new THREE.Color(0xffffff);
     };
+    const replacedSourceMats = new Set();
 
     for (let i = 0; i < allMeshes.length; i += 1) {
       const obj = allMeshes[i];
@@ -582,6 +602,7 @@ export class ObstacleWorld {
         root.attach(obj);
         obj.castShadow = false;
         obj.receiveShadow = false;
+        if (obj.material && !Array.isArray(obj.material)) replacedSourceMats.add(obj.material);
         obj.material = obj.material.clone();
         this._disposableMats.push(obj.material);
         if (n.endsWith('Red')) this.startLights.red = obj.material;
@@ -601,6 +622,7 @@ export class ObstacleWorld {
             this.stoneGroups[idx].attach(obj);
             obj.castShadow = true;
             obj.receiveShadow = true;
+            if (obj.material && !Array.isArray(obj.material)) replacedSourceMats.add(obj.material);
             obj.material = obj.material.clone();
             this._disposableMats.push(obj.material);
             this.stoneTopMats[idx] = obj.material;
@@ -627,6 +649,7 @@ export class ObstacleWorld {
         root.attach(obj);
         obj.castShadow = false;
         obj.receiveShadow = false;
+        if (obj.material && !Array.isArray(obj.material)) replacedSourceMats.add(obj.material);
         if (!this.checkpointMats[cpIdx]) {
           const cloned = obj.material.clone();
           this._disposableMats.push(cloned);
@@ -760,6 +783,23 @@ export class ObstacleWorld {
     addMerged(skyDecorItems, skyMat, false, false, 'StaticSkyDecor', false);
     for (const [k, b] of emissiveBuckets.entries()) {
       addMerged(b.items, b.mat, false, false, `StaticGlow_${k}`, false);
+    }
+
+    const liveMats = new Set();
+    root.traverse((obj) => {
+      if (!obj.isMesh || !obj.material) return;
+      if (Array.isArray(obj.material)) {
+        for (const m of obj.material) {
+          if (m) liveMats.add(m);
+        }
+      } else {
+        liveMats.add(obj.material);
+      }
+    });
+    for (const m of replacedSourceMats) {
+      if (m && !liveMats.has(m) && !this._disposableMats.includes(m)) {
+        m.dispose?.();
+      }
     }
 
     this.scene.add(root);
@@ -1323,9 +1363,9 @@ export class ObstacleWorld {
           for (let i = 0; i < cell.length; i += 1) {
             const ti = cell[i];
             if (triStamp[ti] === stamp) continue;
-            triStamp[ti] = stamp;
 
             if (triMaxY[ti] < segMinY || triMinY[ti] > segMaxY) continue;
+            triStamp[ti] = stamp;
 
             const e1x = triE1x[ti], e1y = triE1y[ti], e1z = triE1z[ti];
             const e2x = triE2x[ti], e2y = triE2y[ti], e2z = triE2z[ti];
@@ -1923,12 +1963,30 @@ export class ObstacleWorld {
 
   dispose() {
     this.disposed = true;
+    const geos = new Set();
+    const mats = new Set();
+    if (this.root) {
+      this.root.traverse((obj) => {
+        if (obj.isMesh || obj.isLine) {
+          if (obj.geometry) geos.add(obj.geometry);
+          if (Array.isArray(obj.material)) {
+            for (const m of obj.material) {
+              if (m) mats.add(m);
+            }
+          } else if (obj.material) {
+            mats.add(obj.material);
+          }
+        }
+      });
+    }
     for (let i = 0; i < this._disposableGeos.length; i += 1) {
-      this._disposableGeos[i]?.dispose?.();
+      if (this._disposableGeos[i]) geos.add(this._disposableGeos[i]);
     }
     for (let i = 0; i < this._disposableMats.length; i += 1) {
-      this._disposableMats[i]?.dispose?.();
+      if (this._disposableMats[i]) mats.add(this._disposableMats[i]);
     }
+    for (const g of geos) g.dispose?.();
+    for (const m of mats) m.dispose?.();
     this._disposableGeos = [];
     this._disposableMats = [];
 

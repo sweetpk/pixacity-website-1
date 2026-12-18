@@ -160,6 +160,8 @@ export class ArenaWorld {
     this._pickupGroup = new THREE.Group();
     this._pickupGeos = [];
     this._pickupMats = [];
+    this._healthIconInst?.dispose?.();
+    this._supplyIconInst?.dispose?.();
     this._healthIconInst = null;
     this._supplyIconInst = null;
     this._pickupDummy = new THREE.Object3D();
@@ -224,7 +226,16 @@ export class ArenaWorld {
       _cachedArenaGlbBuffer = await res.arrayBuffer();
     }
     const gltf = await loader.parseAsync(_cachedArenaGlbBuffer, './models/');
-    if (this.disposed) return;
+    if (this.disposed) {
+      gltf.scene.traverse((obj) => {
+        if (obj.isMesh) {
+          obj.geometry?.dispose?.();
+          if (Array.isArray(obj.material)) obj.material.forEach((m) => m?.dispose?.());
+          else obj.material?.dispose?.();
+        }
+      });
+      return;
+    }
 
     this._setupSkyAndLighting();
     this._setupEnvironmentIBL();
@@ -533,7 +544,9 @@ export class ArenaWorld {
             glassMat.emissive.setHex(0x000000);
             glassMat.emissiveIntensity = 0;
           }
+          const replacedMat = obj.material;
           obj.material = glassMat;
+          if (!Array.isArray(replacedMat)) replacedMat.dispose?.();
           obj.castShadow = false;
           obj.receiveShadow = false;
           unmergeable.push(obj);
@@ -838,16 +851,26 @@ export class ArenaWorld {
 
   _buildPickups() {
     const padGeo = new THREE.CylinderGeometry(0.42, 0.46, 0.08, 14);
-    const hpBoxGeo = this._bakeColoredGeo(new THREE.BoxGeometry(0.38, 0.24, 0.28), 0xf8fafc);
-    const crossHGeo = this._bakeColoredGeo(new THREE.BoxGeometry(0.22, 0.07, 0.30), 0x22c55e);
-    const crossVGeo = this._bakeColoredGeo(new THREE.BoxGeometry(0.07, 0.22, 0.30), 0x22c55e);
+    const hpBoxSrc = new THREE.BoxGeometry(0.38, 0.24, 0.28);
+    const crossHSrc = new THREE.BoxGeometry(0.22, 0.07, 0.30);
+    const crossVSrc = new THREE.BoxGeometry(0.07, 0.22, 0.30);
+    const hpBoxGeo = this._bakeColoredGeo(hpBoxSrc, 0xf8fafc);
+    const crossHGeo = this._bakeColoredGeo(crossHSrc, 0x22c55e);
+    const crossVGeo = this._bakeColoredGeo(crossVSrc, 0x22c55e);
+    hpBoxSrc.dispose();
+    crossHSrc.dispose();
+    crossVSrc.dispose();
     const healthIconGeo = mergeGeometries([hpBoxGeo, crossHGeo, crossVGeo], false);
     hpBoxGeo.dispose();
     crossHGeo.dispose();
     crossVGeo.dispose();
 
-    const supBoxGeo = this._bakeColoredGeo(new THREE.BoxGeometry(0.36, 0.26, 0.32), 0x334155);
-    const supBandGeo = this._bakeColoredGeo(new THREE.BoxGeometry(0.38, 0.07, 0.14), 0xfbbf24);
+    const supBoxSrc = new THREE.BoxGeometry(0.36, 0.26, 0.32);
+    const supBandSrc = new THREE.BoxGeometry(0.38, 0.07, 0.14);
+    const supBoxGeo = this._bakeColoredGeo(supBoxSrc, 0x334155);
+    const supBandGeo = this._bakeColoredGeo(supBandSrc, 0xfbbf24);
+    supBoxSrc.dispose();
+    supBandSrc.dispose();
     const supplyIconGeo = mergeGeometries([supBoxGeo, supBandGeo], false);
     supBoxGeo.dispose();
     supBandGeo.dispose();
@@ -1525,9 +1548,9 @@ export class ArenaWorld {
       for (let i = 0; i < cell.length; i += 1) {
         const ti = cell[i];
         if (triStamp[ti] === stamp) continue;
-        triStamp[ti] = stamp;
 
         if (triMaxY[ti] < segMinY || triMinY[ti] > segMaxY) continue;
+        triStamp[ti] = stamp;
 
         const e1x = triE1x[ti];
         const e1y = triE1y[ti];
@@ -1798,6 +1821,8 @@ export class ArenaWorld {
     for (const m of this._pickupMats) m.dispose?.();
     this._pickupGeos = [];
     this._pickupMats = [];
+    this._healthIconInst?.dispose?.();
+    this._supplyIconInst?.dispose?.();
     this._healthIconInst = null;
     this._supplyIconInst = null;
     this.pickups = [];

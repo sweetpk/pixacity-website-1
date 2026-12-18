@@ -1,4 +1,4 @@
-import React, { useEffect, useRef } from 'react';
+import React from 'react';
 import { Eye, Gamepad2, Mic, MicOff, Trophy, Users, X } from 'lucide-react';
 import { GAME_STATION_MAP } from '../../config/hangoutSpaceConfig.js';
 import { CarromGame } from './CarromGame.jsx';
@@ -19,34 +19,6 @@ export function GameOverlayModal({
   onToggleMic,
   onClose,
 }) {
-  const onToggleMicRef = useRef(onToggleMic);
-  onToggleMicRef.current = onToggleMic;
-
-  const isOpen = Boolean(activeGame);
-
-  useEffect(() => {
-    if (!isOpen) return undefined;
-
-    const handleKeyDown = (e) => {
-      if (e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
-      const el = document.activeElement;
-      const tag = el?.tagName;
-      if (tag === 'TEXTAREA' || tag === 'SELECT') return;
-      if (tag === 'INPUT') {
-        const type = String(el.getAttribute('type') || 'text').toLowerCase();
-        if (type !== 'range' && type !== 'button' && type !== 'checkbox') return;
-      }
-
-      if (e.code === 'KeyM') {
-        e.preventDefault();
-        onToggleMicRef.current?.();
-      }
-    };
-
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isOpen]);
-
   if (!activeGame) return null;
   const station = GAME_STATION_MAP[activeGame.stationId];
   if (!station) return null;
@@ -188,7 +160,7 @@ export function GameOverlayModal({
         {/* Top Game Header */}
         <div
           className={`shrink-0 flex items-center justify-between gap-2 ${
-            isMobile ? 'h-7' : ''
+            isMobile ? 'min-h-[36px]' : ''
           }`}
         >
           <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
@@ -238,7 +210,7 @@ export function GameOverlayModal({
                 onToggleMic();
               }}
               className={`pix-btn ${
-                isMobile ? 'h-6 px-2' : 'h-8 px-2.5'
+                isMobile ? 'h-9 px-3' : 'h-8 px-2.5'
               } rounded-full text-[11px] font-extrabold flex items-center gap-1 touch-none-strict cursor-pointer ${
                 micEnabled && !roomState.localMutedByHost
                   ? 'bg-[#bae6fd] text-[#111111]'
@@ -272,7 +244,7 @@ export function GameOverlayModal({
                 onClose();
               }}
               className={`pix-btn ${
-                isMobile ? 'h-6 px-2' : 'h-8 px-3'
+                isMobile ? 'h-9 px-3' : 'h-8 px-3'
               } rounded-full bg-[#fee2e2] hover:bg-[#fecaca] text-[#b91c1c] text-[11px] font-extrabold flex items-center gap-1 touch-none-strict cursor-pointer`}
             >
               <X className="w-3.5 h-3.5" />

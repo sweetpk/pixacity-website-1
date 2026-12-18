@@ -46,14 +46,8 @@ function normalizePartySession(incoming, useRemainingMs = false) {
   const settings = incoming.settings && typeof incoming.settings === 'object' ? incoming.settings : {};
   const active = Boolean(vote.active);
   const rawEndsAt = Number(vote.endsAt) || 0;
-  const remainingMs = active
-    ? Math.max(
-        0,
-        typeof vote.remainingMs === 'number' ? vote.remainingMs : rawEndsAt - Date.now()
-      )
-    : 0;
   const resolvedEndsAt = useRemainingMs && active && typeof vote.remainingMs === 'number'
-    ? Date.now() + remainingMs
+    ? Date.now() + Math.max(0, vote.remainingMs)
     : rawEndsAt;
   return {
     phase: ['idle', 'choosing', 'voting', 'lobby', 'playing', 'post_match'].includes(incoming.phase)
@@ -67,7 +61,6 @@ function normalizePartySession(incoming, useRemainingMs = false) {
         : ['arena_shooter', 'obstacle_rush'],
       votes: { ...(vote.votes || {}) },
       endsAt: resolvedEndsAt,
-      remainingMs,
       tieBreak: Boolean(vote.tieBreak),
       winner: vote.winner || null,
     },
@@ -193,6 +186,7 @@ export class RoomController {
     });
 
     this._bindSignalingEvents();
+    this.signaling.flushEarlyEvents?.();
 
     // Connect WebRTC mesh to existing peers
     for (const p of peers) {
@@ -215,6 +209,7 @@ export class RoomController {
   _bindSignalingEvents() {
     this.unsubs.push(
       this.signaling.on('SIGNAL', ({ from, data }) => {
+        if (!from || !this.participants.has(from)) return;
         this.peerManager?.handleSignal(from, data);
       }),
       this.signaling.on('RELAY_PACKET', ({ from, packet }) => {
@@ -313,6 +308,14 @@ export class RoomController {
         }
         const newHost = this.participants.get(hostId);
         if (this.isHost) {
+          if (this.partySession.phase === 'voting') {
+            for (const voterId of Object.keys(this.partySession.vote.votes || {})) {
+              if (!this.participants.has(voterId)) {
+                delete this.partySession.vote.votes[voterId];
+              }
+            }
+            this._checkVoteCompletionAsHost();
+          }
           if (this.partySession.phase === 'playing' || this.partySession.phase === 'post_match') {
             this.callbacks.onToast?.(
               'Previous host disconnected — returned to Match Lobby so you can relaunch.',
@@ -435,7 +438,7 @@ export class RoomController {
         }
         changed = true;
         if (station.mode === 'multiplayer') {
-          if (t.status === 'playing' && t.players.length < (station.minPlayers || 2)) {
+          if (t.players.length === 0) {
             t.status = 'lobby';
           }
           if (t.players.length > 0) {
@@ -452,7 +455,11 @@ export class RoomController {
   }
 
   _clonePartySession() {
-    return normalizePartySession(this.partySession);
+    const cloned = normalizePartySession(this.partySession);
+    cloned.vote.remainingMs = cloned.vote.active
+      ? Math.max(0, (cloned.vote.endsAt || 0) - Date.now())
+      : 0;
+    return cloned;
   }
 
   _clearPartyVoteTimer() {
@@ -608,8 +615,18 @@ export class RoomController {
         }
         if (packet.participants) {
           for (const [pid, meta] of Object.entries(packet.participants)) {
+            if (pid === this.localPeerId) continue;
             const p = this.participants.get(pid);
-            if (p) Object.assign(p, meta);
+            if (!p || !meta) continue;
+            Object.assign(p, meta);
+            this.callbacks.onParticipantUpdated?.(p);
+            if (meta.position) {
+              this.callbacks.onRemoteTransform?.(pid, {
+                position: p.position,
+                yaw: p.yaw,
+                animState: p.animState,
+              });
+            }
           }
         }
         this.callbacks.onSeatsUpdated?.(this.seats);
@@ -702,6 +719,16 @@ export class RoomController {
 
       case 'SCREEN_SHARE_STATE': {
         if (packet.active) {
+          if (!this.roomSettings.allowScreenShare && fromPeerId !== this.hostId) {
+            if (this.isHost) {
+              this.peerManager?.sendToPeer(
+                fromPeerId,
+                { type: 'HOST_STOP_SCREEN_SHARE', clearPresenter: false },
+                'control'
+              );
+            }
+            break;
+          }
           this.presenterId = fromPeerId;
           const name = this.participants.get(fromPeerId)?.name || 'Participant';
           this.callbacks.onPresenterChanged?.(fromPeerId, name);
@@ -869,6 +896,7 @@ export class RoomController {
   }
 
   _processSeatClaimAsHost(requesterId, seatId) {
+    if (!this.participants.has(requesterId)) return;
     if (!SEAT_MAP[seatId]) return;
     const currentOccupant = this.seats[seatId];
     if (currentOccupant && currentOccupant !== requesterId) {
@@ -958,6 +986,7 @@ export class RoomController {
   }
 
   _processGameJoinAsHost(requesterId, stationId, requestedRole = 'player', preferredSpotIdx = null) {
+    if (!this.participants.has(requesterId)) return;
     const station = GAME_STATION_MAP[stationId];
     if (!station) return;
     const targetTable = this.gameTables[stationId];
@@ -1208,7 +1237,7 @@ export class RoomController {
     }
   }
 
-  sendTransformIfDue(transform, nowMs) {
+  sendTransformIfDue(transform, nowMs, force = false) {
     const local = this.participants.get(this.localPeerId);
     if (local) {
       local.position = transform.position;
@@ -1217,11 +1246,13 @@ export class RoomController {
     }
 
     const sig = `${transform.position.x},${transform.position.y},${transform.position.z},${transform.yaw},${transform.animState}`;
-    const elapsed = nowMs - this.lastTransformSentAt;
-    const minInterval = 1000 / TRANSFORM_SEND_HZ;
+    if (!force) {
+      const elapsed = nowMs - this.lastTransformSentAt;
+      const minInterval = 1000 / TRANSFORM_SEND_HZ;
 
-    if (sig === this.lastSentSignature && elapsed < TRANSFORM_HEARTBEAT_MS) return;
-    if (elapsed < minInterval) return;
+      if (sig === this.lastSentSignature && elapsed < TRANSFORM_HEARTBEAT_MS) return;
+      if (elapsed < minInterval) return;
+    }
 
     this.lastTransformSentAt = nowMs;
     this.lastSentSignature = sig;
@@ -1336,6 +1367,7 @@ export class RoomController {
 
   launchPartyMatchAsHost(matchPayload) {
     if (!this.isHost) return;
+    if (this.partySession.phase === 'playing') return;
     this._clearPartyVoteTimer();
     this.partySession.phase = 'playing';
     this.partySession.selectedGame =
@@ -1412,8 +1444,7 @@ export class RoomController {
       this.callbacks.onForceStopScreenShare?.();
       return;
     }
-    this.peerManager?.sendToPeer(
-      this.presenterId,
+    this.peerManager?.broadcast(
       { type: 'HOST_STOP_SCREEN_SHARE', clearPresenter: true },
       'control'
     );

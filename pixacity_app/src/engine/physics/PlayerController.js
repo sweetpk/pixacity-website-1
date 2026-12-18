@@ -76,6 +76,7 @@ export class PlayerController {
     this.isDragging = false;
     this.lastPointer = { x: 0, y: 0 };
     this.activeDragPointerId = null;
+    this._wasPointerLocked = false;
 
     this.onInteractPressed = options.onInteractPressed || null;
     this.onStandRequested = options.onStandRequested || null;
@@ -256,6 +257,10 @@ export class PlayerController {
 
     this._onBlur = () => {
       this.keys.clear();
+      this.joystick.x = 0;
+      this.joystick.y = 0;
+      this.joystick.sprint = false;
+      this.jumpQueued = false;
       this.isDragging = false;
       this.activeDragPointerId = null;
     };
@@ -307,7 +312,15 @@ export class PlayerController {
     };
 
     this._onPointerLockChange = () => {
-      this.onPointerLockChange?.(document.pointerLockElement === this.domElement);
+      const locked = document.pointerLockElement === this.domElement;
+      if (!locked && this.inputDisabled && !this._wasPointerLocked) {
+        return;
+      }
+      if (locked === this._wasPointerLocked) {
+        return;
+      }
+      this._wasPointerLocked = locked;
+      this.onPointerLockChange?.(locked);
     };
 
     window.addEventListener('keydown', this._onKeyDown);
@@ -317,6 +330,7 @@ export class PlayerController {
     this.domElement.addEventListener('pointerdown', this._onPointerDown);
     window.addEventListener('pointermove', this._onPointerMove);
     window.addEventListener('pointerup', this._onPointerUp);
+    window.addEventListener('pointercancel', this._onPointerUp);
     this.domElement.addEventListener('wheel', this._onWheel, { passive: true });
     this.domElement.addEventListener('contextmenu', this._onContextMenu);
     document.addEventListener('pointerlockchange', this._onPointerLockChange);
@@ -571,6 +585,7 @@ export class PlayerController {
   }
 
   dispose() {
+    this.exitPointerLock();
     window.removeEventListener('keydown', this._onKeyDown);
     window.removeEventListener('keyup', this._onKeyUp);
     window.removeEventListener('blur', this._onBlur);
@@ -578,6 +593,7 @@ export class PlayerController {
     this.domElement.removeEventListener('pointerdown', this._onPointerDown);
     window.removeEventListener('pointermove', this._onPointerMove);
     window.removeEventListener('pointerup', this._onPointerUp);
+    window.removeEventListener('pointercancel', this._onPointerUp);
     this.domElement.removeEventListener('wheel', this._onWheel);
     this.domElement.removeEventListener('contextmenu', this._onContextMenu);
     document.removeEventListener('pointerlockchange', this._onPointerLockChange);
