@@ -126,7 +126,7 @@ export class ArenaEngine {
     this.renderer.shadowMap.enabled = this.quality !== 'low';
     this.renderer.shadowMap.type =
       this.isMobilePerf || this.quality !== 'high' ? THREE.PCFShadowMap : THREE.PCFSoftShadowMap;
-    this.renderer.shadowMap.autoUpdate = !(this.isMobilePerf || this.quality === 'medium');
+    this.renderer.shadowMap.autoUpdate = false;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.10;
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -161,6 +161,7 @@ export class ArenaEngine {
     this.disposed = false;
     this.rafId = null;
     this.lastTime = performance.now();
+    this._smoothedDt = 1 / 60;
     this.matchClock = 0;
 
     this.combatants = [];
@@ -290,7 +291,7 @@ export class ArenaEngine {
       this.renderer.shadowMap.enabled = quality !== 'low';
       this.renderer.shadowMap.type =
         this.isMobilePerf || quality !== 'high' ? THREE.PCFShadowMap : THREE.PCFSoftShadowMap;
-      this.renderer.shadowMap.autoUpdate = !(this.isMobilePerf || quality === 'medium');
+      this.renderer.shadowMap.autoUpdate = false;
       this.renderer.shadowMap.needsUpdate = true;
     }
   }
@@ -396,6 +397,7 @@ export class ArenaEngine {
     this._lastHostStateSeq = -1;
     this._standingsVersion += 1;
     this._gameoverRendered = false;
+    this._smoothedDt = 1 / 60;
     if (this._grenadeSwitchTimer) {
       clearTimeout(this._grenadeSwitchTimer);
       this._grenadeSwitchTimer = null;
@@ -2145,7 +2147,7 @@ export class ArenaEngine {
 
     const shakeX = (Math.random() - 0.5) * this.camShake;
     const shakeY = (Math.random() - 0.5) * this.camShake;
-    const bob = p.grounded && horizSpeed > 0.5 ? Math.sin(this.weaponSystem.bobPhase * 2) * (wantCrouch ? 0.012 : 0.022) : 0;
+    const bob = !this.thirdPerson && p.grounded && horizSpeed > 0.5 ? Math.sin(this.weaponSystem.bobPhase * 2) * (wantCrouch ? 0.012 : 0.022) : 0;
     const eyeHeight = Math.max(0.45, 1.60 - p.crouchAlpha * 0.58 - p.getStanceDrop());
 
     const camPitch = THREE.MathUtils.clamp(p.pitch + this.camRecoilPitch + shakeY, -1.52, 1.52);
@@ -2195,13 +2197,18 @@ export class ArenaEngine {
         }
       }
 
-      // Hard-clamp inward immediately (zero wall poke), smooth gently outward
+      // Hard-clamp large inward wall intrusions immediately, smooth tiny <8cm seam noise
       const offOutAlpha = 1 - Math.exp(-9 * dt);
+      const offInAlpha = 1 - Math.exp(-36 * dt);
       this._tpsRightOff = targetRight < this._tpsRightOff
-        ? targetRight
+        ? (this._tpsRightOff - targetRight >= 0.08
+            ? targetRight
+            : THREE.MathUtils.lerp(this._tpsRightOff, targetRight, offInAlpha))
         : THREE.MathUtils.lerp(this._tpsRightOff, targetRight, offOutAlpha);
       this._tpsUpOff = targetUp < this._tpsUpOff
-        ? targetUp
+        ? (this._tpsUpOff - targetUp >= 0.08
+            ? targetUp
+            : THREE.MathUtils.lerp(this._tpsUpOff, targetUp, offInAlpha))
         : THREE.MathUtils.lerp(this._tpsUpOff, targetUp, offOutAlpha);
 
       const shoulderPivot = _tpsShoulderPivot
@@ -3161,8 +3168,14 @@ export class ArenaEngine {
     this._frameId = (this._frameId + 1) | 0;
 
     const now = performance.now();
-    const dt = Math.min(0.05, Math.max(0.001, (now - this.lastTime) * 0.001));
+    const rawDt = Math.min(0.05, Math.max(0.001, (now - this.lastTime) * 0.001));
     this.lastTime = now;
+    if (rawDt > 0.045) {
+      this._smoothedDt = rawDt;
+    } else {
+      this._smoothedDt = this._smoothedDt * 0.5 + rawDt * 0.5;
+    }
+    const dt = this._smoothedDt;
 
     if (this.state === 'playing') {
       if (!this.isMultiplayer || this.isHost) {
@@ -3249,7 +3262,7 @@ export class ArenaEngine {
       return;
     }
 
-    if (this.renderer.shadowMap.enabled && !this.renderer.shadowMap.autoUpdate && (this._frameId & 1) === 0) {
+    if (this.renderer.shadowMap.enabled && !this.renderer.shadowMap.autoUpdate) {
       this.renderer.shadowMap.needsUpdate = true;
     }
 

@@ -6,6 +6,11 @@ import {
   preloadAvatarModel,
 } from '../avatars/AvatarFactory.js';
 
+const _skelMeshInv = new THREE.Matrix4();
+const _skelPrefix = new THREE.Matrix4();
+const _skelOffset = new THREE.Matrix4();
+const _skelIdentity = new THREE.Matrix4();
+
 export const LIMB_ZONES = {
   head: {
     bones: ['Head'],
@@ -374,7 +379,24 @@ export class ArenaCharacterFactory {
       skinnedMesh.castShadow = this.quality !== 'low';
       skinnedMesh.receiveShadow = this.quality !== 'low';
       skinnedMesh.frustumCulled = false;
+      skinnedMesh.bindMode = THREE.DetachedBindMode;
       skinnedMesh.bind(clonedSkeleton, clonedBindMatrix);
+      clonedSkeleton.update = function updateLocalSkeleton() {
+        const bones = this.bones;
+        const boneInverses = this.boneInverses;
+        const boneMatrices = this.boneMatrices;
+        const boneTexture = this.boneTexture;
+        _skelMeshInv.copy(skinnedMesh.matrixWorld).invert();
+        _skelPrefix.multiplyMatrices(skinnedMesh.bindMatrix, _skelMeshInv);
+        for (let i = 0, il = bones.length; i < il; i += 1) {
+          const matrix = bones[i] ? bones[i].matrixWorld : _skelIdentity;
+          _skelOffset.multiplyMatrices(_skelPrefix, matrix).multiply(boneInverses[i]);
+          _skelOffset.toArray(boneMatrices, i * 16);
+        }
+        if (boneTexture !== null) {
+          boneTexture.needsUpdate = true;
+        }
+      };
       modelClone.add(skinnedMesh);
     }
 
