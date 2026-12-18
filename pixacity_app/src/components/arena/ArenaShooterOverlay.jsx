@@ -124,6 +124,7 @@ export const ArenaShooterOverlay = React.memo(function ArenaShooterOverlay({
   });
   const clearActiveTouchesRef = useRef(null);
   const lastWeaponTapAtRef = useRef(0);
+  const lastHudTapAtRef = useRef(0);
   const [killFeed, setKillFeed] = useState([]);
   const [hud, setHud] = useState({
     timerSec: partySession?.settings?.matchDurationSec || 300,

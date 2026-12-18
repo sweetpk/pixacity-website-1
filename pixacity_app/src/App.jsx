@@ -150,13 +150,15 @@ export default function App() {
                 mutedByHost={roomState.localMutedByHost}
                 isSpeaking={session.isSpeaking}
                 voiceMode={roomState.roomSettings.voiceMode || 'proximity'}
+                isHost={roomState.isHost}
                 isMobile={device.isMobileLayout}
                 onToggleMic={session.toggleMic}
+                onToggleVoiceMode={session.toggleVoiceMode}
                 onOpenMenu={session.openMenu}
               />
             )}
 
-            {import.meta.env.DEV && <FpsCounter />}
+            <FpsCounter />
 
             {!isPartyGameActive && !session.activeGame && !session.menuOpen && (
               <PresentationBanner

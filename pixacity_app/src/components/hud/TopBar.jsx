@@ -10,8 +10,10 @@ export const TopBar = React.memo(function TopBar({
   mutedByHost,
   isSpeaking,
   voiceMode,
+  isHost,
   isMobile,
   onToggleMic,
+  onToggleVoiceMode,
   onOpenMenu,
 }) {
   return (
@@ -56,14 +58,30 @@ export const TopBar = React.memo(function TopBar({
             </button>
           )}
 
-          <span
-            className={`inline-flex items-center gap-1 text-[11px] font-extrabold px-2 py-1 rounded-full border border-[#111111] ${
-              voiceMode === 'global' ? 'bg-[#ffd500] text-[#111111]' : 'bg-white text-[#111111]'
+          <button
+            type="button"
+            onClick={onToggleVoiceMode}
+            title={
+              isHost
+                ? 'Switch between Proximity and Global voice'
+                : 'Voice mode (Host controlled)'
+            }
+            aria-label={
+              voiceMode === 'global'
+                ? 'Voice mode: Global'
+                : 'Voice mode: Proximity'
+            }
+            className={`inline-flex items-center gap-1 text-[11px] font-extrabold rounded-full border border-[#111111] cursor-pointer transition ${
+              isMobile ? 'h-9 px-2.5' : 'min-h-[28px] px-2.5 py-1'
+            } ${
+              voiceMode === 'global'
+                ? 'bg-[#ffd500] hover:bg-[#ffdf38] text-[#111111]'
+                : 'bg-white hover:bg-[#eaf5ff] text-[#111111]'
             }`}
           >
             <Radio className="w-3 h-3 text-[#0662d1]" />
             <span>{voiceMode === 'global' ? 'Global' : 'Prox'}</span>
-          </span>
+          </button>
 
           {isLocked && (
             <span
