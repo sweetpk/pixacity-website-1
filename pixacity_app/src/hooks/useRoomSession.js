@@ -118,6 +118,44 @@ export function useRoomSession(deviceProfile) {
   partyPhaseRef.current = roomState.partySession?.phase || 'idle';
   const snappedGameKeyRef = useRef('');
   const lastGameClosedAtRef = useRef(0);
+  const sessionStatsRef = useRef({
+    isHost: false,
+    startedAt: 0,
+    peakPlayers: 0,
+    uniquePeers: new Set(),
+    reported: false,
+  });
+
+  const formatDurationBucket = (ms) => {
+    const mins = ms / 60000;
+    if (mins < 1) return '<1m';
+    if (mins < 5) return '1-5m';
+    if (mins < 15) return '5-15m';
+    if (mins < 30) return '15-30m';
+    return '30m+';
+  };
+
+  const resetSessionStats = useCallback(() => {
+    sessionStatsRef.current = {
+      isHost: false,
+      startedAt: 0,
+      peakPlayers: 0,
+      uniquePeers: new Set(),
+      reported: false,
+    };
+  }, []);
+
+  const flushSessionSummary = useCallback(() => {
+    const stats = sessionStatsRef.current;
+    if (stats.reported || !stats.isHost || stats.peakPlayers <= 0) return;
+    stats.reported = true;
+    const durationMs = stats.startedAt > 0 ? Math.max(0, Date.now() - stats.startedAt) : 0;
+    trackEvent('room_session_summary', {
+      peakPlayers: stats.peakPlayers,
+      uniquePlayers: stats.uniquePeers.size || stats.peakPlayers,
+      duration: formatDurationBucket(durationMs),
+    });
+  }, []);
 
   const toggleMicRef = useRef(null);
   const toggleScreenShareRef = useRef(null);
@@ -134,6 +172,8 @@ export function useRoomSession(deviceProfile) {
   }, []);
 
   const cleanupRoom = useCallback(() => {
+    flushSessionSummary();
+    resetSessionStats();
     sessionGenRef.current += 1;
     if (transformTimerRef.current) {
       clearInterval(transformTimerRef.current);
@@ -168,7 +208,13 @@ export function useRoomSession(deviceProfile) {
     setPresentationFreeLook(false);
     setIsPointerLocked(false);
     setMenuOpen(false);
-  }, []);
+  }, [flushSessionSummary, resetSessionStats]);
+
+  useEffect(() => {
+    const handlePageHide = () => flushSessionSummary();
+    window.addEventListener('pagehide', handlePageHide);
+    return () => window.removeEventListener('pagehide', handlePageHide);
+  }, [flushSessionSummary]);
 
   useEffect(() => {
     appSound.attachGlobalUIHooks();
@@ -428,7 +474,7 @@ export function useRoomSession(deviceProfile) {
       ctrl.requestJoinGame(station.id, role, spotIdx);
       setActiveGame({ stationId: station.id, role });
       appSound.playModalOpen();
-      trackEvent('game_station_opened', { station: station.id, role });
+      trackEvent(`game_${station.id}_opened`, { role });
     },
     [pushToast]
   );
@@ -511,8 +557,7 @@ export function useRoomSession(deviceProfile) {
       spawnList
     );
     ctrl.launchPartyMatchAsHost(payload);
-    trackEvent('party_game_started', {
-      game: 'arena_shooter',
+    trackEvent('arena_shooter_started', {
       players: ctrl.getParticipantList().length,
     });
   }, []);
@@ -525,8 +570,7 @@ export function useRoomSession(deviceProfile) {
       ctrl.partySession.settings
     );
     ctrl.launchPartyMatchAsHost(payload);
-    trackEvent('party_game_started', {
-      game: 'obstacle_rush',
+    trackEvent('obstacle_rush_started', {
       players: ctrl.getParticipantList().length,
     });
   }, []);
@@ -635,7 +679,20 @@ export function useRoomSession(deviceProfile) {
     engineRef.current = engine;
 
     const controller = new RoomController(signaling, {
-      onStateChanged: (next) => setRoomState(next),
+      onStateChanged: (next) => {
+        if (next.isHost && next.participants.length > 0) {
+          const stats = sessionStatsRef.current;
+          stats.isHost = true;
+          if (!stats.startedAt) stats.startedAt = Date.now();
+          if (next.participants.length > stats.peakPlayers) {
+            stats.peakPlayers = next.participants.length;
+          }
+          for (const p of next.participants) {
+            if (p?.peerId) stats.uniquePeers.add(p.peerId);
+          }
+        }
+        setRoomState(next);
+      },
       onToast: (msg, kind) => pushToast(msg, kind),
       onParticipantJoined: (p) => engine.syncRemoteParticipant(p),
       onParticipantUpdated: (p) => engine.syncRemoteParticipant(p),
