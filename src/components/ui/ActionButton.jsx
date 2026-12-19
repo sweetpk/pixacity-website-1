@@ -10,6 +10,7 @@
 
 import React from 'react';
 import { APP_CONFIG } from '../../config/siteConfig';
+import { trackEvent } from '../../utils/analytics';
 
 function ArrowRightIcon() {
   return (
@@ -37,7 +38,8 @@ export default function ActionButton({
   mobileLabel,
   variant = 'primary',
   size = 'md',
-  className = ''
+  className = '',
+  analyticsLocation = 'unknown'
 }) {
   const isDark = variant === 'dark';
   const showArrow = variant === 'primary' || isDark;
@@ -71,14 +73,26 @@ export default function ActionButton({
 
   if (APP_CONFIG.url) {
     return (
-      <a href={APP_CONFIG.url} className={sharedClasses}>
+      <a
+        href={APP_CONFIG.url}
+        className={sharedClasses}
+        data-umami-event="cta_open_app_clicked"
+        data-umami-event-location={analyticsLocation}
+      >
         {content}
       </a>
     );
   }
 
   return (
-    <button type="button" onClick={onLaunch} className={sharedClasses}>
+    <button
+      type="button"
+      onClick={() => {
+        trackEvent('cta_open_app_clicked', { location: analyticsLocation });
+        onLaunch?.();
+      }}
+      className={sharedClasses}
+    >
       {content}
     </button>
   );

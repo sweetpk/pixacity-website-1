@@ -17,6 +17,7 @@ import { ToastStack } from './components/hud/ToastStack.jsx';
 import { LoadingScreen } from './components/common/LoadingScreen.jsx';
 import { ErrorState } from './components/common/ErrorState.jsx';
 import { MobileOrientationGate } from './components/common/MobileOrientationGate.jsx';
+import { trackEvent } from './utils/analytics.js';
 
 export default function App() {
   const device = useDeviceProfile();
@@ -80,10 +81,12 @@ export default function App() {
         <LandingView
           device={device}
           onStartCreate={() => {
+            trackEvent('room_lobby_opened', { mode: 'create' });
             session.setLobbyError('');
             session.setPhase('lobby_create');
           }}
           onStartJoin={(code) => {
+            trackEvent('room_lobby_opened', { mode: 'join' });
             session.setLobbyError('');
             session.setTargetRoomId(code);
             session.setPhase('lobby_join');

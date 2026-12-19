@@ -100,7 +100,7 @@ export default function HomePage() {
             </p>
 
             <div className="mt-5 [@media(max-height:540px)]:mt-3 flex flex-wrap items-center justify-center gap-3">
-              <ActionButton onLaunch={openModal} />
+              <ActionButton onLaunch={openModal} analyticsLocation="hero" />
               <a
                 href="#spaces"
                 className="cel-btn min-h-[48px] [@media(max-height:540px)]:min-h-[44px] px-5 sm:px-6 py-2.5 rounded-full bg-white hover:bg-[#fff9ec] text-[#111111] font-extrabold text-sm sm:text-base inline-flex items-center justify-center no-underline"
@@ -204,7 +204,7 @@ export default function HomePage() {
                 </div>
 
                 <div className="flex flex-col sm:flex-row lg:flex-col items-stretch sm:items-center lg:items-end gap-2.5 shrink-0">
-                  <ActionButton onLaunch={openModal} variant="dark" />
+                  <ActionButton onLaunch={openModal} variant="dark" analyticsLocation="footer_cta" />
                   <span className="text-xs font-extrabold text-white text-center lg:text-right">
                     {STEPS_CONTENT.caption}
                   </span>

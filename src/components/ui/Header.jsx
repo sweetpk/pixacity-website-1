@@ -46,6 +46,7 @@ export default function Header({ onLaunch }) {
           label={APP_CONFIG.ctaLabel}
           mobileLabel={APP_CONFIG.shortCtaLabel}
           size="sm"
+          analyticsLocation="header"
         />
       </div>
     </header>

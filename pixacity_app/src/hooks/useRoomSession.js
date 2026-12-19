@@ -9,6 +9,7 @@ import { ArenaEngine } from '../engine/arena/ArenaEngine.js';
 import { ARENA_SPAWN_POINTS } from '../engine/arena/arenaConfig.js';
 import { ObstacleEngine } from '../engine/obstacle/ObstacleEngine.js';
 import { appSound } from '../media/AppSoundEngine.js';
+import { trackEvent } from '../utils/analytics.js';
 
 const INITIAL_ROOM_STATE = {
   roomId: '',
@@ -214,6 +215,11 @@ export function useRoomSession(deviceProfile) {
       setLoading(true);
       setLoadingState({ pct: 10, text: 'Connecting to Hangout Space...' });
       setPhase('in_room');
+      trackEvent('room_entered', {
+        mode,
+        device: deviceProfile.deviceType || 'unknown',
+        micEnabled: Boolean(enrichedProfile.micEnabled),
+      });
     } catch (err) {
       signaling.disconnect();
       throw err;
@@ -343,6 +349,7 @@ export function useRoomSession(deviceProfile) {
       ctrl.peerManager?.setLocalScreenStream(res.stream);
       ctrl.notifyScreenShareState(true);
       appSound.playScreenShare(true);
+      trackEvent('screen_share_started', { hasAudio: Boolean(res.hasAudio) });
       const localName =
         roomStateRef.current.participants.find((p) => p.peerId === ctrl.localPeerId)?.name || 'You';
       eng.setScreenStream(res.stream, localName);
@@ -421,6 +428,7 @@ export function useRoomSession(deviceProfile) {
       ctrl.requestJoinGame(station.id, role, spotIdx);
       setActiveGame({ stationId: station.id, role });
       appSound.playModalOpen();
+      trackEvent('game_station_opened', { station: station.id, role });
     },
     [pushToast]
   );
@@ -503,6 +511,10 @@ export function useRoomSession(deviceProfile) {
       spawnList
     );
     ctrl.launchPartyMatchAsHost(payload);
+    trackEvent('party_game_started', {
+      game: 'arena_shooter',
+      players: ctrl.getParticipantList().length,
+    });
   }, []);
 
   const launchPartyObstacleRushMatch = useCallback(() => {
@@ -513,6 +525,10 @@ export function useRoomSession(deviceProfile) {
       ctrl.partySession.settings
     );
     ctrl.launchPartyMatchAsHost(payload);
+    trackEvent('party_game_started', {
+      game: 'obstacle_rush',
+      players: ctrl.getParticipantList().length,
+    });
   }, []);
 
   const finishPartyMatch = useCallback((standings) => {

@@ -6,6 +6,7 @@
  */
 
 import React, { useState } from 'react';
+import { trackEvent } from '../../utils/analytics';
 
 export default function SpaceCard({ space }) {
   const hasVariants = Array.isArray(space.variants) && space.variants.length > 0;
@@ -49,7 +50,15 @@ export default function SpaceCard({ space }) {
                     key={variant.id}
                     type="button"
                     aria-pressed={isSelected}
-                    onClick={() => setActiveIndex(idx)}
+                    onClick={() => {
+                      if (idx !== activeIndex) {
+                        trackEvent('space_variant_switched', {
+                          space: space.id,
+                          variant: variant.id
+                        });
+                      }
+                      setActiveIndex(idx);
+                    }}
                     className={`min-h-[44px] px-3.5 py-1.5 rounded-full text-xs font-extrabold border-2 border-[#111111] cursor-pointer transition-colors ${
                       isSelected
                         ? 'bg-[#ffd500] text-[#111111] shadow-[2px_2px_0_#111111]'
