@@ -37,7 +37,7 @@ export function createScreenOutlineMaterial(colorHex, pixelWidth, resolutionUnif
         if (len > 0.0001) {
           clipNormal /= len;
         }
-        clipPos.xy += clipNormal * (uPixelWidth * 2.0 / uResolution) * clipPos.w;
+        clipPos.xy += clipNormal * (uPixelWidth * 2.0 / max(uResolution, vec2(1.0))) * clipPos.w;
         gl_Position = clipPos;
       }
     `,
@@ -50,8 +50,8 @@ export function createScreenOutlineMaterial(colorHex, pixelWidth, resolutionUnif
     `,
     side: THREE.BackSide,
     polygonOffset: true,
-    polygonOffsetFactor: 1,
-    polygonOffsetUnits: 1
+    polygonOffsetFactor: 2,
+    polygonOffsetUnits: 2
   });
 }
 

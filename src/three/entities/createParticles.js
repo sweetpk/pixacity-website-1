@@ -51,6 +51,7 @@ export function createParticles(scene, yellowMat) {
       maxX: cfg.maxX,
       nx: cfg.nx,
       baseY: cfg.y,
+      baseScale: cfg.scale,
       z: cfg.z,
       phase: cfg.phase
     });

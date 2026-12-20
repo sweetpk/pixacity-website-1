@@ -10,8 +10,12 @@
  */
 
 import hangoutImg from '../assets/images/hangout-space.jpg';
+import hangoutSunsetImg from '../assets/images/hangout-sunset.jpg';
+import hangoutGamesImg from '../assets/images/hangout-games.jpg';
 import obstacleRushImg from '../assets/images/obstacle-rush.jpg';
+import obstacleRushActionImg from '../assets/images/obstacle-rush-action.jpg';
 import arenaShooterImg from '../assets/images/arena-shooter.jpg';
+import arenaShooter3pImg from '../assets/images/arena-shooter-3p.jpg';
 
 export const APP_CONFIG = {
   url: './pixacity_app/',
@@ -43,6 +47,23 @@ export const SPACES_CONTENT = {
       image: hangoutImg,
       imageAlt:
         'Pixacity Hangout Space loft with teal sofa, big watch screen, café bar, and glowing Games Space portal',
+      gallery: [
+        {
+          image: hangoutImg,
+          imageAlt:
+            'Pixacity Hangout Space loft with teal sofa, big watch screen, café bar, and glowing Games Space portal'
+        },
+        {
+          image: hangoutSunsetImg,
+          imageAlt:
+            'Pixacity Hangout Space sunset balcony overlooking a golden sky with string lights and bar stools'
+        },
+        {
+          image: hangoutGamesImg,
+          imageAlt:
+            'Pixacity Hangout Space games corner with glowing Games Space portal, Snakes & Ladders table, and retro arcade cabinets'
+        }
+      ],
       tags: ['Private Rooms', 'Proximity Voice', 'Screen Share']
     },
     {
@@ -60,14 +81,38 @@ export const SPACES_CONTENT = {
           label: 'Obstacle Rush',
           image: obstacleRushImg,
           imageAlt:
-            'Pixacity Games Space sky stadium obstacle course with colorful stepping stones, hurdles, and hot-air balloons'
+            'Pixacity Games Space sky stadium obstacle course with colorful stepping stones, hurdles, and hot-air balloons',
+          gallery: [
+            {
+              image: obstacleRushImg,
+              imageAlt:
+                'Pixacity Games Space sky stadium obstacle course with colorful stepping stones, hurdles, and hot-air balloons'
+            },
+            {
+              image: obstacleRushActionImg,
+              imageAlt:
+                'Pixacity Games Space Obstacle Rush player leaping across colorful stepping stones toward swinging pendulums'
+            }
+          ]
         },
         {
           id: 'arena-chowk',
           label: 'Arena Chowk',
           image: arenaShooterImg,
           imageAlt:
-            'Pixacity Games Space courtyard and rooftop arena with bazaar stalls, chhatri pavilion, and auto-rickshaw'
+            'Pixacity Games Space courtyard and rooftop arena with bazaar stalls, chhatri pavilion, and auto-rickshaw',
+          gallery: [
+            {
+              image: arenaShooterImg,
+              imageAlt:
+                'Pixacity Games Space courtyard and rooftop arena with bazaar stalls, chhatri pavilion, and auto-rickshaw'
+            },
+            {
+              image: arenaShooter3pImg,
+              imageAlt:
+                'Pixacity Games Space Arena Chowk third-person action around the central chhatri pavilion and auto-rickshaw'
+            }
+          ]
         }
       ]
     }

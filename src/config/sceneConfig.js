@@ -15,16 +15,16 @@ export const COLORS = {
   inkOutline: 0x111111,
 
   logoOrange: {
-    highlight: 0xff842e,
-    mid: 0xff6b1a,
-    shadow: 0xd44606,
-    rim: 0xffe680
+    highlight: 0xff9a45,
+    mid: 0xff6b14,
+    shadow: 0xcf4100,
+    rim: 0xffeb85
   },
 
   logoYellow: {
-    highlight: 0xfff15c,
-    mid: 0xffd500,
-    shadow: 0xd49b00,
+    highlight: 0xfff56e,
+    mid: 0xffda00,
+    shadow: 0xd49600,
     rim: 0xffffff
   },
 
@@ -109,25 +109,25 @@ export const CLOUD_ARCHETYPES = [
 // --- 4. Cloud Placements Across 3 Depth Layers ---
 // `nx` is normalized horizontal position (-1.0 to +1.0 of frustum half-width at depth `z`).
 export const CLOUD_DEFS = [
-  // Far horizon atmospheric clouds
-  { nx: -0.78, y: 3.4, z: -18, scale: 1.45, speed: 0.14, arch: 2, layer: 'far', phase: 0.2 },
-  { nx: 0.42, y: 2.8, z: -17, scale: 1.4, speed: 0.12, arch: 0, layer: 'far', phase: 2.8 },
+  // Far horizon atmospheric clouds (kept clear of the upper-right sun disc)
+  { nx: -0.76, y: 3.1, z: -18, scale: 1.42, speed: 0.14, arch: 2, layer: 'far', phase: 0.2 },
+  { nx: 0.34, y: 1.15, z: -17, scale: 1.28, speed: 0.12, arch: 0, layer: 'far', phase: 2.8 },
 
-  // Midground sculptural clouds (well-spaced across the sky)
-  { nx: -0.48, y: 2.1, z: -11, scale: 1.15, speed: 0.19, arch: 1, layer: 'mid', phase: 2.1 },
-  { nx: 0.86, y: 0.1, z: -8.5, scale: 1.3, speed: 0.22, arch: 1, layer: 'mid', phase: 1.2 },
-  { nx: -0.82, y: -0.6, z: -9, scale: 1.25, speed: 0.21, arch: 2, layer: 'mid', phase: 4.5 },
+  // Midground sculptural clouds (balanced frame flanking the 3D emblem)
+  { nx: -0.5, y: 1.45, z: -11, scale: 1.12, speed: 0.19, arch: 1, layer: 'mid', phase: 2.1 },
+  { nx: 0.84, y: 0.65, z: -8.5, scale: 1.24, speed: 0.22, arch: 1, layer: 'mid', phase: 1.2 },
+  { nx: -0.82, y: -0.75, z: -9, scale: 1.22, speed: 0.21, arch: 2, layer: 'mid', phase: 4.5 },
 
   // Subtle foreground accent cloud
-  { nx: 0.72, y: -2.5, z: -4, scale: 1.2, speed: 0.27, arch: 3, layer: 'near', phase: 5.2 }
+  { nx: 0.72, y: -2.05, z: -4, scale: 1.15, speed: 0.27, arch: 3, layer: 'near', phase: 5.2 }
 ];
 
 // --- 5. Floating Star Sparkles & Dust Motes ---
 export const SPARKLE_CONFIGS = [
-  { maxX: -3.5, nx: -0.48, y: 1.85, z: -0.6, scale: 0.85, phase: 0.0 },
-  { maxX: 3.6, nx: 0.5, y: 1.4, z: -1.1, scale: 0.72, phase: 2.1 },
-  { maxX: 2.8, nx: 0.42, y: -1.1, z: -0.5, scale: 0.58, phase: 4.0 },
-  { maxX: -2.6, nx: -0.38, y: -1.35, z: -0.9, scale: 0.52, phase: 1.3 }
+  { maxX: -2.9, nx: -0.44, y: 1.65, z: -0.6, scale: 0.88, phase: 0.0 },
+  { maxX: 2.95, nx: 0.45, y: 1.15, z: -1.1, scale: 0.74, phase: 2.1 },
+  { maxX: 2.35, nx: 0.38, y: -0.95, z: -0.5, scale: 0.6, phase: 4.0 },
+  { maxX: -2.25, nx: -0.35, y: -1.15, z: -0.9, scale: 0.56, phase: 1.3 }
 ];
 
 export const MOTE_CONFIG = {

@@ -11,8 +11,8 @@ function AudienceIcon({ id }) {
   if (id === 'friends') {
     return (
       <svg
-        width="22"
-        height="22"
+        width="24"
+        height="24"
         viewBox="0 0 24 24"
         fill="none"
         stroke="currentColor"
@@ -32,8 +32,8 @@ function AudienceIcon({ id }) {
   if (id === 'students') {
     return (
       <svg
-        width="22"
-        height="22"
+        width="24"
+        height="24"
         viewBox="0 0 24 24"
         fill="none"
         stroke="currentColor"
@@ -50,8 +50,8 @@ function AudienceIcon({ id }) {
 
   return (
     <svg
-      width="22"
-      height="22"
+      width="24"
+      height="24"
       viewBox="0 0 24 24"
       fill="none"
       stroke="currentColor"
@@ -68,10 +68,17 @@ function AudienceIcon({ id }) {
 
 export default function AudienceCard({ item }) {
   return (
-    <article className="bg-white cel-card cel-card-hover rounded-[28px] p-6 sm:p-7 pb-8 flex flex-col items-start gap-4 relative overflow-hidden">
-      <div className="w-full flex items-center justify-between gap-3">
+    <article className="group bg-white cel-card cel-card-hover rounded-[28px] p-6 sm:p-7 pb-9 flex flex-col items-start gap-4 relative overflow-hidden">
+      {/* Subtle geometric accent corner circle (purely visual) */}
+      <span
+        aria-hidden="true"
+        className="absolute -top-8 -right-8 w-24 h-24 rounded-full opacity-20 pointer-events-none transition-transform duration-300 group-hover:scale-125 motion-reduce:transform-none"
+        style={{ backgroundColor: item.accent }}
+      />
+
+      <div className="w-full flex items-center justify-between gap-3 relative z-10">
         <div
-          className="w-12 h-12 rounded-2xl border-2 border-[#111111] shadow-[3px_3px_0_#111111] flex items-center justify-center shrink-0"
+          className="w-13 h-13 rounded-2xl border-2 border-[#111111] shadow-[3px_3px_0_#111111] flex items-center justify-center shrink-0 transition-transform duration-200 group-hover:-rotate-3 group-hover:scale-105 motion-reduce:transform-none"
           style={{ backgroundColor: item.accent, color: item.accentText || '#111111' }}
         >
           <AudienceIcon id={item.id} />
@@ -79,14 +86,14 @@ export default function AudienceCard({ item }) {
 
         <span
           aria-hidden="true"
-          className="font-['Outfit'] font-black text-2xl tracking-tight text-[#111111]/18 select-none"
+          className="font-['Outfit'] font-black text-3xl tracking-tight text-[#111111]/15 select-none"
         >
           {item.number}
         </span>
       </div>
 
-      <div className="flex flex-col gap-1.5">
-        <h3 className="font-['Outfit'] text-lg sm:text-xl font-extrabold tracking-tight text-[#111111]">
+      <div className="flex flex-col gap-2 relative z-10">
+        <h3 className="font-['Outfit'] text-xl sm:text-[22px] font-extrabold tracking-tight text-[#111111]">
           {item.title}
         </h3>
         <p className="text-sm sm:text-base font-medium leading-relaxed text-[#222222]">
@@ -96,7 +103,7 @@ export default function AudienceCard({ item }) {
 
       <span
         aria-hidden="true"
-        className="absolute bottom-0 inset-x-0 h-2.5 border-t-2 border-[#111111]"
+        className="absolute bottom-0 inset-x-0 h-3 border-t-2 border-[#111111]"
         style={{ backgroundColor: item.accent }}
       />
     </article>

@@ -236,14 +236,28 @@
 }
 
 .animate-hero-enter {
-  animation: heroCardEnter 0.8s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  animation: heroCardEnter 0.65s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+@keyframes mediaFadeIn {
+  0% {
+    opacity: 0.35;
+    transform: scale(1.015);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+.animate-media-fade {
+  animation: mediaFadeIn 0.28s cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
 
 .reveal-section {
-  opacity: 0;
-  transform: translateY(16px);
-  transition: opacity 0.6s cubic-bezier(0.22, 1, 0.36, 1),
-    transform 0.6s cubic-bezier(0.22, 1, 0.36, 1);
+  opacity: 1;
+  transform: translateY(10px);
+  transition: transform 0.38s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .reveal-visible {
@@ -253,6 +267,7 @@
 
 @media (prefers-reduced-motion: reduce) {
   .animate-hero-enter,
+  .animate-media-fade,
   .reveal-section {
     animation: none;
     opacity: 1;
