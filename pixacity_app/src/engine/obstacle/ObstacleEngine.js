@@ -1170,17 +1170,7 @@ export class ObstacleEngine {
       return;
     }
 
-    // 3. Process local push request
-    if (this.pushQueued) {
-      this.pushQueued = false;
-      if (this.state !== 'countdown' && this.player && !this.player.finished && !this.paused) {
-        const dirX = -Math.sin(this.camYaw);
-        const dirZ = -Math.cos(this.camYaw);
-        this._executePush(this.player, dirX, dirZ);
-      }
-    }
-
-    // 4. Step local player physics (zero-alloc scratch input)
+    // 3. Gather local input first so pushes can follow any 360-degree direction
     const localInput = this._localInputScratch;
     localInput.moveX = 0;
     localInput.moveZ = 0;
@@ -1192,7 +1182,21 @@ export class ObstacleEngine {
       } else if (!this.player.finished) {
         this._getLocalMoveInput(localInput);
       }
+    }
 
+    // 4. Process local push request (wish movement direction, or current facing yaw)
+    if (this.pushQueued) {
+      this.pushQueued = false;
+      if (this.state !== 'countdown' && this.player && !this.player.finished && !this.paused) {
+        const wishLen = Math.hypot(localInput.moveX, localInput.moveZ);
+        const dirX = wishLen > 0.05 ? localInput.moveX : Math.sin(this.player.yaw);
+        const dirZ = wishLen > 0.05 ? localInput.moveZ : Math.cos(this.player.yaw);
+        this._executePush(this.player, dirX, dirZ);
+      }
+    }
+
+    // 5. Step local player physics (zero-alloc scratch input)
+    if (this.player) {
       if (this.state !== 'countdown') {
         this.player.capturePrevPose();
         stepRacerPhysics(this.player, localInput, dt, this.world, gateClosed, this._physicsCallbacks);
