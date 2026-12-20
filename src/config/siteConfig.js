@@ -9,13 +9,13 @@
  * ============================================================================
  */
 
-import hangoutImg from '../assets/images/hangout-space.jpg';
-import hangoutSunsetImg from '../assets/images/hangout-sunset.jpg';
-import hangoutGamesImg from '../assets/images/hangout-games.jpg';
-import obstacleRushImg from '../assets/images/obstacle-rush.jpg';
-import obstacleRushActionImg from '../assets/images/obstacle-rush-action.jpg';
-import arenaShooterImg from '../assets/images/arena-shooter.jpg';
-import arenaShooter3pImg from '../assets/images/arena-shooter-3p.jpg';
+import hangoutImg from '../assets/images/hangout-space.png';
+import hangoutSunsetImg from '../assets/images/hangout-sunset.png';
+import hangoutGamesImg from '../assets/images/hangout-games.png';
+import obstacleRushImg from '../assets/images/obstacle-rush.png';
+import obstacleRushActionImg from '../assets/images/obstacle-rush-action.png';
+import arenaShooterImg from '../assets/images/arena-shooter.png';
+import arenaShooter3pImg from '../assets/images/arena-shooter-3p.png';
 
 export const APP_CONFIG = {
   url: './pixacity_app/',

@@ -3,24 +3,24 @@
  * FILE: src/components/ui/CloudHorizon.jsx
  * ROLE: Cel-Shaded Layered Cumulus Cloud Horizon Divider
  * ============================================================================
- * Transitions seamlessly from the 3D sky hero into the studio-cream canvas
- * below using a two-tier Ghibli-style cumulus silhouette with bold ink ridge.
+ * Transitions seamlessly from the open-sky 3D hero into the studio-cream canvas
+ * below using a rich two-tier Ghibli-style cumulus silhouette with bold ink ridge.
  * ============================================================================
  */
 
 import React from 'react';
 
 const CLOUD_BACK_RIDGE =
-  'M -20 112 Q 70 48 165 78 Q 255 34 360 72 Q 465 38 565 76 Q 680 28 795 72 Q 905 36 1015 74 Q 1130 26 1255 72 Q 1365 40 1460 94';
+  'M -20 116 Q 68 46 168 78 Q 258 26 368 68 Q 478 30 582 74 Q 694 22 812 68 Q 924 28 1036 72 Q 1148 20 1268 68 Q 1372 34 1460 92';
 
 const CLOUD_FRONT_RIDGE =
-  'M -20 126 Q 55 76 140 96 Q 215 52 315 86 Q 405 58 495 94 Q 595 48 710 88 Q 810 54 910 92 Q 1010 46 1125 86 Q 1225 56 1320 90 Q 1395 66 1460 110';
+  'M -20 130 Q 60 72 152 96 Q 228 46 330 84 Q 422 52 512 92 Q 612 40 726 84 Q 828 48 928 88 Q 1028 38 1140 82 Q 1236 52 1330 88 Q 1400 62 1460 110';
 
 export default function CloudHorizon() {
   return (
     <div
       aria-hidden="true"
-      className="pointer-events-none absolute -bottom-px inset-x-0 z-[5] w-full h-28 sm:h-32 md:h-36 overflow-hidden select-none"
+      className="pointer-events-none absolute -bottom-px inset-x-0 z-[5] w-full h-36 sm:h-44 md:h-48 overflow-hidden select-none"
     >
       <svg
         viewBox="0 0 1440 160"
@@ -30,14 +30,14 @@ export default function CloudHorizon() {
         {/* Distant sunlit pale-blue cumulus ridge for atmospheric depth */}
         <path
           d={`${CLOUD_BACK_RIDGE} L 1460 165 L -20 165 Z`}
-          fill="#d9efff"
+          fill="#d7eeff"
           stroke="none"
         />
         <path
           d={CLOUD_BACK_RIDGE}
           fill="none"
           stroke="#1359ba"
-          strokeWidth="2.2"
+          strokeWidth="2.4"
           strokeLinecap="round"
           strokeLinejoin="round"
           vectorEffect="non-scaling-stroke"
@@ -53,7 +53,7 @@ export default function CloudHorizon() {
           d={CLOUD_FRONT_RIDGE}
           fill="none"
           stroke="#111111"
-          strokeWidth="3.2"
+          strokeWidth="3.4"
           strokeLinecap="round"
           strokeLinejoin="round"
           vectorEffect="non-scaling-stroke"

@@ -1,7 +1,7 @@
 /**
  * ============================================================================
  * FILE: src/components/ui/AudienceCard.jsx
- * ROLE: Minimal Cel-Shaded Card for "Who it’s for" Section
+ * ROLE: Expressive Color-Blocked Cel Collector Card ("Who it’s for")
  * ============================================================================
  */
 
@@ -11,12 +11,12 @@ function AudienceIcon({ id }) {
   if (id === 'friends') {
     return (
       <svg
-        width="24"
-        height="24"
+        width="26"
+        height="26"
         viewBox="0 0 24 24"
         fill="none"
         stroke="currentColor"
-        strokeWidth="2.2"
+        strokeWidth="2.3"
         strokeLinecap="round"
         strokeLinejoin="round"
         aria-hidden="true"
@@ -32,12 +32,12 @@ function AudienceIcon({ id }) {
   if (id === 'students') {
     return (
       <svg
-        width="24"
-        height="24"
+        width="26"
+        height="26"
         viewBox="0 0 24 24"
         fill="none"
         stroke="currentColor"
-        strokeWidth="2.2"
+        strokeWidth="2.3"
         strokeLinecap="round"
         strokeLinejoin="round"
         aria-hidden="true"
@@ -50,12 +50,12 @@ function AudienceIcon({ id }) {
 
   return (
     <svg
-      width="24"
-      height="24"
+      width="26"
+      height="26"
       viewBox="0 0 24 24"
       fill="none"
       stroke="currentColor"
-      strokeWidth="2.2"
+      strokeWidth="2.3"
       strokeLinecap="round"
       strokeLinejoin="round"
       aria-hidden="true"
@@ -66,46 +66,48 @@ function AudienceIcon({ id }) {
   );
 }
 
-export default function AudienceCard({ item }) {
-  return (
-    <article className="group bg-white cel-card cel-card-hover rounded-[28px] p-6 sm:p-7 pb-9 flex flex-col items-start gap-4 relative overflow-hidden">
-      {/* Subtle geometric accent corner circle (purely visual) */}
-      <span
-        aria-hidden="true"
-        className="absolute -top-8 -right-8 w-24 h-24 rounded-full opacity-20 pointer-events-none transition-transform duration-300 group-hover:scale-125 motion-reduce:transform-none"
-        style={{ backgroundColor: item.accent }}
-      />
+const TILT_CLASSES = ['md:-rotate-[1deg]', 'md:rotate-[0.8deg]', 'md:rotate-[1.1deg]'];
 
-      <div className="w-full flex items-center justify-between gap-3 relative z-10">
+export default function AudienceCard({ item, index = 0 }) {
+  const isLightAccent = item.accent === '#ffd500';
+  const tiltClass = TILT_CLASSES[index % TILT_CLASSES.length];
+
+  return (
+    <article
+      className={`group bg-white cel-card-lg rounded-[30px] overflow-hidden flex flex-col transition-all duration-200 ease-out hover:rotate-0 hover:-translate-y-1.5 hover:shadow-[9px_10px_0_#111111] motion-reduce:transform-none ${tiltClass}`}
+    >
+      {/* Vibrant Color-Blocked Top Band with Halftone Texture & Oversized Number */}
+      <div
+        className={`relative px-6 py-5 border-b-[2.5px] border-[#111111] flex items-center justify-between overflow-hidden ${
+          isLightAccent ? 'cel-halftone-dark' : 'cel-halftone-light'
+        }`}
+        style={{ backgroundColor: item.accent }}
+      >
         <div
-          className="w-13 h-13 rounded-2xl border-2 border-[#111111] shadow-[3px_3px_0_#111111] flex items-center justify-center shrink-0 transition-transform duration-200 group-hover:-rotate-3 group-hover:scale-105 motion-reduce:transform-none"
-          style={{ backgroundColor: item.accent, color: item.accentText || '#111111' }}
+          className="w-14 h-14 rounded-2xl bg-white border-[2.5px] border-[#111111] shadow-[3px_3px_0_#111111] flex items-center justify-center shrink-0 text-[#111111] transition-transform duration-200 group-hover:scale-105 group-hover:-rotate-3 motion-reduce:transform-none relative z-10"
         >
           <AudienceIcon id={item.id} />
         </div>
 
         <span
           aria-hidden="true"
-          className="font-['Outfit'] font-black text-3xl tracking-tight text-[#111111]/15 select-none"
+          className={`font-['Outfit'] font-black text-6xl leading-none tracking-tighter select-none -mr-1 ${
+            isLightAccent ? 'text-[#111111]/18' : 'text-white/28'
+          }`}
         >
           {item.number}
         </span>
       </div>
 
-      <div className="flex flex-col gap-2 relative z-10">
-        <h3 className="font-['Outfit'] text-xl sm:text-[22px] font-extrabold tracking-tight text-[#111111]">
+      {/* Crisp White Editorial Body */}
+      <div className="p-6 sm:p-7 flex flex-col gap-2.5 flex-1">
+        <h3 className="font-['Outfit'] text-2xl font-black tracking-tight text-[#111111]">
           {item.title}
         </h3>
         <p className="text-sm sm:text-base font-medium leading-relaxed text-[#222222]">
           {item.description}
         </p>
       </div>
-
-      <span
-        aria-hidden="true"
-        className="absolute bottom-0 inset-x-0 h-3 border-t-2 border-[#111111]"
-        style={{ backgroundColor: item.accent }}
-      />
     </article>
   );
 }
