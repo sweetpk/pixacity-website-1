@@ -184,6 +184,7 @@ export class ObstacleWorld {
     this.sliderMeshes = [];
     this.pendulumArms = [];
     this.pistonMeshes = [];
+    this.pistonRodMeshes = [];
     this.logMeshes = [];
     this.extraBumperMeshes = [];
 
@@ -253,22 +254,29 @@ export class ObstacleWorld {
       bobVy: 0,
     }));
 
-    this.livePistons = WALL_PUSHERS.map((wp) => ({
-      id: wp.id,
-      side: wp.side,
-      wallX: wp.wallX,
-      yBase: wp.yBase,
-      z: wp.z,
-      stroke: wp.stroke,
-      halfW: wp.headSize[0] * 0.5,
-      height: wp.headSize[1],
-      halfD: wp.headSize[2] * 0.5,
-      freq: this.difficulty === 'chaos' ? wp.chaosFreq : wp.freq,
-      phase: wp.phase,
-      ext: 0,
-      x: wp.wallX - wp.side * wp.headSize[0] * 0.5,
-      vx: 0,
-    }));
+    this.livePistons = WALL_PUSHERS.map((wp) => {
+      const housingDepth = 0.34;
+      const halfW = wp.headSize[0] * 0.5;
+      const retractOffset = housingDepth + 0.08 + halfW + 0.03;
+      return {
+        id: wp.id,
+        side: wp.side,
+        wallX: wp.wallX,
+        yBase: wp.yBase,
+        z: wp.z,
+        stroke: wp.stroke,
+        halfW,
+        height: wp.headSize[1],
+        halfD: wp.headSize[2] * 0.5,
+        housingDepth,
+        retractOffset,
+        freq: this.difficulty === 'chaos' ? wp.chaosFreq : wp.freq,
+        phase: wp.phase,
+        ext: 0,
+        x: wp.wallX - wp.side * retractOffset,
+        vx: 0,
+      };
+    });
 
     this.liveLogs = ROLLING_LOGS.map((rl) => ({
       id: rl.id,
@@ -864,7 +872,8 @@ export class ObstacleWorld {
     for (let i = 0; i < PENDULUMS.length; i += 1) {
       const p = PENDULUMS[i];
       const [px, py, pz] = p.pivot;
-      const frameH = py - p.deckY + 0.2;
+      const postBaseY = p.postBaseY ?? p.deckY;
+      const frameH = py - postBaseY + 0.2;
       const halfSpan = p.frameWidth * 0.5;
       const bobHex = i % 2 === 0 ? 0xff5c7a : 0xffd23f;
 
@@ -872,7 +881,7 @@ export class ObstacleWorld {
         staticFrameParts.push({
           geo: postGeo,
           colorHex: 0x2ed4bf,
-          pos: [px + sgn * halfSpan, p.deckY + frameH * 0.5 - 0.15, pz],
+          pos: [px + sgn * halfSpan, postBaseY + frameH * 0.5 - (p.postBaseY != null ? 0.02 : 0.15), pz],
           scale: [1, frameH, 1],
         });
       }
@@ -905,24 +914,39 @@ export class ObstacleWorld {
       this._disposableGeos.push(armMesh.geometry);
     }
 
-    // 3. Spring-Loaded Wall Pushers (housings in StaticHazardFrames; telescoping head+rod baked to 1 mesh)
+    // 3. Spring-Loaded Wall Pushers (housings flush inward from wallX; telescoping chrome rods)
+    const unitPistonRodSrc = new THREE.CylinderGeometry(0.135, 0.135, 1.0, 8);
+    unitPistonRodSrc.rotateZ(Math.PI * 0.5);
+    const sharedRodTemplate = bakePartsToSingleMesh(
+      [{ geo: unitPistonRodSrc, colorHex: 0xd9e4f5, pos: [0, 0, 0] }],
+      hazardMat,
+      true,
+      true
+    );
+    unitPistonRodSrc.dispose();
+    if (sharedRodTemplate?.geometry) {
+      this._disposableGeos.push(sharedRodTemplate.geometry);
+    }
+
     for (let i = 0; i < WALL_PUSHERS.length; i += 1) {
       const wp = WALL_PUSHERS[i];
+      const lp = this.livePistons[i];
       const [hw, hh, hd] = wp.headSize;
       const headHex = i % 2 === 0 ? 0xff5c7a : 0x2ed4bf;
+      const housingDepth = lp.housingDepth;
 
-      // Static housing attached at side curb
+      // Static housing mounted strictly inward from side curb / deck edge (never clips through wall)
       staticFrameParts.push({
         geo: unitBoxGeo,
         colorHex: 0x273352,
-        pos: [wp.wallX + wp.side * 0.32, wp.yBase + hh * 0.5, wp.z],
-        scale: [0.68, hh + 0.16, hd + 0.24],
+        pos: [wp.wallX - wp.side * (housingDepth * 0.5), wp.yBase + hh * 0.5, wp.z],
+        scale: [housingDepth, hh + 0.14, hd + 0.18],
       });
       staticFrameParts.push({
         geo: unitBoxGeo,
         colorHex: 0xffd23f,
-        pos: [wp.wallX + wp.side * 0.04, wp.yBase + hh * 0.5, wp.z],
-        scale: [0.16, hh + 0.06, hd + 0.16],
+        pos: [wp.wallX - wp.side * (housingDepth + 0.04), wp.yBase + hh * 0.5, wp.z],
+        scale: [0.08, hh + 0.04, hd + 0.10],
       });
 
       const pistonMesh = bakePartsToSingleMesh(
@@ -930,22 +954,27 @@ export class ObstacleWorld {
           { geo: unitBoxGeo, colorHex: headHex, pos: [0, hh * 0.5, 0], scale: [hw, hh, hd] },
           { geo: unitBoxGeo, colorHex: 0xf7f9fc, pos: [0, hh * 0.5, 0], scale: [hw * 0.42, hh - 0.12, hd + 0.06] },
           { geo: unitBoxGeo, colorHex: 0xffd23f, pos: [0, hh + 0.04, 0], scale: [hw + 0.06, 0.10, hd + 0.06] },
-          {
-            geo: rodGeo,
-            colorHex: 0xd9e4f5,
-            pos: [wp.side * (hw * 0.5 + wp.stroke * 0.5), hh * 0.5, 0],
-            rot: [0, 0, Math.PI * 0.5],
-            scale: [2.1, wp.stroke, 2.1],
-          },
         ],
         hazardMat,
         true,
         true
       );
-      pistonMesh.position.set(wp.wallX - wp.side * 0.25, wp.yBase, wp.z);
+      pistonMesh.position.set(lp.x, wp.yBase, wp.z);
       hazardGroup.add(pistonMesh);
       this.pistonMeshes.push(pistonMesh);
       this._disposableGeos.push(pistonMesh.geometry);
+
+      let rodMesh = null;
+      if (sharedRodTemplate?.geometry) {
+        rodMesh = new THREE.Mesh(sharedRodTemplate.geometry, hazardMat);
+        rodMesh.castShadow = true;
+        rodMesh.receiveShadow = true;
+        rodMesh.position.set(wp.wallX - wp.side * (housingDepth + 0.06), wp.yBase + hh * 0.5, wp.z);
+        rodMesh.scale.set(0.02, 1, 1);
+        rodMesh.visible = false;
+        hazardGroup.add(rodMesh);
+      }
+      this.pistonRodMeshes.push(rodMesh);
     }
 
     // 4. Oncoming Rolling Candy Logs on Victory Ramp
@@ -1031,6 +1060,7 @@ export class ObstacleWorld {
       this.sliderMeshes.length +
       this.pendulumArms.length +
       this.pistonMeshes.length +
+      this.pistonRodMeshes.length +
       this.logMeshes.length +
       this.extraBumperMeshes.length;
   }
@@ -1669,7 +1699,7 @@ export class ObstacleWorld {
         dExtDt = -0.5 * Math.PI * Math.sin(Math.PI * s) * (rate / 0.32);
       }
       wp.ext = ext;
-      wp.x = wp.wallX - wp.side * (0.25 + ext * wp.stroke);
+      wp.x = wp.wallX - wp.side * (wp.retractOffset + ext * wp.stroke);
       wp.vx = -wp.side * dExtDt * wp.stroke;
     }
 
@@ -1795,10 +1825,19 @@ export class ObstacleWorld {
       if (arm) arm.rotation.z = this.livePendulums[i].angle;
     }
 
-    // 5. Apply Wall Pushers visuals
+    // 5. Apply Wall Pushers visuals (head + telescoping rod tucked cleanly into housing)
     for (let i = 0; i < this.livePistons.length; i += 1) {
+      const wp = this.livePistons[i];
       const mesh = this.pistonMeshes[i];
-      if (mesh) mesh.position.x = this.livePistons[i].x;
+      if (mesh) mesh.position.x = wp.x;
+      const rodMesh = this.pistonRodMeshes[i];
+      if (rodMesh) {
+        const rodLen = Math.max(0.02, wp.ext * wp.stroke + 0.04);
+        const anchorX = wp.wallX - wp.side * (wp.housingDepth + 0.06);
+        rodMesh.position.x = anchorX - wp.side * (rodLen * 0.5);
+        rodMesh.scale.x = rodLen;
+        rodMesh.visible = wp.ext > 0.005;
+      }
     }
 
     // 6. Apply Rolling Candy Logs visuals

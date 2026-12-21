@@ -191,7 +191,7 @@ export const SLIDING_BUMPERS = [
     yBase: 0.79,
     size: [1.7, 0.96, 0.64],
     xCenter: 0.0,
-    xAmp: 1.30, // glides cleanly between SpinMid bumper posts at +-2.55
+    xAmp: 1.20, // glides cleanly between SpinMid bumper posts at +-2.55 (inner edge +-2.21)
     freq: 2.62,
     chaosFreq: 3.22,
     phase: 0.5,
@@ -261,13 +261,14 @@ export const PENDULUMS = [
     id: 2,
     pivot: [0.0, 6.00, -47.0],
     deckY: 0.80,
+    postBaseY: 1.66,
     length: 4.15,
     bobRadius: 0.56,
     maxAngle: 0.78,
     freq: 2.38,
     chaosFreq: 2.95,
     phase: 0.6,
-    frameWidth: 11.4,
+    frameWidth: 12.04,
   },
   {
     id: 3,
@@ -327,7 +328,7 @@ export const PENDULUMS = [
     freq: 2.68,
     chaosFreq: 3.32,
     phase: 1.4,
-    frameWidth: 11.2,
+    frameWidth: 10.90,
   },
   {
     id: 8,
@@ -345,13 +346,14 @@ export const PENDULUMS = [
     id: 9,
     pivot: [0.0, 5.95, -38.7],
     deckY: 0.80,
+    postBaseY: 1.66,
     length: 4.10,
     bobRadius: 0.56,
     maxAngle: 0.78,
     freq: 2.35,
     chaosFreq: 2.90,
     phase: 2.6,
-    frameWidth: 11.4,
+    frameWidth: 12.04,
   },
   {
     id: 10,
@@ -381,18 +383,18 @@ export const PENDULUMS = [
 
 // 6 Spring-loaded side wall puncher pistons along Hurdles & Final Stretch
 export const WALL_PUSHERS = [
-  { id: 0, side: -1, wallX: -5.75, z: -43.85, yBase: 0.80, stroke: 3.6, headSize: [1.1, 1.05, 0.72], freq: 1.55, chaosFreq: 2.00, phase: 0.0 },
-  { id: 1, side: 1,  wallX: 5.75,  z: -50.55, yBase: 0.80, stroke: 3.3, headSize: [1.1, 1.05, 0.72], freq: 1.68, chaosFreq: 2.15, phase: 1.7 },
-  { id: 2, side: -1, wallX: -5.75, z: -55.15, yBase: 0.80, stroke: 3.7, headSize: [1.1, 1.05, 0.72], freq: 1.78, chaosFreq: 2.25, phase: 3.1 },
-  { id: 3, side: 1,  wallX: 5.75,  z: -57.35, yBase: 0.80, stroke: 3.7, headSize: [1.1, 1.05, 0.72], freq: 1.85, chaosFreq: 2.35, phase: 0.9 },
-  { id: 4, side: -1, wallX: -4.24, z: -138.90, yBase: 2.40, stroke: 2.6, headSize: [0.95, 0.98, 0.68], freq: 1.85, chaosFreq: 2.35, phase: 0.5 },
-  { id: 5, side: 1,  wallX: 4.24,  z: -141.15, yBase: 2.40, stroke: 2.6, headSize: [0.95, 0.98, 0.68], freq: 1.95, chaosFreq: 2.45, phase: 2.6 },
+  { id: 0, side: -1, wallX: -5.78, z: -43.85, yBase: 0.80, stroke: 3.15, headSize: [1.1, 1.05, 0.72], freq: 1.55, chaosFreq: 2.00, phase: 0.0 },
+  { id: 1, side: 1,  wallX: 5.78,  z: -50.55, yBase: 0.80, stroke: 3.00, headSize: [1.1, 1.05, 0.72], freq: 1.68, chaosFreq: 2.15, phase: 1.7 },
+  { id: 2, side: -1, wallX: -5.78, z: -55.15, yBase: 0.80, stroke: 3.25, headSize: [1.1, 1.05, 0.72], freq: 1.78, chaosFreq: 2.25, phase: 3.1 },
+  { id: 3, side: 1,  wallX: 5.78,  z: -57.35, yBase: 0.80, stroke: 3.25, headSize: [1.1, 1.05, 0.72], freq: 1.85, chaosFreq: 2.35, phase: 0.9 },
+  { id: 4, side: -1, wallX: -4.24, z: -138.90, yBase: 2.40, stroke: 2.25, headSize: [0.95, 0.98, 0.68], freq: 1.85, chaosFreq: 2.35, phase: 0.5 },
+  { id: 5, side: 1,  wallX: 4.24,  z: -141.15, yBase: 2.40, stroke: 2.25, headSize: [0.95, 0.98, 0.68], freq: 1.95, chaosFreq: 2.45, phase: 2.6 },
 ];
 
 // 2 Staggered oncoming rolling candy logs down the Victory Ramp
 export const ROLLING_LOGS = [
-  { id: 0, zStart: -150.4, yStart: 3.21, zEnd: -147.75, yEnd: 2.80, halfW: 5.1, radius: 0.34, speed: 2.9, chaosSpeed: 3.7, phase: 0.0 },
-  { id: 1, zStart: -150.4, yStart: 3.21, zEnd: -147.75, yEnd: 2.80, halfW: 5.1, radius: 0.34, speed: 2.9, chaosSpeed: 3.7, phase: 0.5 },
+  { id: 0, zStart: -150.10, yStart: 3.164, zEnd: -147.75, yEnd: 2.80, halfW: 5.1, radius: 0.34, speed: 2.9, chaosSpeed: 3.7, phase: 0.0 },
+  { id: 1, zStart: -150.10, yStart: 3.164, zEnd: -147.75, yEnd: 2.80, halfW: 5.1, radius: 0.34, speed: 2.9, chaosSpeed: 3.7, phase: 0.5 },
 ];
 
 // 6 Glossy bouncy pinball bumpers on Hurdle Track & Sweeper Bridges
