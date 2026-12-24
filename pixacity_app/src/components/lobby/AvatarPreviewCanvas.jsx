@@ -37,7 +37,8 @@ export const AvatarPreviewCanvas = memo(function AvatarPreviewCanvas({
     modelId: null,
     compact,
     onCompactChange: null,
-    yaw: 0.14,
+    baseYaw: 0,
+    swayTime: 0,
     spinVelocity: 0,
     hopTimer: 0,
     popScale: 1,
@@ -45,7 +46,6 @@ export const AvatarPreviewCanvas = memo(function AvatarPreviewCanvas({
     idleTime: 0,
     bounceCooldown: 0.8,
     dragging: false,
-    userInteracted: false,
     lastX: 0,
     requestSeq: 0,
     prevReactionKey: reactionKey,
@@ -67,7 +67,6 @@ export const AvatarPreviewCanvas = memo(function AvatarPreviewCanvas({
   useEffect(() => {
     if (reactionKey !== stateRef.current.prevReactionKey) {
       stateRef.current.prevReactionKey = reactionKey;
-      stateRef.current.spinVelocity = 8.4;
       stateRef.current.hopTimer = 0.52;
     }
   }, [reactionKey]);
@@ -204,7 +203,6 @@ export const AvatarPreviewCanvas = memo(function AvatarPreviewCanvas({
 
     const onPointerDown = (e) => {
       stateRef.current.dragging = true;
-      stateRef.current.userInteracted = true;
       stateRef.current.spinVelocity = 0;
       stateRef.current.lastX = e.clientX;
       setHasDragged(true);
@@ -214,7 +212,7 @@ export const AvatarPreviewCanvas = memo(function AvatarPreviewCanvas({
       if (!stateRef.current.dragging) return;
       const dx = e.clientX - stateRef.current.lastX;
       stateRef.current.lastX = e.clientX;
-      stateRef.current.yaw += dx * 0.013;
+      stateRef.current.baseYaw += dx * 0.013;
       stateRef.current.spinVelocity = THREE.MathUtils.clamp(dx * 0.24, -12, 12);
     };
     const onPointerUp = (e) => {
@@ -277,16 +275,15 @@ export const AvatarPreviewCanvas = memo(function AvatarPreviewCanvas({
       sparkMesh.instanceMatrix.needsUpdate = true;
 
       if (!st.dragging) {
-        if (Math.abs(st.spinVelocity) > 0.01) {
-          st.yaw += st.spinVelocity * dt;
+        if (Math.abs(st.spinVelocity) > 0.02) {
+          st.baseYaw += st.spinVelocity * dt;
           st.spinVelocity *= Math.exp(-5.4 * dt);
         } else {
           st.spinVelocity = 0;
-          if (!st.userInteracted) {
-            st.yaw = Math.sin(st.idleTime * 0.72) * 0.22;
-          }
+          st.swayTime += dt;
         }
       }
+      const swayOffset = Math.sin(st.swayTime * 0.8) * 0.13;
 
       // Periodic bounce when in 'jump' pose preview mode
       if (st.poseMode === 'jump' && st.hopTimer <= 0) {
@@ -319,7 +316,7 @@ export const AvatarPreviewCanvas = memo(function AvatarPreviewCanvas({
           st.avatar.root.scale.setScalar(0.85 + 0.15 * eased);
         }
 
-        st.avatar.root.rotation.y = st.yaw;
+        st.avatar.root.rotation.y = st.baseYaw + swayOffset;
         st.avatar.root.position.y = jumpHeight;
 
         const isHopping = jumpHeight > 0.025;
@@ -408,7 +405,8 @@ export const AvatarPreviewCanvas = memo(function AvatarPreviewCanvas({
         stateRef.current.popScale = 0.01;
         stateRef.current.hopTimer = 0.42;
         instance.root.scale.setScalar(0.85);
-        instance.root.rotation.y = stateRef.current.yaw;
+        const swayOffset = Math.sin(stateRef.current.swayTime * 0.8) * 0.13;
+        instance.root.rotation.y = stateRef.current.baseYaw + swayOffset;
         stateRef.current.scene.add(instance.root);
         setModelLoading(false);
       })
