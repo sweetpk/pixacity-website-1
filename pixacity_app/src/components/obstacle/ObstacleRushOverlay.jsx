@@ -1141,7 +1141,7 @@ export const ObstacleRushOverlay = React.memo(function ObstacleRushOverlay({
               </div>
             </div>
 
-            <div className="shrink-0 px-4 pb-3 pt-1.5 border-t border-[#111111]/10">
+            <div className="shrink-0 px-4 pb-3.5 pt-2 pr-5 border-t border-[#111111]/10">
               {isHost ? (
                 <div className="flex items-center gap-2">
                   <button
@@ -1267,7 +1267,7 @@ export const ObstacleRushOverlay = React.memo(function ObstacleRushOverlay({
                 ))}
               </div>
 
-              <div className="shrink-0 px-2.5 sm:px-3 pb-2.5 pt-1.5 border-t border-[#111111]/10">
+              <div className="shrink-0 px-2.5 sm:px-3 pb-3.5 pt-2 pr-3.5 sm:pr-4 border-t border-[#111111]/10">
                 {isHost ? (
                   <div className="flex flex-col gap-1.5">
                     <button

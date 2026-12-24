@@ -1745,7 +1745,7 @@ export function CarromGame({
                     </div>
 
                     {isAuthority ? (
-                      <div className="w-full flex flex-col gap-1.5">
+                      <div className="w-full flex flex-col gap-1.5 pb-1 pr-1">
                         <button
                           type="button"
                           onClick={handlePlayAgain}
@@ -1802,9 +1802,9 @@ export function CarromGame({
 
       {/* Right: Pre-Game Lobby OR Mobile Controls + Turn Banner & Scoreboard */}
       <div
-        className={`min-h-0 flex flex-col overflow-y-auto pix-scroll ${
+        className={`min-h-0 flex flex-col overflow-y-auto pix-scroll pb-1.5 pr-1.5 ${
           isMobile
-            ? 'w-[45%] min-w-[195px] max-w-[320px] h-full justify-between gap-1.5 pr-0.5'
+            ? 'w-[45%] min-w-[195px] max-w-[320px] h-full justify-between gap-1.5'
             : 'w-full sm:w-80 shrink-0 h-full justify-center gap-2.5'
         }`}
       >

@@ -143,7 +143,7 @@ export function GamePortalModal({
         </div>
 
         {/* Scrollable Inner Body */}
-        <div className="flex-1 min-h-0 overflow-y-auto pix-scroll px-4 py-3 flex flex-col gap-2.5 sm:gap-3">
+        <div className="flex-1 min-h-0 overflow-y-auto pix-scroll px-4 pt-3 pb-3.5 flex flex-col gap-2.5 sm:gap-3">
 
         {/* PHASE 1: HOST CHOOSER */}
         {phase === 'choosing' && (
@@ -671,7 +671,7 @@ export function GamePortalModal({
 
         {/* Sticky Lobby Footer outside scrollable area so primary Launch CTA stays visible on landscape */}
         {phase === 'lobby' && (
-          <div className="shrink-0 flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 border-t-2 border-[#111111]/12 bg-white/90">
+          <div className="shrink-0 flex flex-wrap items-center justify-between gap-2 px-4 pt-2.5 pb-3.5 pr-5 border-t-2 border-[#111111]/12 bg-white/90">
             {isHost ? (
               <>
                 <button

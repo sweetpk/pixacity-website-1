@@ -183,3 +183,232 @@ input[type='range'].pix-slider::-moz-range-thumb {
 .speaking-pulse {
   animation: pulse-ring 1.3s ease-in-out infinite;
 }
+
+/* ============================================================================
+ * Entry Experience Design Tokens & Animations (Lobby / Studio / Loading)
+ * Scoped with new class names so existing HUD / games / gate styles stay intact.
+ * ============================================================================ */
+
+.pix-lobby-sky {
+  background:
+    radial-gradient(
+      circle at 80% 18%,
+      rgba(255, 240, 140, 0.62) 0%,
+      rgba(255, 224, 96, 0.28) 24%,
+      rgba(255, 214, 70, 0) 56%
+    ),
+    radial-gradient(
+      ellipse 120% 45% at 50% 96%,
+      rgba(255, 248, 220, 0.44) 0%,
+      rgba(165, 224, 255, 0.24) 48%,
+      rgba(165, 224, 255, 0) 80%
+    ),
+    linear-gradient(
+      180deg,
+      #0554be 0%,
+      #0b76ec 30%,
+      #2799ff 62%,
+      #68c4ff 86%,
+      #aee3ff 100%
+    );
+}
+
+.pix-sun-rays {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: conic-gradient(
+    from 195deg at 80% 18%,
+    transparent 0deg,
+    rgba(255, 248, 200, 0.08) 4deg,
+    rgba(255, 248, 200, 0.2) 7.5deg,
+    rgba(255, 248, 200, 0.08) 11deg,
+    transparent 15deg,
+    rgba(255, 244, 180, 0.13) 22deg,
+    transparent 31deg,
+    rgba(255, 248, 205, 0.09) 36deg,
+    rgba(255, 248, 205, 0.22) 40.5deg,
+    rgba(255, 248, 205, 0.09) 45deg,
+    transparent 51deg,
+    rgba(255, 242, 175, 0.13) 60deg,
+    transparent 72deg,
+    transparent 360deg
+  );
+  -webkit-mask-image: radial-gradient(
+    circle at 80% 18%,
+    rgba(0, 0, 0, 1) 0%,
+    rgba(0, 0, 0, 0.78) 40%,
+    rgba(0, 0, 0, 0) 84%
+  );
+  mask-image: radial-gradient(
+    circle at 80% 18%,
+    rgba(0, 0, 0, 1) 0%,
+    rgba(0, 0, 0, 0.78) 40%,
+    rgba(0, 0, 0, 0) 84%
+  );
+}
+
+.pix-halftone-sky {
+  background-image: radial-gradient(rgba(255, 255, 255, 0.16) 1.4px, transparent 1.4px);
+  background-size: 26px 26px;
+}
+
+.pix-display-ink {
+  color: #ffffff;
+  -webkit-text-stroke: 2.2px #111111;
+  paint-order: stroke fill;
+  text-shadow:
+    3px 4px 0 #111111,
+    0 8px 20px rgba(6, 38, 88, 0.28);
+}
+
+@media (min-width: 640px) and (min-height: 561px) {
+  .pix-display-ink {
+    -webkit-text-stroke: 3.2px #111111;
+    text-shadow:
+      4px 5px 0 #111111,
+      0 10px 26px rgba(6, 38, 88, 0.3);
+  }
+}
+
+.pix-stage-yellow {
+  border: 2.5px solid #111111;
+  box-shadow: 6px 6px 0 #ffd500, 6px 6px 0 2.5px #111111;
+}
+
+.pix-stage-blue {
+  border: 2.5px solid #111111;
+  box-shadow: 6px 6px 0 #2a9aff, 6px 6px 0 2.5px #111111;
+}
+
+@media (max-width: 639px), (max-height: 560px) {
+  .pix-stage-yellow {
+    box-shadow: 4px 4px 0 #ffd500, 4px 4px 0 2.5px #111111;
+  }
+
+  .pix-stage-blue {
+    box-shadow: 4px 4px 0 #2a9aff, 4px 4px 0 2.5px #111111;
+  }
+}
+
+@keyframes pix-cloud-drift {
+  0%, 100% {
+    transform: translate3d(0, 0, 0);
+  }
+  50% {
+    transform: translate3d(20px, -4px, 0);
+  }
+}
+
+@keyframes pix-cloud-drift-reverse {
+  0%, 100% {
+    transform: translate3d(0, 0, 0);
+  }
+  50% {
+    transform: translate3d(-18px, 3px, 0);
+  }
+}
+
+.pix-cloud-drift-slow {
+  animation: pix-cloud-drift 18s ease-in-out infinite;
+}
+
+.pix-cloud-drift-mid {
+  animation: pix-cloud-drift-reverse 13s ease-in-out infinite;
+}
+
+@keyframes pix-float-bob {
+  0%, 100% {
+    transform: translate3d(0, 0, 0) rotate(-1deg);
+  }
+  50% {
+    transform: translate3d(0, -6px, 0) rotate(1.5deg);
+  }
+}
+
+.pix-float-bob {
+  animation: pix-float-bob 3.6s ease-in-out infinite;
+}
+
+.pix-float-bob-delayed {
+  animation: pix-float-bob 4.2s ease-in-out -1.6s infinite;
+}
+
+@keyframes pix-enter-up {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 14px, 0) scale(0.985);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+.pix-enter-up {
+  animation: pix-enter-up 0.3s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.pix-enter-delay-1 {
+  animation-delay: 0.07s;
+}
+
+.pix-enter-delay-2 {
+  animation-delay: 0.14s;
+}
+
+@keyframes pix-candy-stripe {
+  0% {
+    transform: translate3d(0, 0, 0);
+  }
+  100% {
+    transform: translate3d(28px, 0, 0);
+  }
+}
+
+.pix-progress-stripe {
+  position: relative;
+  overflow: hidden;
+  background-color: #ffd500;
+}
+
+.pix-progress-stripe::before {
+  content: '';
+  position: absolute;
+  inset: 0 0 0 -28px;
+  background-image: repeating-linear-gradient(
+    -45deg,
+    #ffd500,
+    #ffd500 10px,
+    #ffe55c 10px,
+    #ffe55c 20px
+  );
+  background-size: 28px 28px;
+  animation: pix-candy-stripe 0.85s linear infinite;
+}
+
+@keyframes pix-eq-pulse {
+  0%, 100% {
+    transform: scaleY(0.55);
+  }
+  50% {
+    transform: scaleY(1);
+  }
+}
+
+.pix-eq-bar {
+  transform-origin: bottom center;
+  transition: height 90ms ease-out, background-color 120ms ease;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pix-cloud-drift-slow,
+  .pix-cloud-drift-mid,
+  .pix-float-bob,
+  .pix-float-bob-delayed,
+  .pix-enter-up,
+  .pix-progress-stripe::before {
+    animation: none;
+    transform: none;
+  }
+}

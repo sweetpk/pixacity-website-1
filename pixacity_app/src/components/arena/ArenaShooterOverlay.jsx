@@ -1612,7 +1612,7 @@ export const ArenaShooterOverlay = React.memo(function ArenaShooterOverlay({
               </div>
             </div>
 
-            <div className="shrink-0 px-4 pb-3 pt-1.5 border-t border-[#111111]/10">
+            <div className="shrink-0 px-4 pb-3.5 pt-2 pr-5 border-t border-[#111111]/10">
               {isHost ? (
                 <div className="flex items-center gap-2">
                   <button
@@ -1697,7 +1697,7 @@ export const ArenaShooterOverlay = React.memo(function ArenaShooterOverlay({
               ))}
             </div>
 
-            <div className="shrink-0 px-4 pb-3.5 pt-2 border-t border-[#111111]/10">
+            <div className="shrink-0 px-4 pb-3.5 pt-2 pr-5 border-t border-[#111111]/10">
               {isHost ? (
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                   <button

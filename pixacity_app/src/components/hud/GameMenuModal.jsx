@@ -512,7 +512,7 @@ export function GameMenuModal({
           className="w-full max-w-3xl h-full max-h-[372px] pix-card rounded-2xl p-2.5 flex flex-col gap-2 overflow-hidden"
         >
           {/* Compact Top Header Strip */}
-          <div className="shrink-0 flex items-center justify-between gap-2">
+          <div className="shrink-0 flex items-center justify-between gap-2 pb-1 pr-1">
             <div className="flex items-center gap-2 min-w-0">
               <button
                 type="button"
@@ -563,7 +563,7 @@ export function GameMenuModal({
           {/* 2-Column Split Body */}
           <div className="flex-1 min-h-0 grid grid-cols-[192px_1fr] gap-2.5">
             {/* Left Sidebar: Nav + Quick Toggles + Leave */}
-            <div className="flex flex-col gap-1 min-h-0 overflow-y-auto pix-scroll pr-0.5">
+            <div className="flex flex-col gap-1 min-h-0 overflow-y-auto pix-scroll pr-1.5 pb-1.5">
               <button
                 type="button"
                 onClick={() => setActiveTab('room')}
@@ -704,7 +704,7 @@ export function GameMenuModal({
         className="w-full max-w-xl pix-card rounded-3xl p-4 sm:p-5 flex flex-col gap-3 max-h-[92dvh] overflow-hidden"
       >
         {/* Header + Resume CTA */}
-        <div className="flex items-center justify-between gap-2">
+        <div className="flex items-center justify-between gap-2 pb-1 pr-1">
           <div className="flex items-center gap-2 min-w-0">
             <button
               type="button"
@@ -851,12 +851,12 @@ export function GameMenuModal({
         </div>
 
         {/* Scrollable Tab Body */}
-        <div className="flex-1 min-h-0 overflow-y-auto pix-scroll pr-1 flex flex-col gap-2.5">
+        <div className="flex-1 min-h-0 overflow-y-auto pix-scroll pr-1.5 pb-1.5 flex flex-col gap-2.5">
           {renderTabContent()}
         </div>
 
         {/* Footer Leave / End Session */}
-        <div className="flex flex-col sm:flex-row gap-2 pt-1 border-t-2 border-[#111111]/10">
+        <div className="flex flex-col sm:flex-row gap-2 pt-1 pb-1 pr-1 border-t-2 border-[#111111]/10">
           <button
             type="button"
             onClick={onLeaveRoom}
